@@ -1,0 +1,72 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//    https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+edition = "2024";
+
+package cbor;
+
+import "google/protobuf/descriptor.proto";
+
+// Options for mapping fields from CBOR (CDDL) to Protobuf.
+message Tags {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    TYPE_UINT = 1;
+    TYPE_NINT = 2;
+    TYPE_BYTE_STRING = 3;
+    TYPE_TEXT_STRING = 4;
+    TYPE_ARRAY = 5;
+    TYPE_MAP = 6;
+    TYPE_TAG = 7;
+    TYPE_SIMPLE = 8;
+  }
+
+  enum Mode {
+    // Field is read from CBOR and written to CBOR (default).
+    MODE_UNSPECIFIED = 0;
+
+    // Field is only read from CBOR (ignored when writing).
+    MODE_READ_ONLY = 1;
+
+    // Field is only written to CBOR (ignored when parsing).
+    MODE_WRITE_ONLY = 2;
+
+    // Field is ignored in both reading and writing.
+    MODE_SKIP = 3;
+  }
+
+  // The name of the field in the CBOR (CDDL) spec.
+  // If not set, the field name is same as the proto field name.
+  string name = 1;
+
+  // If set, the field is required.
+  bool is_required = 2;
+
+  // If set, the field cannot be empty.
+  // Should only be used for repeated fields.
+  bool disallow_empty = 3;
+
+  // The CBOR type of the field.
+  // If not set, the type is inferred from the Protobuf type.
+  Type type = 4;
+
+  // The access mode of the field.
+  // If not set, the default is read and write (MODE_UNSPECIFIED).
+  Mode mode = 5;
+}
+
+extend google.protobuf.FieldOptions {
+  Tags tags = 8953939;
+}

@@ -1,0 +1,9 @@
+--- a/BUILD.bazel
++++ b/BUILD.bazel
+@@ -199,5 +199,6 @@
+     hdrs = pki_headers,
+     copts = ["-DBORINGSSL_IMPLEMENTATION"],
+     internal_hdrs = pki_internal_headers,
+     deps = [":crypto"],
++    visibility = ["//visibility:public"],
+ )

@@ -1,0 +1,97 @@
+User-Agent: Microsoft-MacOutlook/14.3.8.130913
+Date: Wed, 18 Feb 2015 23:19:02 -0800
+Subject: Testing
+From: Laetitia <user1@foo.bar>
+To: <user2@foo.bar>
+Message-ID: <D10ACE66.1%user1@foo.bar>
+Thread-Topic: Testing
+Mime-version: 1.0
+Content-type: multipart/signed;
+	protocol="application/pkcs7-signature";
+	micalg=sha256;
+	boundary="B_3507146347_316634"
+
+> This message is in MIME format. Since your mail reader does not understand
+this format, some or all of this message may not be legible.
+
+--B_3507146347_316634
+Content-type: multipart/alternative;
+	boundary="B_3507146342_262900"
+
+
+--B_3507146342_262900
+Content-type: text/plain;
+	charset="US-ASCII"
+Content-transfer-encoding: 7bit
+
+With signature
+
+
+
+--B_3507146342_262900
+Content-type: text/html;
+	charset="US-ASCII"
+Content-transfer-encoding: quoted-printable
+
+<html><head></head><body style=3D"word-wrap: break-word; -webkit-nbsp-mode: s=
+pace; -webkit-line-break: after-white-space; color: rgb(0, 0, 0); font-size:=
+ 14px; font-family: Calibri, sans-serif;"><div>With signature</div></body></=
+html>
+
+--B_3507146342_262900--
+
+--B_3507146347_316634
+Content-type: application/pkcs7-signature; name="smime.p7s"
+Content-transfer-encoding: base64
+Content-disposition: attachment;
+	filename="smime.p7s"
+
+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
+Qx7DHQ==
+
+--B_3507146347_316634--
+

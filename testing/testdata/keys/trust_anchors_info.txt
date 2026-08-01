@@ -1,0 +1,5 @@
+`trust_anchors.pem` contains the trust list used by the `c2patool`.
+
+The trust list will be used to validate test assets created by the `c2patool` in the validator tests only.
+
+The original file can be found at https://github.com/contentauth/c2patool/blob/main/sample/trust_anchors.pem

@@ -1,0 +1,18 @@
+MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MIICEAYJKoZIhvcNAQcDoIICATCCAf0CAQAxggGEMIIBgAIBADBoMGIxCzAJBgNV
+BAYTAlVTMQswCQYDVQQIDAJDQTEWMBQGA1UEBwwNTW91bnRhaW4gVmlldzEWMBQG
+A1UECgwNU21pbWUgVGVzdCBDQTEWMBQGA1UEAwwNU21pbWUgVGVzdCBDQQICEjUw
+DQYJKoZIhvcNAQEBBQAEggEA4eLEmHf/6DsHBAcRmooFcZt+N7eZJfpaZ9HCldPY
+F7ueAP/xET+DX2fz4R4QN0e8PdWBtT+MN2QY+PSwiGoItIZnv8CSFiDmbZ3wM2CJ
+LVGMaY9Vrm0d1jTwRd6ZXtAIQnfC5Yq9+fXS2GTJyU9QOPxj9JeMO2P+9bET8Lnl
+68B5jhZeB71vJiBkRxR5B8heVHOs2Fge82eHk6dbrnjIa0kX6OUhBP3iU8VciGKm
+JU2KaXJGdwDsAwixhlbrpBxvx+wuM84BrFoX+XWKGo8tjOU+lbdki/SX3ZTUIQxw
+KOpFMDxfv8vZYv2j8SwctNBQoo4t+2762sZhwTPoBuInTzBwBgkqhkiG9w0BBwEw
+GQYIKoZIhvcNAwIwDQIBOgQI/LSs19+CCdmASJAvygLebvz0imSv+aHAG+JFJ1cZ
+wVrOyIYXv/f9Gt7Yxveqxg6jiV/qsbv9UnH0NLCFoQcMI6heWdqKDQ+/SJAU/vfW
+5gkT4g==
+
