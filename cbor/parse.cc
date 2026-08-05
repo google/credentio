@@ -20,7 +20,6 @@
 #include <utility>
 
 #include "absl/status/status.h"
-#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "cbor/cbor.h"
@@ -35,10 +34,6 @@ absl::StatusOr<std::unique_ptr<ParseResult>> Parse(absl::string_view s) {
   if (!error.empty()) {
     return absl::InvalidArgumentError(
         absl::StrCat("CBOR parsing failed: ", error));
-  }
-  if (new_position != end) {
-    return absl::InvalidArgumentError(
-        "Trailing bytes after the parsed CBOR item");
   }
   return std::make_unique<ParseResult>(std::move(item));
 }

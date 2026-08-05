@@ -28,7 +28,7 @@ absl::StatusOr<std::unique_ptr<Format>> CreateRiffFormat() {
   return Format::Create(FormatOptions{
       .assessor = std::make_unique<RiffAssessor>(),
       .extractor = std::make_unique<RiffExtractor>(),
-      .mime_types = {"image/webp", "audio/wav"},
+      .mime_types = {"image/webp", "audio/wav", "video/x-msvideo"},
   });
 }
 

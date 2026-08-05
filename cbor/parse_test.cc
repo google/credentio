@@ -44,6 +44,20 @@ using ::testing::HasSubstr;
 using ::testing::IsFalse;
 using ::testing::IsTrue;
 
+#ifndef ASSERT_OK_AND_ASSIGN
+#define ASSERT_OK_AND_ASSIGN_CONCAT2(x, y) x##y
+#define ASSERT_OK_AND_ASSIGN_CONCAT(x, y) ASSERT_OK_AND_ASSIGN_CONCAT2(x, y)
+
+#define ASSERT_OK_AND_ASSIGN(lhs, rexpr) \
+  ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, __COUNTER__)
+
+#define ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, id)             \
+  auto ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id) = (rexpr); \
+  ASSERT_THAT(ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id),    \
+              ::absl_testing::IsOk());                        \
+  lhs = std::move(*ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id))
+#endif
+
 TEST(ParseTest, Okay) {
   auto cbor = FromJson(R"json({
       "str": "Google",
@@ -382,11 +396,12 @@ TEST(ParseTest, ErrorFailedToParse) {
                        HasSubstr("CBOR parsing failed")));
 }
 
-TEST(ParseTest, ErrorTrailingBytes) {
+TEST(ParseTest, TrailingBytesIgnored) {
   auto cbor = FromJson(R"json({"vendor": "Google", "schema": 0})json");
-  EXPECT_THAT(cbor::Parse(cbor + "trailing bytes"),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("Trailing bytes")));
+  ASSERT_OK_AND_ASSIGN(auto result, cbor::Parse(cbor + "trailing bytes"));
+  ASSERT_OK_AND_ASSIGN(auto result_map, result->AsMap());
+  EXPECT_THAT(result_map.GetString("vendor"), IsOkAndHolds("Google"));
+  EXPECT_THAT(result_map.GetUint64("schema"), IsOkAndHolds(0));
 }
 
 void CheckMap(const cbor::MapView& map, absl::string_view str_key,

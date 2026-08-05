@@ -318,8 +318,7 @@ INSTANTIATE_TEST_SUITE_P(
             .expected_failures =
                 {{.code = FailureStatusCode::kAssertionBmffHashMismatch,
                   .url = "assertion_uri",
-                  .explanation = "merkle map hash mismatch at index 0: "
-                                 "Expected: wrong_hash, Actual: ab"}},
+                  .explanation = "merkle map hash mismatch on leaf: 0"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsAuxiliaryDataBeforeLastMdat",
@@ -372,8 +371,7 @@ INSTANTIATE_TEST_SUITE_P(
             .expected_failures =
                 {{.code = FailureStatusCode::kAssertionBmffHashMismatch,
                   .url = "assertion_uri",
-                  .explanation = "merkle map hash mismatch at index 0: "
-                                 "Expected: wrong_hash, Actual: ab"}},
+                  .explanation = "merkle map hash mismatch on leaf: 0"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsUnsupportedHashAlgorithm",
@@ -434,8 +432,7 @@ INSTANTIATE_TEST_SUITE_P(
             .expected_failures =
                 {{.code = FailureStatusCode::kAssertionBmffHashMismatch,
                   .url = "assertion_uri",
-                  .explanation = "merkle map hash mismatch at index 0: "
-                                 "Expected: wrong_hash, Actual: abcdef"}},
+                  .explanation = "merkle map hash mismatch on leaf: 0"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsBoxSizeTooSmallForMetadataHeaders",

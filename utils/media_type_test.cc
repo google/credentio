@@ -41,6 +41,7 @@ TEST(MediaTypeTest, ReturnsMediaType) {
   EXPECT_THAT(MediaType("foo.tif"), IsOkAndHolds("image/tiff"));
   EXPECT_THAT(MediaType("foo.tiff"), IsOkAndHolds("image/tiff"));
   EXPECT_THAT(MediaType("foo.wav"), IsOkAndHolds("audio/wav"));
+  EXPECT_THAT(MediaType("foo.avi"), IsOkAndHolds("video/x-msvideo"));
   EXPECT_THAT(MediaType("foo.gif"), IsOkAndHolds("image/gif"));
   EXPECT_THAT(MediaType("foo.m4a"), IsOkAndHolds("audio/mp4"));
   EXPECT_THAT(MediaType("foo.mp3"), IsOkAndHolds("audio/mpeg"));

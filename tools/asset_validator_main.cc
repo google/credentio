@@ -31,8 +31,12 @@
 #include "absl/strings/string_view.h"
 #include "crypto/crypto_read_handler.h"
 #include "crypto/default/default_crypto_read_handler.h"
+#include "formats/core_registry.h"
 #include "google/protobuf/text_format.h"
+#include "nlohmann/json_fwd.hpp"
 #include "riegeli/bytes/cfile_reader.h"
+#include "riegeli/bytes/reader.h"
+#include "utils/crjson.h"
 #include "utils/media_type.h"
 #include "validator/asset_validator_impl.h"
 #include "validator/result.h"
@@ -48,6 +52,9 @@ ABSL_FLAG(
 ABSL_FLAG(std::string, tsa_trust, "",
           "Path to PEM file containing TSA trust anchors. If not provided, "
           "then the validator will default to skip TSA trust checks.");
+ABSL_FLAG(std::string, output_format, "crjson",
+          "The format to output the validation results in. [txtpb, crjson] "
+          "(Default: crjson)");
 
 namespace {
 
@@ -62,19 +69,66 @@ absl::StatusOr<std::string> GetContents(absl::string_view file_path) {
   return buffer.str();
 }
 
+absl::Status PrintResultInTxtpb(const credentio::ValidationResult& result) {
+  std::string text_format;
+  if (google::protobuf::TextFormat::PrintToString(result.proto(),
+                                                  &text_format)) {
+    std::cout << "Validation Result:\n" << text_format << "\n";
+  } else {
+    return absl::InternalError("Failed to convert result proto to text format");
+  }
+  return absl::OkStatus();
+}
+
+absl::Status PrintResultInCrJson(
+    riegeli::Reader& reader, std::optional<absl::string_view> media_type_opt,
+    const credentio::ValidationResult& result) {
+  if (!media_type_opt.has_value()) {
+    return absl::InvalidArgumentError("Media type is required");
+  }
+
+  auto registry = credentio::CreateCoreFormatRegistry();
+  auto format = registry->GetFormat(*media_type_opt);
+  if (!format.ok()) {
+    return format.status();
+  }
+  if (!reader.Seek(0) || reader.pos() != 0) {
+    return absl::DataLossError("Failed to seek to start of reader");
+  }
+  auto manifest_store = (*format)->extractor()->ExtractManifestStore(reader);
+  if (!manifest_store.ok()) {
+    return manifest_store.status();
+  }
+
+  absl::StatusOr<nlohmann::json> crjson =
+      credentio::ConvertToCrJson(*manifest_store, result.proto());
+  if (!crjson.ok()) {
+    return crjson.status();
+  }
+  std::cout << "Validation Result (crjson):\n" << crjson->dump(2) << "\n";
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
   absl::SetProgramUsageMessage(
       "Validates C2PA asset files and prints validation results.\n"
       "Usage:\n  c2pa_validate --asset=<path_to_asset> "
-      "[--claim_signer_trust=<pem_path>] [--tsa_trust=<pem_path>]");
+      "[--claim_signer_trust=<pem_path>] [--tsa_trust=<pem_path>] "
+      "[--output_format=<txtpb, crjson>]");
   absl::InitializeLog();
   absl::ParseCommandLine(argc, argv);
 
   const std::string asset_path = absl::GetFlag(FLAGS_asset);
   if (asset_path.empty()) {
     std::cerr << "Error: --asset flag is required.\n";
+    return 1;
+  }
+
+  const std::string output_format = absl::GetFlag(FLAGS_output_format);
+  if (output_format != "txtpb" && output_format != "crjson") {
+    std::cerr << "Error: --output_format must be txtpb or crjson.\n";
     return 1;
   }
 
@@ -152,12 +206,19 @@ int main(int argc, char* argv[]) {
   }
 
   std::cout << "Validation successful!\n";
-  std::string text_format;
-  if (google::protobuf::TextFormat::PrintToString((*result)->proto(),
-                                                  &text_format)) {
-    std::cout << "Validation Result:\n" << text_format << "\n";
-  } else {
-    std::cerr << "Failed to convert result proto to text format.\n";
+
+  if (output_format == "crjson") {
+    absl::Status status = PrintResultInCrJson(reader, media_type_opt, **result);
+    if (status.ok()) {
+      return 0;
+    }
+    std::cerr << "Failed to print result in crjson, reverting to txtpb: "
+              << status << "\n";
+  }
+
+  absl::Status status = PrintResultInTxtpb(**result);
+  if (!status.ok()) {
+    std::cerr << "Failed to print result in txtpb: " << status << "\n";
     return 1;
   }
 

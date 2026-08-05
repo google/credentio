@@ -288,3 +288,86 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_library(
+    name = "crjson_utils",
+    srcs = ["crjson_utils.cc"],
+    hdrs = ["crjson_utils.h"],
+    deps = [
+        "//cbor",
+        "@abseil-cpp//absl/functional:function_ref",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@libcppbor",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_library(
+    name = "crjson",
+    srcs = ["crjson.cc"],
+    hdrs = ["crjson.h"],
+    deps = [
+        ":crjson_utils",
+        "//cbor",
+        "//cbor:parse",
+        "//constants:labels",
+        "//cose:sig_structure",
+        "//cose:simple_cms_parser",
+        "//crypto:algorithms",
+        "//jumbf:box",
+        "//jumbf:convert_json",
+        "//jumbf:parse",
+        "//proto:ingredient_assertion_cc_proto",
+        "//proto:ingredient_validation_result_cc_proto",
+        "//proto:manifest_cc_proto",
+        "//proto:validation_result_cc_proto",
+        "//proto:validation_status_cc_proto",
+        "//tsp:timestamp_verifier",
+        "@abseil-cpp//absl/base:nullability",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/time",
+        "@boringssl//:crypto",
+        "@nlohmann_json//:json",
+        "@protobuf//:protobuf_lite",
+    ],
+)
+
+cc_test(
+    name = "crjson_utils_test",
+    srcs = ["crjson_utils_test.cc"],
+    deps = [
+        ":crjson_utils",
+        "//cbor",
+        "@googletest//:gtest_main",
+        "@libcppbor",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_test(
+    name = "crjson_test",
+    srcs = ["crjson_test.cc"],
+    deps = [
+        ":crjson",
+        "//constants:labels",
+        "//jumbf:constants",
+        "//jumbf:test_utils",
+        "//proto:ingredient_assertion_cc_proto",
+        "//proto:ingredient_validation_result_cc_proto",
+        "//proto:manifest_cc_proto",
+        "//proto:validation_result_cc_proto",
+        "//proto:validation_status_cc_proto",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@googletest//:gtest_main",
+        "@libcppbor",
+        "@nlohmann_json//:json",
+    ],
+)

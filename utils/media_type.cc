@@ -56,6 +56,7 @@ absl::StatusOr<std::string> MediaType(absl::string_view filename) {
           {"tif", "image/tiff"},
           {"tiff", "image/tiff"},
           {"wav", "audio/wav"},  // Not formally registered.
+          {"avi", "video/x-msvideo"},
           {"gif", "image/gif"},
           {"mp3", "audio/mpeg"},
           {"flac", "audio/flac"},

@@ -1,4 +1,4 @@
-# Project Credentio
+# Credentio
 
 C++ libraries to support validation and generation of C2PA Content Credentials
 (https://c2pa.org/).
@@ -11,12 +11,15 @@ without notice.
 The library supports C2PA provenance extraction and validation for files with
 the following extensions:
 
-| Category        | Extensions                                          |
-| :-------------- | :-------------------------------------------------- |
-| **Image**       | `.avif`, `.dng`, `.gif`, `.heic`, `.heif`, `.jpeg`, |
-:                 : `.jpg`, `.png`, `.tif`, `.tiff`, `.webp`            :
-| **Video/Audio** | `.m4a`, `.mov`, `.mp3`, `.mp4`, `.wav`, `.flac`     |
-| **Document**    | `.pdf`, `.docx`, `.pptx`, `.xlsx`                   |
+<!-- mdformat off(no multiline table cells) -->
+
+Category        | Extensions
+:-------------- | :---------
+**Image**       | `.avif`, `.dng`, `.gif`, `.heic`, `.heif`, `.jpeg`, `.jpg`, `.png`, `.tif`, `.tiff`, `.webp`
+**Video/Audio** | `.avi`, `.m4a`, `.mov`, `.mp3`, `.mp4`, `.wav`, `.flac`
+**Document**    | `.pdf`, `.docx`, `.pptx`, `.xlsx`
+
+<!-- mdformat on -->
 
 ## Prerequisites
 
@@ -37,8 +40,8 @@ the following extensions:
 
 ## Quickstart
 
-Project Credentio includes a fast standalone command-line tool for inspecting
-and verifying C2PA metadata embedded in media assets.
+Credentio includes a fast standalone command-line tool for inspecting and
+verifying C2PA metadata embedded in media assets.
 
 #### Building the CLI
 
@@ -58,9 +61,9 @@ bazel run tools:c2pa_validate -- \
   --tsa_trust=/path/to/tsa_trust_anchors.pem
 ```
 
-> **Note on Trust Lists:** Project Credentio does not distribute or provide
-> trust anchor lists. You can obtain the latest official C2PA trust lists from
-> the C2PA organization on GitHub
+> **Note on Trust Lists:** Credentio does not distribute or provide trust anchor
+> lists. You can obtain the latest official C2PA trust lists from the C2PA
+> organization on GitHub
 > ([https://github.com/c2pa-org/conformance-public/tree/main/trust-list](https://github.com/c2pa-org/conformance-public/tree/main/trust-list)).
 
 ## Building & Testing
@@ -79,13 +82,13 @@ bazel test ...
 
 ## Support & Releases
 
-Project Credentio recommends that users **live-at-head** (updating to the latest
-commit on the main branch as often as possible). We are actively developing this
+Credentio recommends that users **live-at-head** (updating to the latest commit
+on the main branch as often as possible). We are actively developing this
 project and may introduce breaking changes without notice.
 
 ## License & Disclaimer
 
-Project Credentio is licensed under the terms of the Apache 2.0 License. See
+Credentio is licensed under the terms of the Apache 2.0 License. See
 [LICENSE](LICENSE) for more information.
 
 ### Disclaimer
@@ -96,4 +99,5 @@ for the
 
 ## Contact
 
-For questions, feedback, or inquiries, please contact: `c2pa-core@google.com`.
+For questions, feedback, or inquiries, please contact:
+`credentio-team@google.com`.

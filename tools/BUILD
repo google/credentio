@@ -23,6 +23,8 @@ cc_binary(
     deps = [
         "//crypto:crypto_read_handler",
         "//crypto/default:default_crypto_read_handler",
+        "//formats:core_registry",
+        "//utils:crjson",
         "//utils:media_type",
         "//validator:asset_validator_impl",
         "//validator:result",
@@ -35,7 +37,9 @@ cc_binary(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:string_view",
+        "@nlohmann_json//:json",
         "@protobuf",
         "@riegeli//riegeli/bytes:cfile_reader",
+        "@riegeli//riegeli/bytes:reader",
     ],
 )

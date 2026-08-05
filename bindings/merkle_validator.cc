@@ -15,6 +15,7 @@
 
 #include "bindings/merkle_validator.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -128,17 +129,12 @@ absl::StatusOr<LeafData> ExtractLeafData(riegeli::Reader& contents) {
           ABSL_ASSIGN_OR_RETURN(auto purpose, ReadPurpose(contents));
 
           if (purpose == "merkle") {
-            // Leverage the offset found within the manifest to find first aux
-            // 4 bytes are the version and flag data
-            // 1 byte is the null terminator of the purpose string
-            const uint64_t metadata_header_size = purpose.size() + 4 + 1;
-            if (header.box_size < header.header_size ||
-                header.box_size - header.header_size < metadata_header_size) {
+            uint64_t end_of_box = header.start + header.box_size;
+            if (contents.pos() >= end_of_box) {
               return absl::InvalidArgumentError(
                   "box size too small for metadata headers");
             }
-            int64_t remaining_data =
-                header.box_size - header.header_size - metadata_header_size;
+            uint64_t remaining_data = end_of_box - contents.pos();
             ABSL_ASSIGN_OR_RETURN(auto aux_box,
                                   ReadBmffMerkleMap(contents, remaining_data));
 
@@ -179,18 +175,33 @@ absl::Status MerkleValidator::ValidateMerkleMap(
     return derived_data.status();
   }
 
-  if (mdat_atom.box_size < mdat_atom.header_size) {
+  uint64_t mdat_offset_adjustment = 0;
+  for (const auto& exclusion : assertion_.exclusions()) {
+    if (exclusion.xpath() == "/mdat" && !exclusion.subsets().empty()) {
+      mdat_offset_adjustment = exclusion.subsets(0).offset();
+      break;
+    }
+  }
+
+  uint64_t header_or_adjustment_size =
+      std::max<uint64_t>(mdat_atom.header_size, mdat_offset_adjustment);
+
+  if (mdat_atom.box_size < header_or_adjustment_size) {
     tracker.RecordFailure(
         FailureStatusCode::kAssertionBmffHashMalformed,
         {.url = assertion_uri_,
-         .explanation = "mdat atom box_size is smaller than header_size"});
+         .explanation = "mdat atom box_size is smaller than header_size or "
+                        "exclusion adjustment"});
     return absl::InvalidArgumentError(
-        "mdat atom box_size is smaller than header_size");
+        "mdat atom box_size is smaller than header_size or exclusion "
+        "adjustment");
   }
 
-  // Calculate and validate the lengths of each leaf.
-  absl::StatusOr<std::vector<int64_t>> leaf_sizes = DeriveMerkleBlockSizes(
-      merkle, mdat_atom.box_size - mdat_atom.header_size);
+  // Calculate and validate the lengths of each leaf using net payload size.
+  uint64_t net_mdat_payload_size =
+      mdat_atom.box_size - header_or_adjustment_size;
+  absl::StatusOr<std::vector<int64_t>> leaf_sizes =
+      DeriveMerkleBlockSizes(merkle, net_mdat_payload_size);
   if (!leaf_sizes.ok()) {
     tracker.RecordFailure(
         FailureStatusCode::kAssertionBmffHashMalformed,
@@ -200,7 +211,7 @@ absl::Status MerkleValidator::ValidateMerkleMap(
 
   // Based on the above calculations, we ensure the assertion is not malformed,
   // now compute and compare the leaf hashes.
-  int64_t offset = mdat_atom.start + mdat_atom.header_size;
+  uint64_t offset = mdat_atom.start + header_or_adjustment_size;
   for (int64_t i = 0; i < merkle.count(); ++i) {
     absl::string_view algo = merkle.has_alg() ? merkle.alg() : fallback_algo;
     absl::StatusOr<std::unique_ptr<HasherFactory>> factory =
@@ -226,11 +237,16 @@ absl::Status MerkleValidator::ValidateMerkleMap(
 
     std::string computed_hash = std::move(leaf_hash.value());
 
+    uint64_t running_row_index = i;
     if (!auxiliary_merkle_maps.empty()) {
-      int64_t running_row_index = i;
       BmffMerkleMap auxiliary = auxiliary_merkle_maps[i];
+      int64_t location = auxiliary.location();
+      uint64_t lvl = 0;
+      int64_t trailing_boundary = (merkle.count() - 1) & ~1LL;
       for (const auto& hash : auxiliary.hashes()) {
-        if (running_row_index % 2 == 1) {
+        bool sibling_on_left = (running_row_index % 2 == 1) ||
+                               (location >= trailing_boundary && lvl >= 1);
+        if (sibling_on_left) {
           ABSL_ASSIGN_OR_RETURN(computed_hash,
                                 JoinHashes(**factory, hash, computed_hash));
         } else {
@@ -238,21 +254,19 @@ absl::Status MerkleValidator::ValidateMerkleMap(
                                 JoinHashes(**factory, computed_hash, hash));
         }
         running_row_index >>= 1;
+        ++lvl;
       }
     }
 
-    int64_t hashes_index = i >> derived_data->delta_rows;
+    uint64_t hashes_index = i >> derived_data->delta_rows;
     if (merkle.hashes(hashes_index) != computed_hash) {
-      tracker.RecordFailure(
-          FailureStatusCode::kAssertionBmffHashMismatch,
-          {.url = assertion_uri_,
-           .explanation = absl::StrFormat(
-               "merkle map hash mismatch at index %d: Expected: %s, Actual: %s",
-               hashes_index, merkle.hashes(hashes_index), computed_hash)});
+      tracker.RecordFailure(FailureStatusCode::kAssertionBmffHashMismatch,
+                            {.url = assertion_uri_,
+                             .explanation = absl::StrFormat(
+                                 "merkle map hash mismatch on leaf: %d", i)});
       return absl::InternalError("merkle map hash mismatch");
     }
   }
-
   return absl::OkStatus();
 }
 
