@@ -136,12 +136,14 @@ class CryptoReadHandler : public TimestampReadHandler {
   // Verifies the signature and validity of the DER-encoded OCSP response
   // against the provided issuer certificate (`issuer_certificate_der`) or
   // an authorized responder, and returns the revocation status of the target
-  // certificate (`certificate_der`) at the specified verification time
-  // (`verify_time`).
+  // certificate (`certificate_der`) at the specified `asserted_time`.
   //
   // The verification process ensures that the OCSP response is correctly signed
-  // by the issuer or a delegated responder, conforms to RFC 6960 requirements,
-  // matches the target certificate, and is valid at `verify_time`.
+  // by the issuer or a delegated responder, conforms to RFC 6960 and C2PA
+  // requirements, matches the target certificate, and is valid for
+  // `asserted_time` and the current time (specifically, the current time is not
+  // earlier than `thisUpdate` and either `asserted_time < thisUpdate` or
+  // `asserted_time` is within the `[thisUpdate, nextUpdate)` interval).
   //
   // Arguments:
   //   ocsp_response_der: The DER-encoded OCSP response.
@@ -149,22 +151,24 @@ class CryptoReadHandler : public TimestampReadHandler {
   //     status is being checked.
   //   issuer_certificate_der: The DER-encoded X.509 certificate of the issuer
   //     that signed `certificate_der`.
-  //   verify_time: The time at which the OCSP response validity and revocation
-  //     status are evaluated.
+  //   asserted_time: The time at which the certificate's revocation status is
+  //     evaluated. This is the time from the trusted timestamp, if any, and
+  //     otherwise the current time.
   //
   // Returns:
   //   - INVALID_ARGUMENT if `certificate_der`, `issuer_certificate_der`, or the
   //     OCSP response is malformed or invalid.
   //   - UNAUTHENTICATED if the OCSP response signature fails verification or
   //     if no matching response is found for `certificate_der`.
-  //   - OUT_OF_RANGE if `verify_time` is outside the valid time window of the
-  //     OCSP response (e.g., based on `thisUpdate` and `nextUpdate`).
+  //   - OUT_OF_RANGE if `asserted_time` or the current time is outside the
+  //     valid time window of the OCSP response (e.g., based on `thisUpdate` and
+  //     `nextUpdate`).
   //   - The verified `OCSPRevocationStatus` (kGood, kRevoked, or kUnknown) if
   //     verification is successful.
   virtual absl::StatusOr<OCSPRevocationStatus> VerifyOcspResponse(
       absl::string_view ocsp_response_der, absl::string_view certificate_der,
       absl::string_view issuer_certificate_der,
-      absl::Time verify_time) const = 0;
+      absl::Time asserted_time) const = 0;
 
   // Returns the trust environment of this handler.
   virtual TrustEnvironment trust_environment() const = 0;

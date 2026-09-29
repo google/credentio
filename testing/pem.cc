@@ -15,11 +15,12 @@
 
 #include "testing/pem.h"
 
-#include <cstdint>
 #include <memory>
 #include <string>
-#include <utility>
+#include <variant>
 
+#include "absl/base/no_destructor.h"
+#include "absl/functional/overload.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -33,31 +34,77 @@
 #include "openssl/obj.h"
 #include "openssl/pem.h"
 #include "openssl/x509.h"
-#include "proto/common.pb.h"
-#include "tink/cleartext_keyset_handle.h"
+#include "tink/insecure_secret_key_access.h"
+#include "tink/key_status.h"
 #include "tink/keyset_handle.h"
+#include "tink/partial_key_access.h"
+#include "tink/pem/signature_key_parser.h"
 #include "tink/public_key_sign.h"
 #include "tink/signature/config_v0.h"
-#include "tink/signature/signature_pem_keyset_reader.h"
+#include "tink/signature/ecdsa_parameters.h"
+#include "tink/signature/ecdsa_private_key.h"
+#include "tink/signature/ed25519_parameters.h"
+#include "tink/signature/ed25519_private_key.h"
+#include "tink/signature/rsa_ssa_pss_parameters.h"
+#include "tink/signature/rsa_ssa_pss_private_key.h"
+#include "tink/signature/signature_config.h"
 
 namespace credentio {
 
-using ::crypto::tink::PemKeyParams;
+using ::crypto::tink::EcdsaParameters;
+using ::crypto::tink::Ed25519Parameters;
+using ::crypto::tink::GetPartialKeyAccess;
+using ::crypto::tink::InsecureSecretKeyAccess;
+using ::crypto::tink::KeysetHandle;
+using ::crypto::tink::KeysetHandleBuilder;
 using ::crypto::tink::PublicKeySign;
-using ::crypto::tink::SignaturePemKeysetReaderBuilder;
+using ::crypto::tink::RsaSsaPssParameters;
 
 absl::StatusOr<std::unique_ptr<crypto::tink::PublicKeySign>> LoadTestKeyFromPem(
-    absl::string_view pem, const PemKeyParams& key_params) {
-  crypto::tink::SignaturePemKeysetReaderBuilder builder(
-      SignaturePemKeysetReaderBuilder::PemReaderType::PUBLIC_KEY_SIGN);
-  builder.Add({
-      .serialized_key = std::string(pem),
-      .parameters = key_params,
-  });
-  ABSL_ASSIGN_OR_RETURN(auto reader, builder.Build());
-  ABSL_ASSIGN_OR_RETURN(auto handle, crypto::tink::CleartextKeysetHandle::Read(
-                                         std::move(reader)));
-  return handle->GetPrimitive<crypto::tink::PublicKeySign>(
+    absl::string_view pem,
+    const std::variant<EcdsaParameters, Ed25519Parameters, RsaSsaPssParameters>&
+        key_params) {
+  static const absl::NoDestructor<absl::Status> registration_status(
+      []() { return crypto::tink::SignatureConfig::Register(); }());
+  ABSL_RETURN_IF_ERROR(*registration_status);
+  using TinkPrivateKey = std::variant<crypto::tink::EcdsaPrivateKey,
+                                      crypto::tink::RsaSsaPssPrivateKey,
+                                      crypto::tink::Ed25519PrivateKey>;
+  absl::StatusOr<TinkPrivateKey> private_key = std::visit(
+      absl::Overload(
+          [&pem](
+              const EcdsaParameters& params) -> absl::StatusOr<TinkPrivateKey> {
+            return tink_pem::PemToEcdsaPrivateKey(
+                pem, params, InsecureSecretKeyAccess::Get(),
+                GetPartialKeyAccess());
+          },
+          [&pem](const RsaSsaPssParameters& params)
+              -> absl::StatusOr<TinkPrivateKey> {
+            return tink_pem::PemToRsaSsaPssPrivateKey(
+                pem, params, InsecureSecretKeyAccess::Get(),
+                GetPartialKeyAccess());
+          },
+          [&pem](const Ed25519Parameters& params)
+              -> absl::StatusOr<TinkPrivateKey> {
+            return tink_pem::PemToEd25519PrivateKey(
+                pem, params, InsecureSecretKeyAccess::Get(),
+                GetPartialKeyAccess());
+          }),
+      key_params);
+  if (!private_key.ok()) {
+    return private_key.status();
+  }
+
+  KeysetHandleBuilder builder;
+  std::visit(
+      [&builder](const auto& key) {
+        builder.AddEntry(KeysetHandleBuilder::Entry::CreateFromCopyableKey(
+            key, crypto::tink::KeyStatus::kEnabled, /*is_primary=*/true));
+      },
+      *private_key);
+
+  ABSL_ASSIGN_OR_RETURN(KeysetHandle handle, builder.Build());
+  return handle.GetPrimitive<crypto::tink::PublicKeySign>(
       crypto::tink::ConfigSignatureV0());
 }
 
@@ -73,7 +120,8 @@ absl::StatusOr<std::string> LoadOcspResponseFromPem(absl::string_view pem) {
     char* name = nullptr;
     char* header = nullptr;
     unsigned char* data = nullptr;
-    int64_t len = 0;
+    long len = 0;  // NOLINT: Can't use `int64_t` because on ARM that becomes
+                   // long long which is incompatible with `PEM_read_bio(...)`.
     if (!PEM_read_bio(bio.get(), &name, &header, &data, &len)) {
       break;
     }

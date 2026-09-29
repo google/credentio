@@ -387,7 +387,7 @@ TEST(PngExtractorTest, ExtractManifestStoreLocationWithEndOffsetBeforeC2pa) {
       {.type = 'IDAT', .payload = "ignored IDAT chunk"},
       {.type = 'caBX', .payload = "A C2PA manifest store", .crc = 0xdb50c4b5},
   });
-  ASSERT_THAT(png, ::absl_testing::IsOk());
+  ABSL_ASSERT_OK(png);
   riegeli::StringReader<> input(*png);
 
   // Set end_offset to 38 (right before caBX).

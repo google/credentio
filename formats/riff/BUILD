@@ -179,3 +179,92 @@ cc_library(
         "@abseil-cpp//absl/status:statusor",
     ],
 )
+
+cc_library(
+    name = "hasher_box",
+    srcs = ["hasher_box.cc"],
+    hdrs = ["hasher_box.h"],
+    deps = [
+        ":extractor",
+        "//bindings:input_hasher",
+        "//crypto:algorithms",
+        "//formats:asset_box",
+        "//proto:boxes_hash_assertion_cc_proto",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@riegeli//riegeli/bytes:reader",
+    ],
+)
+
+cc_test(
+    name = "hasher_box_test",
+    srcs = ["hasher_box_test.cc"],
+    deps = [
+        ":create_riff",
+        ":hasher_box",
+        "//crypto:algorithms",
+        "//proto:boxes_hash_assertion_cc_proto",
+        "//testing:proto_test_utils",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest_main",
+        "@riegeli//riegeli/bytes:string_reader",
+    ],
+)
+
+cc_library(
+    name = "writer",
+    srcs = ["writer.cc"],
+    hdrs = ["writer.h"],
+    deps = [
+        ":constants",
+        ":reader",
+        "//bindings:input_hasher",
+        "//crypto:algorithms",
+        "//formats:hasher_data",
+        "//generator",
+        "//proto:generator_cc_proto",
+        "//utils:byte_instruction",
+        "@abseil-cpp//absl/base:nullability",
+        "@abseil-cpp//absl/log:die_if_null",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/types:span",
+        "@riegeli//riegeli/base:byte_fill",
+        "@riegeli//riegeli/bytes:reader",
+        "@riegeli//riegeli/bytes:string_writer",
+        "@riegeli//riegeli/bytes:writer",
+        "@riegeli//riegeli/endian:endian_writing",
+    ],
+)
+
+cc_test(
+    name = "writer_test",
+    srcs = ["writer_test.cc"],
+    deps = [
+        ":create_riff",
+        ":extractor",
+        ":writer",
+        "//formats:byte_range",
+        "//generator",
+        "//proto:generator_cc_proto",
+        "//proto:manifest_cc_proto",
+        "//proto:validation_status_cc_proto",
+        "//testing:nonprod_generator",
+        "//testing:nonprod_validator",
+        "//testing:proto_test_utils",
+        "//validator:asset_validator",
+        "@abseil-cpp//absl/log:absl_check",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest_main",
+        "@riegeli//riegeli/bytes:string_reader",
+        "@riegeli//riegeli/bytes:string_writer",
+    ],
+)

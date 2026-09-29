@@ -17,6 +17,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -26,16 +27,15 @@
 #include "absl/flags/usage.h"
 #include "absl/log/initialize.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "crypto/crypto_read_handler.h"
 #include "crypto/default/default_crypto_read_handler.h"
-#include "formats/core_registry.h"
 #include "google/protobuf/text_format.h"
 #include "nlohmann/json_fwd.hpp"
 #include "riegeli/bytes/cfile_reader.h"
-#include "riegeli/bytes/reader.h"
 #include "utils/crjson.h"
 #include "utils/media_type.h"
 #include "validator/asset_validator_impl.h"
@@ -55,6 +55,9 @@ ABSL_FLAG(std::string, tsa_trust, "",
 ABSL_FLAG(std::string, output_format, "crjson",
           "The format to output the validation results in. [txtpb, crjson] "
           "(Default: crjson)");
+ABSL_FLAG(std::string, output_file, "",
+          "Path to the output file to write validation results to (Optional; "
+          "defaults to stdout).");
 
 namespace {
 
@@ -69,43 +72,23 @@ absl::StatusOr<std::string> GetContents(absl::string_view file_path) {
   return buffer.str();
 }
 
-absl::Status PrintResultInTxtpb(const credentio::ValidationResult& result) {
+absl::Status PrintResultInTxtpb(const credentio::ValidationResult& result,
+                                std::ostream& out) {
   std::string text_format;
   if (google::protobuf::TextFormat::PrintToString(result.proto(),
                                                   &text_format)) {
-    std::cout << "Validation Result:\n" << text_format << "\n";
+    out << text_format;
   } else {
     return absl::InternalError("Failed to convert result proto to text format");
   }
   return absl::OkStatus();
 }
 
-absl::Status PrintResultInCrJson(
-    riegeli::Reader& reader, std::optional<absl::string_view> media_type_opt,
-    const credentio::ValidationResult& result) {
-  if (!media_type_opt.has_value()) {
-    return absl::InvalidArgumentError("Media type is required");
-  }
-
-  auto registry = credentio::CreateCoreFormatRegistry();
-  auto format = registry->GetFormat(*media_type_opt);
-  if (!format.ok()) {
-    return format.status();
-  }
-  if (!reader.Seek(0) || reader.pos() != 0) {
-    return absl::DataLossError("Failed to seek to start of reader");
-  }
-  auto manifest_store = (*format)->extractor()->ExtractManifestStore(reader);
-  if (!manifest_store.ok()) {
-    return manifest_store.status();
-  }
-
-  absl::StatusOr<nlohmann::json> crjson =
-      credentio::ConvertToCrJson(*manifest_store, result.proto());
-  if (!crjson.ok()) {
-    return crjson.status();
-  }
-  std::cout << "Validation Result (crjson):\n" << crjson->dump(2) << "\n";
+absl::Status PrintResultInCrJson(const credentio::ValidationResult& result,
+                                 std::ostream& out) {
+  ABSL_ASSIGN_OR_RETURN(nlohmann::json crjson,
+                        credentio::ConvertToCrJson(result));
+  out << crjson.dump(2);
   return absl::OkStatus();
 }
 
@@ -116,7 +99,7 @@ int main(int argc, char* argv[]) {
       "Validates C2PA asset files and prints validation results.\n"
       "Usage:\n  c2pa_validate --asset=<path_to_asset> "
       "[--claim_signer_trust=<pem_path>] [--tsa_trust=<pem_path>] "
-      "[--output_format=<txtpb, crjson>]");
+      "[--output_format=<txtpb, crjson>] [--output_file=<output_path>]");
   absl::InitializeLog();
   absl::ParseCommandLine(argc, argv);
 
@@ -205,18 +188,29 @@ int main(int argc, char* argv[]) {
     return 1;
   }
 
-  std::cout << "Validation successful!\n";
+  const std::string output_path = absl::GetFlag(FLAGS_output_file);
 
-  if (output_format == "crjson") {
-    absl::Status status = PrintResultInCrJson(reader, media_type_opt, **result);
-    if (status.ok()) {
-      return 0;
+  std::ofstream file_out;
+  std::ostream* out = &std::cout;
+  if (!output_path.empty()) {
+    file_out.open(output_path);
+    if (!file_out.is_open()) {
+      std::cerr << "Error: Failed to open output file: " << output_path << "\n";
+      return 1;
     }
-    std::cerr << "Failed to print result in crjson, reverting to txtpb: "
-              << status << "\n";
+    out = &file_out;
   }
 
-  absl::Status status = PrintResultInTxtpb(**result);
+  if (output_format == "crjson") {
+    absl::Status status = PrintResultInCrJson(**result, *out);
+    if (!status.ok()) {
+      std::cerr << "Failed to print result in crjson: " << status << "\n";
+      return 1;
+    }
+    return 0;
+  }
+
+  absl::Status status = PrintResultInTxtpb(**result, *out);
   if (!status.ok()) {
     std::cerr << "Failed to print result in txtpb: " << status << "\n";
     return 1;

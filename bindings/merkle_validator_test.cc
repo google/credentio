@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <utility>
@@ -25,8 +26,11 @@
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/string_view.h"
 #include "constants/status_codes.h"
 #include "crypto/algorithms.h"
@@ -170,7 +174,7 @@ class MerkleValidatorTest
   void SetUp() override {
     auto input_reader =
         std::make_unique<riegeli::StringReader<>>(GetParam().file_contents);
-    ASSERT_THAT(input_reader->status(), IsOk());
+    ABSL_ASSERT_OK(input_reader->status());
     input_ = std::move(input_reader);
 
     factory_ = std::make_unique<JoiningHasherFactoryProvider>();
@@ -257,6 +261,72 @@ INSTANTIATE_TEST_SUITE_P(
                   .url = "assertion_uri",
                   .explanation =
                       "fragmented merkle validations are not supported yet"}},
+        },
+        MerkleValidatorTestCase{
+            .name = "NonPowerOfTwoSuccess",
+            .file_contents = []() -> std::string {
+              std::string aux_box_1 = cbor::FromJson(R"json({
+  "hashes": [ "b64'Yg=='", "b64'Y2Q='", "b64'ZQ=='" ],
+  "localId": 1,
+  "location": 0,
+  "uniqueId": 1
+})json");
+              std::string aux_box_2 = cbor::FromJson(R"json({
+  "hashes": [ "b64'YQ=='", "b64'Y2Q='", "b64'ZQ=='" ],
+  "localId": 1,
+  "location": 1,
+  "uniqueId": 1
+})json");
+              std::string aux_box_3 = cbor::FromJson(R"json({
+  "hashes": [ "b64'ZA=='", "b64'YWI='", "b64'ZQ=='" ],
+  "localId": 1,
+  "location": 2,
+  "uniqueId": 1
+})json");
+              std::string aux_box_4 = cbor::FromJson(R"json({
+  "hashes": [ "b64'Yw=='", "b64'YWI='", "b64'ZQ=='" ],
+  "localId": 1,
+  "location": 3,
+  "uniqueId": 1
+})json");
+              std::string aux_box_5 = cbor::FromJson(R"json({
+  "hashes": [ "b64'YWJjZA=='" ],
+  "localId": 1,
+  "location": 4,
+  "uniqueId": 1
+})json");
+
+              return absl::StrCat(
+                  credentio_testing::Box("mdat", "abcde"),
+                  credentio_testing::Box(
+                      "uuid",
+                      credentio_testing::C2paBoxPayload("merkle", aux_box_1)),
+                  credentio_testing::Box(
+                      "uuid",
+                      credentio_testing::C2paBoxPayload("merkle", aux_box_2)),
+                  credentio_testing::Box(
+                      "uuid",
+                      credentio_testing::C2paBoxPayload("merkle", aux_box_3)),
+                  credentio_testing::Box(
+                      "uuid",
+                      credentio_testing::C2paBoxPayload("merkle", aux_box_4)),
+                  credentio_testing::Box(
+                      "uuid",
+                      credentio_testing::C2paBoxPayload("merkle", aux_box_5)));
+            }(),
+            .assertion = ParseTextProtoOrDie<BmffBasedHashAssertion>(R"pb(
+              alg: "sha256"
+              hash: "unused"
+              merkles {
+                unique_id: 1
+                local_id: 1
+                count: 5
+                fixed_block_size: 1
+                hashes: "abcde"
+              }
+            )pb"),
+            .expected_status = absl::OkStatus(),
+            .expected_failures = {},
         },
         MerkleValidatorTestCase{
             .name = "FailsHashesBelowLeafs",
@@ -590,7 +660,7 @@ using ::testing::NotNull;
 TEST(DefaultHasherFactoryProviderTest, CreateSha256) {
   DefaultHasherFactoryProvider provider;
   auto factory = provider.Create("sha256");
-  ASSERT_THAT(factory, IsOk());
+  ABSL_ASSERT_OK(factory);
   EXPECT_THAT(*factory, NotNull());
   EXPECT_EQ((*factory)->algorithm(), HashAlgorithm::kSha256);
 }
@@ -598,7 +668,7 @@ TEST(DefaultHasherFactoryProviderTest, CreateSha256) {
 TEST(DefaultHasherFactoryProviderTest, CreateSha384) {
   DefaultHasherFactoryProvider provider;
   auto factory = provider.Create("sha384");
-  ASSERT_THAT(factory, IsOk());
+  ABSL_ASSERT_OK(factory);
   EXPECT_THAT(*factory, NotNull());
   EXPECT_EQ((*factory)->algorithm(), HashAlgorithm::kSha384);
 }
@@ -606,7 +676,7 @@ TEST(DefaultHasherFactoryProviderTest, CreateSha384) {
 TEST(DefaultHasherFactoryProviderTest, CreateSha512) {
   DefaultHasherFactoryProvider provider;
   auto factory = provider.Create("sha512");
-  ASSERT_THAT(factory, IsOk());
+  ABSL_ASSERT_OK(factory);
   EXPECT_THAT(*factory, NotNull());
   EXPECT_EQ((*factory)->algorithm(), HashAlgorithm::kSha512);
 }
@@ -615,6 +685,136 @@ TEST(DefaultHasherFactoryProviderTest, CreateInvalid) {
   DefaultHasherFactoryProvider provider;
   EXPECT_THAT(provider.Create("invalid"),
               StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+void TestTreeValidationPermutations(int leaf_count, int delta_rows) {
+  DefaultHasherFactoryProvider provider;
+  auto factory_status = provider.Create("sha256");
+  ABSL_ASSERT_OK(factory_status);
+  auto factory = std::move(*factory_status);
+
+  constexpr int kBlockSize = 4;
+
+  std::string mdat_payload;
+  mdat_payload.reserve(leaf_count * kBlockSize);
+  for (int i = 0; i < leaf_count; ++i) {
+    mdat_payload.append(absl::StrFormat("%04d", i));
+  }
+
+  std::vector<std::vector<std::string>> rows;
+  std::vector<std::string> leaves;
+  leaves.reserve(leaf_count);
+  for (int i = 0; i < leaf_count; ++i) {
+    auto hasher = factory->Create();
+    ABSL_ASSERT_OK(hasher);
+    (*hasher)->Update(mdat_payload.substr(i * kBlockSize, kBlockSize));
+    leaves.push_back((*hasher)->Digest());
+  }
+
+  rows.push_back(std::move(leaves));
+  for (int r = 0; r < delta_rows; ++r) {
+    const auto& current_row = rows.back();
+    if (current_row.size() <= 1) break;
+    std::vector<std::string> next_row;
+    size_t i = 0;
+    while (i < current_row.size()) {
+      if (i + 1 < current_row.size()) {
+        auto hasher = factory->Create();
+        ABSL_ASSERT_OK(hasher);
+        (*hasher)->Update(current_row[i]);
+        (*hasher)->Update(current_row[i + 1]);
+        next_row.push_back((*hasher)->Digest());
+        i += 2;
+      } else {
+        next_row.push_back(current_row[i]);
+        i += 1;
+      }
+    }
+    rows.push_back(std::move(next_row));
+  }
+
+  int actual_delta_rows = rows.size() - 1;
+  const std::vector<std::string>& target_row = rows.back();
+
+  std::string aux_boxes;
+  if (actual_delta_rows > 0) {
+    for (int leaf_idx = 0; leaf_idx < leaf_count; ++leaf_idx) {
+      std::vector<std::string> proof_hashes;
+      int curr_idx = leaf_idx;
+      for (int r = 0; r < actual_delta_rows; ++r) {
+        const auto& row = rows[r];
+        if (curr_idx % 2 == 1) {
+          proof_hashes.push_back(row[curr_idx - 1]);
+        } else if (curr_idx + 1 < row.size()) {
+          proof_hashes.push_back(row[curr_idx + 1]);
+        }
+        curr_idx /= 2;
+      }
+
+      std::vector<std::string> hash_entries;
+      for (const auto& h : proof_hashes) {
+        hash_entries.push_back(
+            absl::StrCat("\"b64'", absl::Base64Escape(h), "'\""));
+      }
+      std::string hashes_field =
+          hash_entries.empty()
+              ? ""
+              : absl::StrCat("\"hashes\": [", absl::StrJoin(hash_entries, ", "),
+                             "],");
+
+      std::string json = absl::StrFormat(
+          R"json({
+  %s
+  "localId": 1,
+  "location": %d,
+  "uniqueId": 1
+})json",
+          hashes_field, leaf_idx);
+
+      std::string cbor_bytes = cbor::FromJson(json);
+      absl::StrAppend(&aux_boxes, credentio_testing::Box(
+                                      "uuid", credentio_testing::C2paBoxPayload(
+                                                  "merkle", cbor_bytes)));
+    }
+  }
+
+  std::string file_contents =
+      absl::StrCat(credentio_testing::Box("mdat", mdat_payload), aux_boxes);
+
+  BmffBasedHashAssertion assertion;
+  assertion.set_alg("sha256");
+  assertion.set_hash("unused");
+  auto* merkle = assertion.add_merkles();
+  merkle->set_unique_id(1);
+  merkle->set_local_id(1);
+  merkle->set_count(leaf_count);
+  merkle->set_fixed_block_size(kBlockSize);
+  for (const auto& h : target_row) {
+    merkle->add_hashes(h);
+  }
+
+  riegeli::StringReader reader(file_contents);
+  MerkleValidator validator(reader, assertion, "assertion_uri");
+  TrackingStatusTracker tracker;
+  auto status = validator.Validate(tracker);
+  EXPECT_THAT(status, IsOk()) << "Failed for leaf_count=" << leaf_count
+                              << ", delta_rows=" << delta_rows;
+  EXPECT_THAT(tracker.failures_, IsEmpty())
+      << "Failures recorded for leaf_count=" << leaf_count
+      << ", delta_rows=" << delta_rows;
+}
+
+TEST(MerkleValidatorTest, ValidatesMerkleTreePermutations) {
+  const std::vector<int> leaf_counts = {1, 2, 3, 4, 5, 7, 8, 15, 26, 100};
+  const std::vector<int> delta_rows_list = {0, 1, 2, 3, 10};
+
+  for (int leaf_count : leaf_counts) {
+    for (int delta_rows : delta_rows_list) {
+      SCOPED_TRACE(absl::StrFormat("leaf_count: %d, delta_rows: %d", leaf_count,
+                                   delta_rows));
+      TestTreeValidationPermutations(leaf_count, delta_rows);
+    }
+  }
 }
 
 }  // namespace

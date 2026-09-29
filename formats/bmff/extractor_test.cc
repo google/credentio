@@ -42,7 +42,6 @@
 namespace credentio {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::credentio_testing::BigBox;
 using ::credentio_testing::Box;
@@ -232,7 +231,7 @@ TEST_P(ExtractorTest, ExtractManifestStore) {
 
   absl::StatusOr<ExtractorResult> expected_result = GetParam().result;
   if (expected_result.ok()) {
-    ASSERT_THAT(result, IsOk());
+    ABSL_ASSERT_OK(result);
     EXPECT_THAT(*result, Eq(expected_result->manifest_store));
   } else {
     EXPECT_THAT(result,
@@ -251,7 +250,7 @@ TEST_P(ExtractorTest, ExtractWorksWhenPrefixPadded) {
 
   absl::StatusOr<ExtractorResult> expected_result = GetParam().result;
   if (expected_result.ok()) {
-    ASSERT_THAT(result, IsOk());
+    ABSL_ASSERT_OK(result);
     EXPECT_THAT(*result, Eq(expected_result->manifest_store));
   } else {
     EXPECT_THAT(result,
@@ -268,7 +267,7 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocation) {
 
   absl::StatusOr<ExtractorResult> expected_result = GetParam().result;
   if (expected_result.ok()) {
-    ASSERT_THAT(result, IsOk());
+    ABSL_ASSERT_OK(result);
     EXPECT_THAT(*result,
                 Eq(expected_result->asset_byte_info.manifest_store_location));
   } else {

@@ -16,7 +16,7 @@
 // SuperBoxEncoder: Stateful JUMBF encoder.
 //
 // This class tracks box lengths to correctly write headers. See
-// c2pa/jumbf/box_builder_test.cc for usage
+// credentio/jumbf/box_builder_test.cc for usage
 // examples.
 
 #ifndef THIRD_PARTY_CREDENTIO_JUMBF_BOX_BUILDER_H_

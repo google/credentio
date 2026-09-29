@@ -202,17 +202,18 @@ absl::StatusOr<std::unique_ptr<PdfReader>> PdfReader::Create(
     ABSL_ASSIGN_OR_RETURN(prev_xref_offset,
                           GetPrevXrefTableOffset(prev_file_trailer_dict));
 
-    xref_table.merge(prev_xref_table);
-    if (!prev_xref_table.empty()) {
-      return absl::InvalidArgumentError(
-          "Initialization failed: Collision detected in cross-reference "
-          "table for in-use entries.");
+    // Xref tables are traversed backwards (newest to oldest via /Prev),
+    // entries encountered earlier represent newer updates and override older
+    // ones.
+    for (const auto& [ref, offset] : prev_xref_table) {
+      if (!free_entries.contains(ref)) {
+        xref_table.try_emplace(ref, offset);
+      }
     }
-    free_entries.merge(prev_free_entries);
-    if (!prev_free_entries.empty()) {
-      return absl::InvalidArgumentError(
-          "Initialization failed: Collision detected in cross-reference "
-          "table for free entries.");
+    for (const auto& ref : prev_free_entries) {
+      if (!xref_table.contains(ref)) {
+        free_entries.insert(ref);
+      }
     }
   }
   auto reader = absl::WrapUnique(new PdfReader(input, std::move(xref_table),

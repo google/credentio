@@ -21,6 +21,8 @@
 #include "absl/status/status_matchers.h"
 #include "cbor/cbor.h"
 #include "cbor/options.h"
+#include "cbor/test/custom_namespace.cbor.h"
+#include "cbor/test/custom_namespace.pb.h"
 #include "cbor/test/external.pb.h"
 #include "cbor/test/migrated.cbor.h"  // IWYU pragma: keep
 #include "cbor/test/test.cbor.h"
@@ -33,6 +35,28 @@ namespace cbor_test {
 namespace {
 
 using ::testing::Eq;
+
+TEST(CborGeneratorTest, CustomNamespaceRoundTrip) {
+  custom_cbor::test::CustomNamespaceMessage msg;
+  msg.set_name("custom_name");
+  msg.set_version(42);
+
+  // Serialize to CBOR map
+  auto map_or = cbor::FromProto(msg);
+  ABSL_ASSERT_OK(map_or);
+
+  auto map = std::move(map_or.value());
+  ASSERT_NE(map, nullptr);
+
+  // Deserialize from CBOR map
+  custom_cbor::test::CustomNamespaceMessage parsed_msg;
+  cbor::MapView map_view(map.get());
+  auto status = cbor::ToProto(map_view, &parsed_msg);
+  ABSL_ASSERT_OK(status);
+
+  EXPECT_EQ(parsed_msg.name(), "custom_name");
+  EXPECT_EQ(parsed_msg.version(), 42);
+}
 
 TEST(CborGeneratorTest, RoundTrip) {
   TestMessage msg;

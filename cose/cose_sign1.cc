@@ -154,37 +154,14 @@ bool MessageImprintMatch(
     absl::string_view& external_payload,
     const HashCheckerFactory& hash_checker_factory,
     ValidationStatusSet* status_set, absl::string_view protected_headers_bstr,
-    absl::string_view signature_bstr, absl::string_view signature,
+    absl::string_view signature_bstr,
     const VersionedVerifiedTimestamp& oldest_trusted_timestamp) {
   switch (oldest_trusted_timestamp.version) {
-    case TimestampVersion::kV1: {
-      ValidationStatusSet v1_status;
-      if (CheckMessageImprintHash(
-              hash_checker_factory, &v1_status,
-              oldest_trusted_timestamp.timestamp,
-              ConstructSigStructure(protected_headers_bstr, external_payload,
-                                    "CounterSignature"))) {
-        status_set->MergeFrom(v1_status);
-        return true;
-      }
-
-      ValidationStatusSet v2_status;
-      if (CheckMessageImprintHash(
-              hash_checker_factory, &v2_status,
-              oldest_trusted_timestamp.timestamp,
-              ConstructSigStructure(protected_headers_bstr, signature,
-                                    "CounterSignature"))) {
-        status_set->MergeFrom(v2_status);
-        RecordStatus(
-            status_set,
-            InformationalStatusCode::kTimestampV2MessageImprintInV1Format,
-            {.url = kClaimSignatureLabel});
-        return true;
-      }
-
-      status_set->MergeFrom(v1_status);
-      return false;
-    }
+    case TimestampVersion::kV1:
+      return CheckMessageImprintHash(
+          hash_checker_factory, status_set, oldest_trusted_timestamp.timestamp,
+          ConstructSigStructure(protected_headers_bstr, external_payload,
+                                "CounterSignature"));
     case TimestampVersion::kV2:
       return CheckMessageImprintHash(
           hash_checker_factory, status_set, oldest_trusted_timestamp.timestamp,
@@ -221,52 +198,38 @@ absl::Status RecordInformationalAndReturnStatus(
   return status;
 }
 
-absl::StatusOr<VersionedVerifiedTimestamp> VerifyV1TimestampInternal(
-    absl::string_view timestamp_resp,
-    const CryptoReadHandler& crypto_read_handler) {
-  ABSL_ASSIGN_OR_RETURN(auto timestamp_token,
-                        ParseTimestampResp(timestamp_resp));
-  ABSL_ASSIGN_OR_RETURN(auto verified_timestamp,
-                        crypto_read_handler.VerifyTimestamp(timestamp_token));
-  return VersionedVerifiedTimestamp{.timestamp = std::move(verified_timestamp),
-                                    .version = TimestampVersion::kV1};
-}
-
 absl::StatusOr<VersionedVerifiedTimestamp> VerifyV1Timestamp(
     absl::string_view timestamp_resp,
     const CryptoReadHandler& crypto_read_handler,
     ValidationStatusSet* status_set) {
-  auto result = VerifyV1TimestampInternal(timestamp_resp, crypto_read_handler);
-  if (!result.ok()) {
-    return RecordInformationalAndReturnStatus(result.status(), status_set);
+  auto timestamp_token = ParseTimestampResp(timestamp_resp);
+  if (!timestamp_token.ok()) {
+    return RecordInformationalAndReturnStatus(timestamp_token.status(),
+                                              status_set);
   }
-  return result;
+  auto verified_timestamp =
+      crypto_read_handler.VerifyTimestamp(*timestamp_token);
+  if (!verified_timestamp.ok()) {
+    return RecordInformationalAndReturnStatus(verified_timestamp.status(),
+                                              status_set);
+  }
+  return VersionedVerifiedTimestamp{.timestamp = *std::move(verified_timestamp),
+                                    .version = TimestampVersion::kV1};
 }
 
 absl::StatusOr<VersionedVerifiedTimestamp> VerifyV2Timestamp(
     absl::string_view timestamp_token,
     const CryptoReadHandler& crypto_read_handler,
     ValidationStatusSet* status_set) {
-  absl::StatusOr<VerifiedTimestamp> default_attempt =
+  absl::StatusOr<VerifiedTimestamp> attempt =
       crypto_read_handler.VerifyTimestamp(timestamp_token);
 
-  if (default_attempt.ok()) {
-    return VersionedVerifiedTimestamp{.timestamp = *std::move(default_attempt),
+  if (attempt.ok()) {
+    return VersionedVerifiedTimestamp{.timestamp = *std::move(attempt),
                                       .version = TimestampVersion::kV2};
   }
 
-  absl::StatusOr<VersionedVerifiedTimestamp> fallback_attempt =
-      VerifyV1TimestampInternal(timestamp_token, crypto_read_handler);
-
-  if (fallback_attempt.ok()) {
-    RecordStatus(status_set,
-                 InformationalStatusCode::kTimestampV1FormatInV2Header,
-                 {.url = kClaimSignatureLabel});
-    return fallback_attempt;
-  }
-
-  return RecordInformationalAndReturnStatus(default_attempt.status(),
-                                            status_set);
+  return RecordInformationalAndReturnStatus(attempt.status(), status_set);
 }
 
 // Returns the oldest valid timestamp found in the `sigTst2` or `sigTst`
@@ -379,7 +342,7 @@ std::optional<SignatureInfo> CoseSign1Verifier::Verify(
     if (check_message_imprint &&
         !MessageImprintMatch(external_payload, hash_checker_factory_,
                              status_set, cose_sign1.protected_header,
-                             cose_sign1.signature_bstr(), cose_sign1.signature,
+                             cose_sign1.signature_bstr(),
                              *oldest_trusted_timestamp)) {
       oldest_trusted_timestamp = std::nullopt;
     } else {
@@ -481,6 +444,11 @@ std::optional<SignatureInfo> CoseSign1Verifier::Verify(
       RecordStatus(status_set, InformationalStatusCode::kTimestampOutOfRange,
                    {.url = kClaimSignatureLabel});
     }
+  }
+  absl::StatusOr<std::string> serial_number =
+      parsed_certs.GetSerialNumberHex(0);
+  if (serial_number.ok()) {
+    signature_info.set_cert_serial_number(*serial_number);
   }
   absl::StatusOr<std::string> subject = parsed_certs.GetSubject(0);
   if (subject.ok()) {

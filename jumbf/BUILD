@@ -167,6 +167,7 @@ cc_library(
     deps = [
         ":box",
         ":constants",
+        "//jumbf/internal:encode",
         "//jumbf/internal:serialization_utils",
         "//uuid",
         "@abseil-cpp//absl/functional:overload",
@@ -174,7 +175,9 @@ cc_library(
         "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/strings:string_view",
+        "@riegeli//riegeli/bytes:cord_backward_writer",
     ],
 )
 
@@ -202,6 +205,7 @@ cc_test(
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/strings:string_view",
         "@googletest//:gtest_main",
+        "@riegeli//riegeli/endian:endian_reading",
         "@riegeli//riegeli/endian:endian_writing",
     ],
 )

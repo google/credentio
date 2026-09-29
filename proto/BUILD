@@ -702,3 +702,22 @@ java_lite_proto_library(
     name = "ingredient_validation_result_java_proto_lite",
     deps = [":ingredient_validation_result_proto"],
 )
+
+proto_library(
+    name = "generator_proto",
+    srcs = ["generator.proto"],
+    deps = [
+        ":bmff_based_hash_assertion_proto",
+        ":boxes_hash_assertion_proto",
+        ":collection_data_hash_assertion_proto",
+        ":data_hash_assertion_proto",
+        ":generator_info_proto",
+        ":ingredient_validation_result_proto",
+        ":multi_asset_hash_assertion_proto",
+    ],
+)
+
+cc_proto_library(
+    name = "generator_cc_proto",
+    deps = [":generator_proto"],
+)

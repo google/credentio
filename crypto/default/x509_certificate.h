@@ -19,6 +19,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -28,13 +29,19 @@
 #include "crypto/algorithms.h"
 #include "openssl/base.h"
 #include "openssl/x509.h"
-#include "tink/signature/signature_pem_keyset_reader.h"
+#include "tink/signature/ecdsa_parameters.h"
+#include "tink/signature/ed25519_parameters.h"
+#include "tink/signature/rsa_ssa_pss_parameters.h"
 
 namespace credentio {
 
 // Class encapsulating the OpenSSL X.509 certificate.
 class X509Certificate {
  public:
+  using TinkKeyParameters = std::variant<crypto::tink::EcdsaParameters,
+                                         crypto::tink::RsaSsaPssParameters,
+                                         crypto::tink::Ed25519Parameters>;
+
   explicit X509Certificate(bssl::UniquePtr<X509> cert)
       : cert_(std::move(cert)) {}
   std::string GetSubject() const;
@@ -51,7 +58,7 @@ class X509Certificate {
                                SigningAlgorithm algorithm) const;
   absl::StatusOr<absl::Time> StartTime() const;
   absl::StatusOr<absl::Time> EndTime() const;
-  absl::StatusOr<std::vector<crypto::tink::PemKeyParams>> GetPemKeyParams(
+  absl::StatusOr<std::vector<TinkKeyParameters>> GetPemKeyParams(
       SigningAlgorithm algorithm) const;
   absl::StatusOr<std::string> GetSerialNumberHex() const;
   absl::StatusOr<std::string> GetAssuranceLevel() const;

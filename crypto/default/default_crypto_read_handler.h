@@ -20,6 +20,7 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
+#include "absl/time/clock_interface.h"
 #include "crypto/crypto_read_handler.h"
 
 namespace credentio {
@@ -30,7 +31,8 @@ struct DefaultCryptoReadHandlerOptions {
   //
   // At least one of `claim_signer_trust_anchors_pem` or
   // `legacy_claim_signer_trust_anchors_pem` must be nonempty unless
-  // `skip_claim_signer_trust_checks_for_test` is true.
+  // `skip_claim_signer_trust_checks_for_test` is true or `trust_environment`
+  // is `TrustEnvironment::kAny`.
   absl::string_view claim_signer_trust_anchors_pem;
 
   // The content of the PEM file containing legacy claim signer trust anchors,
@@ -40,7 +42,8 @@ struct DefaultCryptoReadHandlerOptions {
   absl::string_view legacy_claim_signer_trust_anchors_pem;
 
   // The content of the PEM file containing TSA trust anchors.
-  // Required unless `skip_tsa_trust_checks` is true.
+  // Required unless `skip_tsa_trust_checks_for_test` is true or
+  // `trust_environment` is `TrustEnvironment::kAny`.
   absl::string_view tsa_trust_anchors_pem;
 
   // Skips claim signer trust checks.
@@ -52,6 +55,9 @@ struct DefaultCryptoReadHandlerOptions {
   // The trust level of the handler.
   CryptoReadHandler::TrustEnvironment trust_environment =
       CryptoReadHandler::TrustEnvironment::kUnspecified;
+
+  // Clock to use (e.g., for OCSP response validity checks).
+  absl::Clock* clock = &absl::Clock::GetRealClock();
 };
 
 // Creates an implementation of CryptoReadHandler intended for use in

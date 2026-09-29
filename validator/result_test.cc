@@ -42,6 +42,22 @@ TEST(ValidationResultTest, ToProto) {
   EXPECT_THAT(result.proto(), EqualsProto(expected));
 }
 
+TEST(ValidationResultTest, FromRvalueProto) {
+  ValidationResultProto proto;
+  proto.mutable_active_manifest()->set_label("test");
+  ValidationResult result(std::move(proto), "manifest_store_bytes");
+  ValidationResultProto expected;
+  expected.mutable_active_manifest()->set_label("test");
+  EXPECT_THAT(result.proto(), EqualsProto(expected));
+  EXPECT_EQ(result.manifest_store_bytes(), "manifest_store_bytes");
+}
+
+TEST(ValidationResultTest, ReleaseManifestStoreBytes) {
+  ValidationResult result(ValidationResultProto(), "manifest_store_bytes");
+  EXPECT_EQ(result.manifest_store_bytes(), "manifest_store_bytes");
+  EXPECT_EQ(result.release_manifest_store_bytes(), "manifest_store_bytes");
+}
+
 TEST(GetAssertionTest, ReturnsAssertionFromActiveManifest) {
   PartialValidationResultProto result;
   result.mutable_active_manifest()->set_label("active_manifest");

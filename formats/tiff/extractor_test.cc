@@ -38,23 +38,8 @@
 namespace credentio {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::Eq;
-
-#ifndef ASSERT_OK_AND_ASSIGN
-#define ASSERT_OK_AND_ASSIGN_CONCAT2(x, y) x##y
-#define ASSERT_OK_AND_ASSIGN_CONCAT(x, y) ASSERT_OK_AND_ASSIGN_CONCAT2(x, y)
-
-#define ASSERT_OK_AND_ASSIGN(lhs, rexpr) \
-  ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, __COUNTER__)
-
-#define ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, id)             \
-  auto ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id) = (rexpr); \
-  ASSERT_THAT(ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id),    \
-              ::absl_testing::IsOk());                        \
-  lhs = std::move(*ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id))
-#endif
 
 using ::testing::HasSubstr;
 
@@ -109,7 +94,7 @@ void WriteUint32(std::vector<uint32_t> entries, std::vector<uint8_t>& data) {
 
 class ExtractorTest : public testing::TestWithParam<TestCase> {
  public:
-  void SetUp() override { ASSERT_THAT(GetParam().contents.status(), IsOk()); }
+  void SetUp() override { ABSL_ASSERT_OK(GetParam().contents.status()); }
 };
 
 INSTANTIATE_TEST_SUITE_P(
@@ -664,14 +649,15 @@ INSTANTIATE_TEST_SUITE_P(
 
 TEST_P(ExtractorTest, ExtractManifestStore) {
   const TestCase& test_case = GetParam();
-  ASSERT_OK_AND_ASSIGN(std::string contents, test_case.contents);
-  riegeli::StringReader<> input(contents);
+  const absl::StatusOr<std::string>& contents = test_case.contents;
+  ABSL_ASSERT_OK(contents);
+  riegeli::StringReader<> input(*contents);
   absl::StatusOr<std::string> result =
       TiffExtractor().ExtractManifestStore(input);
 
   const auto& expected_result = test_case.result;
   if (expected_result.ok()) {
-    ASSERT_THAT(result, IsOk());
+    ABSL_ASSERT_OK(result);
     EXPECT_THAT(*result, Eq(expected_result->manifest_store));
   } else {
     EXPECT_THAT(result,
@@ -682,14 +668,15 @@ TEST_P(ExtractorTest, ExtractManifestStore) {
 
 TEST_P(ExtractorTest, ExtractManifestStoreLocation) {
   const TestCase& test_case = GetParam();
-  ASSERT_OK_AND_ASSIGN(std::string contents, test_case.contents);
-  riegeli::StringReader<> input(contents);
+  const absl::StatusOr<std::string>& contents = test_case.contents;
+  ABSL_ASSERT_OK(contents);
+  riegeli::StringReader<> input(*contents);
   absl::StatusOr<std::optional<ByteRange>> result =
       TiffExtractor().ExtractManifestStoreLocation(input, {});
 
   const auto& expected_result = test_case.result;
   if (expected_result.ok()) {
-    ASSERT_THAT(result, IsOk());
+    ABSL_ASSERT_OK(result);
     EXPECT_THAT(*result,
                 Eq(expected_result->asset_byte_info.manifest_store_location));
   } else {
@@ -700,8 +687,9 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocation) {
 }
 
 TEST_P(ExtractorTest, ExtractBoxes) {
-  ASSERT_OK_AND_ASSIGN(std::string contents, GetParam().contents);
-  riegeli::StringReader<> input(contents);
+  const absl::StatusOr<std::string>& contents = GetParam().contents;
+  ABSL_ASSERT_OK(contents);
+  riegeli::StringReader<> input(*contents);
   absl::StatusOr<std::vector<AssetBox>> result =
       TiffExtractor().ExtractBoxes(input, {});
 

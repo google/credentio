@@ -30,8 +30,7 @@ namespace {
 
 class StandardClaimCborEncoder : public ClaimCborEncoder {
  public:
-  explicit StandardClaimCborEncoder(bool skip_validity_checks_for_test = false)
-      : options_({.skip_validation = skip_validity_checks_for_test}) {}
+  StandardClaimCborEncoder() = default;
   ~StandardClaimCborEncoder() override = default;
 
   absl::StatusOr<std::string> ToCbor(const Claim& claim) const override {
@@ -45,17 +44,9 @@ class StandardClaimCborEncoder : public ClaimCborEncoder {
 
 }  // namespace
 
-const ClaimCborEncoder& GetClaimCborEncoder(
-    bool skip_validity_checks_for_test) {
-  if (skip_validity_checks_for_test) {
-    static const absl::NoDestructor<StandardClaimCborEncoder> encoder_for_test(
-        /*skip_validity_checks_for_test=*/true);
-    return *encoder_for_test;
-  } else {
-    static const absl::NoDestructor<StandardClaimCborEncoder> encoder(
-        /*skip_validity_checks_for_test=*/false);
-    return *encoder;
-  }
+const ClaimCborEncoder& GetClaimCborEncoder() {
+  static const absl::NoDestructor<StandardClaimCborEncoder> encoder;
+  return *encoder;
 }
 
 }  // namespace credentio

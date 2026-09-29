@@ -30,11 +30,6 @@ proto_library(
     srcs = ["external_skip_new.proto"],
 )
 
-cc_proto_library(
-    name = "external_skip_new_cc_proto",
-    deps = [":external_skip_new_proto"],
-)
-
 proto_library(
     name = "external_skip_proto",
     srcs = ["external_skip.proto"],
@@ -42,11 +37,6 @@ proto_library(
     deps = [
         ":external_skip_new_proto",
     ],
-)
-
-cc_proto_library(
-    name = "external_skip_cc_proto",
-    deps = [":external_skip_proto"],
 )
 
 cc_proto_library(
@@ -105,10 +95,34 @@ cc_cbor_proto_library(
     ],
 )
 
+proto_library(
+    name = "custom_namespace_proto",
+    srcs = ["custom_namespace.proto"],
+    option_deps = ["@protobuf//src/google/protobuf:cpp_options_proto"],
+    deps = [
+        "//cbor:tags_proto",
+    ],
+)
+
+cc_proto_library(
+    name = "custom_namespace_cc_proto",
+    deps = [":custom_namespace_proto"],
+)
+
+cc_cbor_proto_library(
+    name = "custom_namespace_cbor_proto",
+    srcs = [":custom_namespace_proto"],
+    deps = [
+        ":custom_namespace_cc_proto",
+    ],
+)
+
 cc_test(
     name = "cbor_generator_test",
     srcs = ["cbor_generator_test.cc"],
     deps = [
+        ":custom_namespace_cbor_proto",
+        ":custom_namespace_cc_proto",
         ":external_cc_proto",
         ":migrated_cbor_proto",
         ":test_cbor_proto",

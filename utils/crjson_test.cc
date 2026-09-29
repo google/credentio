@@ -41,8 +41,6 @@
 namespace credentio {
 namespace {
 
-using ::absl_testing::IsOk;
-
 TEST(ConvertManifestStoreToCrJsonTest, ByteStringsAreBase64Encoded) {
   // 1. Construct a CBOR map containing a byte string.
   cppbor::Map map;
@@ -75,7 +73,7 @@ TEST(ConvertManifestStoreToCrJsonTest, ByteStringsAreBase64Encoded) {
   // 7. Call ConvertManifestStoreToCrJsonWithoutValidationResults.
   absl::StatusOr<nlohmann::json> j =
       ConvertToCrJsonWithoutValidationResults(manifest_store_box);
-  ASSERT_THAT(j, IsOk());
+  ABSL_ASSERT_OK(j);
 
   // 8. Verify that the output JSON contains the base64 encoded byte string.
   // The expected format is "b64'<base64_data>'".
@@ -123,7 +121,7 @@ TEST(ConvertManifestStoreToCrJsonTest, UnrecognizedAssertionIsIncluded) {
   // 7. Call ConvertManifestStoreToCrJsonWithoutValidationResults.
   absl::StatusOr<nlohmann::json> j =
       ConvertToCrJsonWithoutValidationResults(manifest_store_box);
-  ASSERT_THAT(j, IsOk());
+  ABSL_ASSERT_OK(j);
 
   // 8. Verify that the output JSON contains the unrecognized assertion with
   // empty object.
@@ -156,7 +154,7 @@ TEST(ConvertManifestStoreToCrJsonTest, HandlesNonSuperBoxInAssertionStore) {
   // 5. Call ConvertManifestStoreToCrJsonWithoutValidationResults.
   absl::StatusOr<nlohmann::json> j =
       ConvertToCrJsonWithoutValidationResults(manifest_store_box);
-  ASSERT_THAT(j, IsOk());
+  ABSL_ASSERT_OK(j);
 
   // 6. Verify that the output JSON contains the error message.
   ASSERT_TRUE(j->contains("manifests"));
@@ -214,7 +212,7 @@ TEST(ConvertManifestStoreToCrJsonTest, ClaimV2IsConverted) {
   // 8. Call ConvertManifestStoreToCrJsonWithoutValidationResults.
   absl::StatusOr<nlohmann::json> j =
       ConvertToCrJsonWithoutValidationResults(manifest_store_box);
-  ASSERT_THAT(j, IsOk());
+  ABSL_ASSERT_OK(j);
 
   // 9. Verify claim.v2 fields in output JSON.
   ASSERT_TRUE(j->contains("manifests"));
@@ -317,7 +315,7 @@ TEST(ConvertManifestStoreToCrJsonTest, ClaimV2WithMetadataIsConverted) {
   // 9. Call ConvertManifestStoreToCrJsonWithoutValidationResults.
   absl::StatusOr<nlohmann::json> j =
       ConvertToCrJsonWithoutValidationResults(manifest_store_box);
-  ASSERT_THAT(j, IsOk());
+  ABSL_ASSERT_OK(j);
 
   // 10. Verify metadata fields in output JSON.
   ASSERT_TRUE(j->contains("manifests"));

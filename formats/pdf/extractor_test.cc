@@ -15,36 +15,44 @@
 
 #include "formats/pdf/extractor.h"
 
+#include <cstddef>
+#include <cstdio>
+#include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
+#include "absl/log/absl_check.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/cord.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "constants/labels.h"
 #include "formats/byte_range.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "jumbf/box.h"
+#include "jumbf/box_builder.h"
+#include "jumbf/constants.h"
+#include "jumbf/encode_params.h"
+#include "jumbf/parse.h"
 #include "riegeli/bytes/string_reader.h"
 
 namespace credentio {
 namespace {
 
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::credentio::kManifestStoreLabel;
+using ::credentio::kManifestStoreUuid;
+using ::credentio::kStandardManifestUuid;
+using ::jumbf::DescriptionBoxOptions;
+using ::jumbf::kCborBoxType;
+using ::jumbf::SuperBoxBuilder;
 using ::testing::HasSubstr;
 using ::testing::Optional;
-
-#ifndef ASSERT_OK_AND_ASSIGN
-#define ASSERT_OK_AND_ASSIGN_CONCAT2(x, y) x##y
-#define ASSERT_OK_AND_ASSIGN_CONCAT(x, y) ASSERT_OK_AND_ASSIGN_CONCAT2(x, y)
-
-#define ASSERT_OK_AND_ASSIGN(lhs, rexpr) \
-  ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, __COUNTER__)
-
-#define ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, id)             \
-  auto ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id) = (rexpr); \
-  ASSERT_THAT(ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id),    \
-              ::absl_testing::IsOk());                        \
-  lhs = std::move(*ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id))
-#endif
 
 constexpr absl::string_view kTestPdfContent =
     "%PDF-1.7\n"
@@ -538,25 +546,22 @@ constexpr absl::string_view kTestPdfContentNamesObjectNotFound =
 TEST(PdfExtractorTest, ExtractManifestStoreV22EmbeddedFilesDirect) {
   riegeli::StringReader<> input(kTestPdfContentEmbeddedFilesDirect);
   PdfExtractor extractor;
-  ASSERT_OK_AND_ASSIGN(auto manifest_store,
-                       extractor.ExtractManifestStore(input));
-  EXPECT_THAT(manifest_store, "test_c2pa_manifest_raw_bytestream");
+  EXPECT_THAT(extractor.ExtractManifestStore(input),
+              IsOkAndHolds("test_c2pa_manifest_raw_bytestream"));
 }
 
 TEST(PdfExtractorTest, ExtractManifestStoreV22) {
   riegeli::StringReader<> input(kTestPdfContent);
   PdfExtractor extractor;
-  ASSERT_OK_AND_ASSIGN(auto manifest_store,
-                       extractor.ExtractManifestStore(input));
-  EXPECT_THAT(manifest_store, "test_c2pa_manifest_raw_bytestream");
+  EXPECT_THAT(extractor.ExtractManifestStore(input),
+              IsOkAndHolds("test_c2pa_manifest_raw_bytestream"));
 }
 
 TEST(PdfExtractorTest, ExtractManifestStoreNoSubtype) {
   riegeli::StringReader<> input(kTestPdfContentNoC2paSubtype);
   PdfExtractor extractor;
-  ASSERT_OK_AND_ASSIGN(auto manifest_store,
-                       extractor.ExtractManifestStore(input));
-  EXPECT_THAT(manifest_store, "test_c2pa_manifest_raw_bytestream");
+  EXPECT_THAT(extractor.ExtractManifestStore(input),
+              IsOkAndHolds("test_c2pa_manifest_raw_bytestream"));
 }
 
 TEST(PdfExtractorTest,
@@ -570,21 +575,17 @@ TEST(PdfExtractorTest,
 TEST(PdfExtractorTest, ExtractManifestStoreLocation) {
   riegeli::StringReader<> input(kTestPdfContent);
   PdfExtractor extractor;
-  ASSERT_OK_AND_ASSIGN(
-      auto manifest_store_location,
-      extractor.ExtractManifestStoreLocation(input, {.requires_c2pa = true}));
-  EXPECT_THAT(manifest_store_location,
-              Optional(ByteRange{.offset = 74, .length = 109}));
+  EXPECT_THAT(
+      extractor.ExtractManifestStoreLocation(input, {.requires_c2pa = true}),
+      IsOkAndHolds(Optional(ByteRange{.offset = 74, .length = 109})));
 }
 
 TEST(PdfExtractorTest, ExtractManifestStoreLocationNoSubtype) {
   riegeli::StringReader<> input(kTestPdfContentNoC2paSubtype);
   PdfExtractor extractor;
-  ASSERT_OK_AND_ASSIGN(
-      auto manifest_store_location,
-      extractor.ExtractManifestStoreLocation(input, {.requires_c2pa = true}));
-  EXPECT_THAT(manifest_store_location,
-              Optional(ByteRange{.offset = 74, .length = 80}));
+  EXPECT_THAT(
+      extractor.ExtractManifestStoreLocation(input, {.requires_c2pa = true}),
+      IsOkAndHolds(Optional(ByteRange{.offset = 74, .length = 80})));
 }
 
 TEST(PdfExtractorTest, ExtractManifestStoreFailsWithInvalidNamesType) {
@@ -595,6 +596,115 @@ TEST(PdfExtractorTest, ExtractManifestStoreFailsWithInvalidNamesType) {
       StatusIs(absl::StatusCode::kInvalidArgument,
                ::testing::AllOf(HasSubstr("Unexpected object type found."),
                                 HasSubstr("credentio::Object::"))));
+}
+
+std::string MakeValidPdfWithMultipleManifests(absl::string_view manifest1,
+                                              absl::string_view manifest2) {
+  std::vector<std::string> objs;
+  objs.push_back(
+      "1 0 obj\n<</Length 11>>\nstream\ntest_stream\nendstream\nendobj\n");
+  objs.push_back(absl::StrCat("2 0 obj\n<</Length ", manifest1.size(),
+                              " /Subtype /application#2fc2pa>>\nstream\n",
+                              manifest1, "\nendstream\nendobj\n"));
+  objs.push_back(
+      "3 0 obj\n<</EF <</F 2 0 R>> /AFRelationship /C2PA_Manifest "
+      "/Type /FileSpec>>\nendobj\n");
+  objs.push_back(absl::StrCat("4 0 obj\n<</Length ", manifest2.size(),
+                              " /Subtype /application#2fc2pa>>\nstream\n",
+                              manifest2, "\nendstream\nendobj\n"));
+  objs.push_back(
+      "5 0 obj\n<</EF <</F 4 0 R>> /AFRelationship /C2PA_Manifest "
+      "/Type /FileSpec>>\nendobj\n");
+  objs.push_back(
+      "6 0 obj\n<</Names [(manifest1.c2pa) 3 0 R (manifest2.c2pa) 5 0 "
+      "R]>>\nendobj\n");
+  objs.push_back("7 0 obj\n<</EmbeddedFiles 6 0 R>>\nendobj\n");
+  objs.push_back(
+      "8 0 obj\n<</AF [3 0 R 5 0 R] /Type /Catalog /Names 7 0 R>>\nendobj\n");
+
+  std::string pdf = "%PDF-1.7\n";
+  std::vector<size_t> offsets;
+  for (const auto& obj : objs) {
+    offsets.push_back(pdf.size());
+    pdf += obj;
+  }
+
+  size_t xref_pos = pdf.size();
+  pdf += "xref\n0 9\n0000000000 65535 f \n";
+  for (size_t offset : offsets) {
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%010zu 00000 n \n", offset);
+    pdf += buf;
+  }
+  absl::StrAppend(&pdf, "trailer\n<</Root 8 0 R>>\nstartxref\n", xref_pos,
+                  "\n%%EOF");
+  return pdf;
+}
+
+TEST(PdfExtractorTest, ExtractManifestStoreSucceedsWithMultipleManifestsInAf) {
+  SuperBoxBuilder manifest_builder1(
+      kStandardManifestUuid,
+      DescriptionBoxOptions{.requestable_iff_label = true,
+                            .label = absl::Cord("manifest_1")});
+  ABSL_CHECK_OK(
+      manifest_builder1.AddContent(kCborBoxType, absl::Cord("data_1")));
+  absl::StatusOr<jumbf::BuiltSuperBox> manifest_box1 =
+      std::move(manifest_builder1).Finalize();
+  ABSL_ASSERT_OK(manifest_box1);
+
+  SuperBoxBuilder store_builder1(
+      kManifestStoreUuid,
+      DescriptionBoxOptions{.requestable_iff_label = true,
+                            .label = absl::Cord(kManifestStoreLabel)});
+  ABSL_CHECK_OK(store_builder1.AddChild(*std::move(manifest_box1)));
+  absl::StatusOr<jumbf::BuiltSuperBox> store_box1 =
+      std::move(store_builder1).Finalize();
+  ABSL_ASSERT_OK(store_box1);
+  std::string store1 = std::string(std::move(*store_box1).AsCord());
+
+  SuperBoxBuilder manifest_builder2(
+      kStandardManifestUuid,
+      DescriptionBoxOptions{.requestable_iff_label = true,
+                            .label = absl::Cord("manifest_2")});
+  ABSL_CHECK_OK(
+      manifest_builder2.AddContent(kCborBoxType, absl::Cord("data_2")));
+  absl::StatusOr<jumbf::BuiltSuperBox> manifest_box2 =
+      std::move(manifest_builder2).Finalize();
+  ABSL_ASSERT_OK(manifest_box2);
+
+  SuperBoxBuilder store_builder2(
+      kManifestStoreUuid,
+      DescriptionBoxOptions{.requestable_iff_label = true,
+                            .label = absl::Cord(kManifestStoreLabel)});
+  ABSL_CHECK_OK(store_builder2.AddChild(*std::move(manifest_box2)));
+  absl::StatusOr<jumbf::BuiltSuperBox> store_box2 =
+      std::move(store_builder2).Finalize();
+  ABSL_ASSERT_OK(store_box2);
+  std::string store2 = std::string(std::move(*store_box2).AsCord());
+
+  std::string pdf = MakeValidPdfWithMultipleManifests(store1, store2);
+
+  riegeli::StringReader<> input(pdf);
+  PdfExtractor extractor;
+  absl::StatusOr<std::string> merged = extractor.ExtractManifestStore(input);
+  ABSL_ASSERT_OK(merged);
+  absl::string_view view = *merged;
+  absl::StatusOr<jumbf::SuperBox> superbox =
+      jumbf::ConsumeSuperBox(&view, /*recursion_limit=*/9);
+  ABSL_ASSERT_OK(superbox);
+  ASSERT_EQ(superbox->contents.size(), 2);
+  EXPECT_EQ(superbox->contents.back().Get<jumbf::SuperBox>().description.label,
+            "manifest_2");
+
+  // Verify location points to the active (second) manifest store stream.
+  absl::StatusOr<std::optional<ByteRange>> manifest_store_location =
+      extractor.ExtractManifestStoreLocation(input, {.requires_c2pa = true});
+  ABSL_ASSERT_OK(manifest_store_location);
+  ASSERT_TRUE(manifest_store_location->has_value());
+  absl::string_view active_stream = absl::string_view(pdf).substr(
+      (*manifest_store_location)->offset, (*manifest_store_location)->length);
+  EXPECT_THAT(active_stream, HasSubstr("4 0 obj"));
+  EXPECT_THAT(active_stream, HasSubstr(store2));
 }
 
 TEST(PdfExtractorTest, ExtractBoxesUnimplemented) {

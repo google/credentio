@@ -31,7 +31,7 @@
 //   &superbox_size));
 //
 // The public `SuperBoxBuilder` class in
-// c2pa/jumbf/box_builder.h is easier to use.
+// credentio/jumbf/box_builder.h is easier to use.
 
 #ifndef THIRD_PARTY_CREDENTIO_JUMBF_INTERNAL_ENCODE_H_
 #define THIRD_PARTY_CREDENTIO_JUMBF_INTERNAL_ENCODE_H_

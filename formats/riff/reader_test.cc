@@ -82,7 +82,7 @@ TEST(RiffReaderUnitTest, ReadsChunks) {
                            credentio_riff::Chunk("MNOP", "fourth chunk")));
   riegeli::StringReader<> input(contents);
   auto chunks_or = GetChunks(input);
-  ASSERT_THAT(chunks_or.status(), IsOk());
+  ABSL_ASSERT_OK(chunks_or.status());
   auto chunks = *chunks_or;
   ASSERT_THAT(chunks, ElementsAre(
                           RiffChunk{
@@ -269,7 +269,7 @@ TEST(RiffReaderUnitTest, OddContainerWithOddSubchunkAtEnd) {
 
   riegeli::StringReader<> input(contents);
   auto chunks_or = GetChunks(input);
-  ASSERT_THAT(chunks_or.status(), IsOk());
+  ABSL_ASSERT_OK(chunks_or.status());
   auto chunks = *chunks_or;
   ASSERT_THAT(chunks, ElementsAre(
                           RiffChunk{

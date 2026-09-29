@@ -32,7 +32,7 @@ using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 
 constexpr absl::string_view kTrustAnchors =
-    "c2pa/testing/testdata/keys/trust_anchors.pem";
+    "credentio/testing/testdata/keys/trust_anchors.pem";
 
 TEST(LoadTrustStore, Success) {
   auto pem = credentio_testing::GetContents(kTrustAnchors);

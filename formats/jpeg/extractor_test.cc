@@ -42,23 +42,10 @@
 namespace credentio {
 namespace {
 
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::Eq;
 using ::testing::HasSubstr;
-
-#ifndef ASSERT_OK_AND_ASSIGN
-#define ASSERT_OK_AND_ASSIGN_CONCAT2(x, y) x##y
-#define ASSERT_OK_AND_ASSIGN_CONCAT(x, y) ASSERT_OK_AND_ASSIGN_CONCAT2(x, y)
-
-#define ASSERT_OK_AND_ASSIGN(lhs, rexpr) \
-  ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, __COUNTER__)
-
-#define ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, id)             \
-  auto ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id) = (rexpr); \
-  ASSERT_THAT(ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id),    \
-              ::absl_testing::IsOk());                        \
-  lhs = std::move(*ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id))
-#endif
 
 std::vector<AssetBox> CreateBoxes(
     std::vector<std::pair<std::string, uint32_t>> expected) {
@@ -147,117 +134,115 @@ class ExtractorTest : public testing::TestWithParam<TestInput> {
 };
 
 TEST_P(ExtractorTest, Extract) {
-  ASSERT_OK_AND_ASSIGN(auto image, CreateImage(GetParam()));
-  riegeli::StringReader input(image);
+  absl::StatusOr<std::string> image = CreateImage(GetParam());
+  ABSL_ASSERT_OK(image);
+  riegeli::StringReader input(*image);
 
   absl::StatusOr<std::string> extractor_result =
       JpegExtractor().ExtractManifestStore(input);
 
-  if (GetParam().expected.ok()) {
-    ASSERT_OK_AND_ASSIGN(const std::string& manifest_store, extractor_result);
-    ASSERT_OK_AND_ASSIGN(const auto& expected, GetParam().expected);
-    EXPECT_THAT(manifest_store, Eq(expected.manifest_store));
+  const absl::StatusOr<ExtractorResult>& expected = GetParam().expected;
+  if (expected.ok()) {
+    EXPECT_THAT(extractor_result, IsOkAndHolds(Eq(expected->manifest_store)));
   } else {
     EXPECT_THAT(extractor_result,
-                StatusIs(GetParam().expected.status().code(),
-                         HasSubstr(GetParam().expected.status().message())));
+                StatusIs(expected.status().code(),
+                         HasSubstr(expected.status().message())));
   }
 }
 
 TEST_P(ExtractorTest, ExtractWorksWhenPrefixPadded) {
-  ASSERT_OK_AND_ASSIGN(auto image, CreateImage(GetParam()));
-  std::string contents = "padding" + image;
+  absl::StatusOr<std::string> image = CreateImage(GetParam());
+  ABSL_ASSERT_OK(image);
+  std::string contents = "padding" + *image;
   riegeli::StringReader input(contents);
 
   ASSERT_TRUE(input.Seek(7));
   absl::StatusOr<std::string> extractor_result =
       JpegExtractor().ExtractManifestStore(input);
 
-  if (GetParam().expected.ok()) {
-    ASSERT_OK_AND_ASSIGN(const std::string& manifest_store, extractor_result);
-    ASSERT_OK_AND_ASSIGN(const auto& expected, GetParam().expected);
-    EXPECT_THAT(manifest_store, Eq(expected.manifest_store));
+  const absl::StatusOr<ExtractorResult>& expected = GetParam().expected;
+  if (expected.ok()) {
+    EXPECT_THAT(extractor_result, IsOkAndHolds(Eq(expected->manifest_store)));
   } else {
     EXPECT_THAT(extractor_result,
-                StatusIs(GetParam().expected.status().code(),
-                         HasSubstr(GetParam().expected.status().message())));
+                StatusIs(expected.status().code(),
+                         HasSubstr(expected.status().message())));
   }
 }
 
 TEST_P(ExtractorTest, ExtractManifestStoreLocation) {
-  ASSERT_OK_AND_ASSIGN(auto image, CreateImage(GetParam()));
-  riegeli::StringReader input(image);
+  absl::StatusOr<std::string> image = CreateImage(GetParam());
+  ABSL_ASSERT_OK(image);
+  riegeli::StringReader input(*image);
 
   absl::StatusOr<std::optional<ByteRange>> result =
       JpegExtractor().ExtractManifestStoreLocation(input, {});
 
-  if (GetParam().expected.ok()) {
-    ASSERT_OK_AND_ASSIGN(auto manifest_store_location, result);
-    ASSERT_OK_AND_ASSIGN(const auto& expected, GetParam().expected);
-    EXPECT_THAT(manifest_store_location,
-                Eq(expected.asset_byte_info.manifest_store_location));
+  const absl::StatusOr<ExtractorResult>& expected = GetParam().expected;
+  if (expected.ok()) {
+    EXPECT_THAT(
+        result,
+        IsOkAndHolds(Eq(expected->asset_byte_info.manifest_store_location)));
   } else {
-    EXPECT_THAT(result,
-                StatusIs(GetParam().expected.status().code(),
-                         HasSubstr(GetParam().expected.status().message())));
+    EXPECT_THAT(result, StatusIs(expected.status().code(),
+                                 HasSubstr(expected.status().message())));
   }
 }
 
 TEST_P(ExtractorTest, ExtractBoxes) {
-  ASSERT_OK_AND_ASSIGN(auto image, CreateImage(GetParam()));
-  riegeli::StringReader input(image);
+  absl::StatusOr<std::string> image = CreateImage(GetParam());
+  ABSL_ASSERT_OK(image);
+  riegeli::StringReader input(*image);
 
   absl::StatusOr<std::vector<AssetBox>> result =
       JpegExtractor().ExtractBoxes(input, {});
 
-  if (GetParam().expected.ok()) {
-    ASSERT_OK_AND_ASSIGN(const auto& boxes, result);
-    ASSERT_OK_AND_ASSIGN(const auto& expected, GetParam().expected);
-    EXPECT_THAT(boxes, Eq(expected.asset_byte_info.boxes));
+  const absl::StatusOr<ExtractorResult>& expected = GetParam().expected;
+  if (expected.ok()) {
+    EXPECT_THAT(result, IsOkAndHolds(Eq(expected->asset_byte_info.boxes)));
   } else {
-    EXPECT_THAT(result,
-                StatusIs(GetParam().expected.status().code(),
-                         HasSubstr(GetParam().expected.status().message())));
+    EXPECT_THAT(result, StatusIs(expected.status().code(),
+                                 HasSubstr(expected.status().message())));
   }
 }
 
 TEST_P(ExtractorTest, ExtractManifestStoreLocationWithSuffix) {
-  ASSERT_OK_AND_ASSIGN(auto image, CreateImage(GetParam()));
-  std::string contents = image + "suffix";
+  absl::StatusOr<std::string> image = CreateImage(GetParam());
+  ABSL_ASSERT_OK(image);
+  std::string contents = *image + "suffix";
   riegeli::StringReader input(contents);
 
   absl::StatusOr<std::optional<ByteRange>> result =
       JpegExtractor().ExtractManifestStoreLocation(
           input, {.end_offset = static_cast<int64_t>(contents.size() - 6)});
 
-  if (GetParam().expected.ok()) {
-    ASSERT_OK_AND_ASSIGN(auto manifest_store_location, result);
-    ASSERT_OK_AND_ASSIGN(const auto& expected, GetParam().expected);
-    EXPECT_THAT(manifest_store_location,
-                Eq(expected.asset_byte_info.manifest_store_location));
+  const absl::StatusOr<ExtractorResult>& expected = GetParam().expected;
+  if (expected.ok()) {
+    EXPECT_THAT(
+        result,
+        IsOkAndHolds(Eq(expected->asset_byte_info.manifest_store_location)));
   } else {
-    EXPECT_THAT(result,
-                StatusIs(GetParam().expected.status().code(),
-                         HasSubstr(GetParam().expected.status().message())));
+    EXPECT_THAT(result, StatusIs(expected.status().code(),
+                                 HasSubstr(expected.status().message())));
   }
 }
 
 TEST_P(ExtractorTest, ExtractBoxesWithSuffix) {
-  ASSERT_OK_AND_ASSIGN(auto image, CreateImage(GetParam()));
-  std::string contents = image + "suffix";
+  absl::StatusOr<std::string> image = CreateImage(GetParam());
+  ABSL_ASSERT_OK(image);
+  std::string contents = *image + "suffix";
   riegeli::StringReader input(contents);
 
   absl::StatusOr<std::vector<AssetBox>> result = JpegExtractor().ExtractBoxes(
       input, {.end_offset = static_cast<int64_t>(contents.size()) - 6});
 
-  if (GetParam().expected.ok()) {
-    ASSERT_OK_AND_ASSIGN(const auto& boxes, result);
-    ASSERT_OK_AND_ASSIGN(const auto& expected, GetParam().expected);
-    EXPECT_THAT(boxes, Eq(expected.asset_byte_info.boxes));
+  const absl::StatusOr<ExtractorResult>& expected = GetParam().expected;
+  if (expected.ok()) {
+    EXPECT_THAT(result, IsOkAndHolds(Eq(expected->asset_byte_info.boxes)));
   } else {
-    EXPECT_THAT(result,
-                StatusIs(GetParam().expected.status().code(),
-                         HasSubstr(GetParam().expected.status().message())));
+    EXPECT_THAT(result, StatusIs(expected.status().code(),
+                                 HasSubstr(expected.status().message())));
   }
 }
 

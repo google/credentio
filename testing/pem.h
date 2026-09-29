@@ -18,18 +18,24 @@
 
 #include <memory>
 #include <string>
+#include <variant>
 
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
 #include "tink/public_key_sign.h"
-#include "tink/signature/signature_pem_keyset_reader.h"
+#include "tink/signature/ecdsa_parameters.h"
+#include "tink/signature/ed25519_parameters.h"
+#include "tink/signature/rsa_ssa_pss_parameters.h"
 
 namespace credentio {
 
 // Loads a TEST private key from an unencrypted PEM string, with explicit key
 // parameters.
 absl::StatusOr<std::unique_ptr<crypto::tink::PublicKeySign>> LoadTestKeyFromPem(
-    absl::string_view pem, const crypto::tink::PemKeyParams& key_params);
+    absl::string_view pem,
+    const std::variant<crypto::tink::EcdsaParameters,
+                       crypto::tink::Ed25519Parameters,
+                       crypto::tink::RsaSsaPssParameters>& key_params);
 
 // Returns a single DER-encoded OCSP response loaded from a PEM string with tag
 // "OCSP RESPONSE". Returns an error if multiple blocks are present.

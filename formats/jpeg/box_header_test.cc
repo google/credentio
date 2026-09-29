@@ -28,7 +28,6 @@
 namespace credentio {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::Range;
 using ::testing::TestParamInfo;
@@ -58,7 +57,7 @@ TEST_P(BoxHeaderTest, ConsumeJpegBoxHeaderTest) {
   }
 
   auto header_or = ConsumeJpegBoxHeader(input);
-  ASSERT_THAT(header_or, IsOk());
+  ABSL_ASSERT_OK(header_or);
 
   JpegBoxHeader header = *header_or;
   EXPECT_EQ(header.offset, 0);

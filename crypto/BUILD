@@ -111,3 +111,61 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_library(
+    name = "timestamp_write_handler",
+    hdrs = ["timestamp_write_handler.h"],
+    deps = [
+        ":algorithms",
+        "//async:async_context",
+        "@abseil-cpp//absl/functional:any_invocable",
+        "@abseil-cpp//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "crypto_write_handler",
+    hdrs = ["crypto_write_handler.h"],
+    deps = [
+        ":algorithms",
+        ":timestamp_write_handler",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "templated_crypto_write_handler",
+    hdrs = ["templated_crypto_write_handler.h"],
+    deps = [
+        ":algorithms",
+        ":crypto_write_handler",
+        ":timestamp_write_handler",
+        "//async:async_context",
+        "@abseil-cpp//absl/base:nullability",
+        "@abseil-cpp//absl/functional:any_invocable",
+        "@abseil-cpp//absl/log:die_if_null",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_test(
+    name = "templated_crypto_write_handler_test",
+    srcs = ["templated_crypto_write_handler_test.cc"],
+    deps = [
+        ":algorithms",
+        ":crypto_write_handler",
+        ":hash",
+        ":templated_crypto_write_handler",
+        "//crypto/default:hasher",
+        "//testing:create_test_crypto_write_handler",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
+        "@abseil-cpp//absl/time:simulated_clock",
+        "@googletest//:gtest_main",
+    ],
+)

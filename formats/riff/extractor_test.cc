@@ -38,7 +38,6 @@
 namespace credentio {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::credentio_riff::Chunk;
@@ -190,7 +189,7 @@ TEST_P(ExtractorTest, ExtractManifestStore) {
 
   const auto& expected_result = test_case.result;
   if (expected_result.ok()) {
-    ASSERT_THAT(result, IsOk());
+    ABSL_ASSERT_OK(result);
     EXPECT_EQ(*result, expected_result->manifest_store);
   } else {
     EXPECT_THAT(result.status(),
@@ -210,7 +209,7 @@ TEST_P(ExtractorTest, ExtractWorksWhenPrefixPadded) {
 
   const auto& expected_result = test_case.result;
   if (expected_result.ok()) {
-    ASSERT_THAT(result, IsOk());
+    ABSL_ASSERT_OK(result);
     EXPECT_EQ(*result, expected_result->manifest_store);
   } else {
     EXPECT_THAT(result.status(),
@@ -228,7 +227,7 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocation) {
 
   const auto& expected_result = test_case.result;
   if (expected_result.ok()) {
-    ASSERT_THAT(result, IsOk());
+    ABSL_ASSERT_OK(result);
     EXPECT_EQ(*result,
               expected_result->asset_byte_info.manifest_store_location);
   } else {
@@ -247,7 +246,7 @@ TEST_P(ExtractorTest, ExtractBoxes) {
 
   const auto& expected_result = test_case.result;
   if (expected_result.ok()) {
-    ASSERT_THAT(result, IsOk());
+    ABSL_ASSERT_OK(result);
     EXPECT_THAT(*result, expected_result->asset_byte_info.boxes);
   } else {
     EXPECT_THAT(result.status(),
@@ -267,7 +266,7 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocationWithSuffixPadded) {
 
   const auto& expected_result = test_case.result;
   if (expected_result.ok()) {
-    ASSERT_THAT(result, IsOk());
+    ABSL_ASSERT_OK(result);
     EXPECT_EQ(*result,
               expected_result->asset_byte_info.manifest_store_location);
   } else {
@@ -287,7 +286,7 @@ TEST_P(ExtractorTest, ExtractBoxesWithSuffixPadded) {
 
   const auto& expected_result = test_case.result;
   if (expected_result.ok()) {
-    ASSERT_THAT(result, IsOk());
+    ABSL_ASSERT_OK(result);
     EXPECT_THAT(*result, expected_result->asset_byte_info.boxes);
   } else {
     EXPECT_THAT(result.status(),
@@ -328,7 +327,7 @@ TEST(RiffExtractorTest, ExtractBoxesNonRiffTopLevelChunk) {
   riegeli::StringReader<> input(contents);
 
   auto boxes_or = RiffExtractor().ExtractBoxes(input, {.requires_c2pa = false});
-  ASSERT_THAT(boxes_or.status(), ::absl_testing::IsOk());
+  ABSL_ASSERT_OK(boxes_or.status());
   std::vector<AssetBox> boxes = *boxes_or;
 
   std::vector<std::string> box_names;
@@ -372,7 +371,7 @@ TEST(RiffExtractorTest, ExtractBoxesMultipleRiffChunks) {
   riegeli::StringReader<> input(contents);
 
   auto boxes_or = RiffExtractor().ExtractBoxes(input, {.requires_c2pa = false});
-  ASSERT_THAT(boxes_or.status(), ::absl_testing::IsOk());
+  ABSL_ASSERT_OK(boxes_or.status());
   std::vector<AssetBox> boxes = *boxes_or;
 
   std::vector<std::string> box_names;

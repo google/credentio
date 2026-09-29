@@ -42,7 +42,7 @@ class CborGenerator : public google::protobuf::compiler::CodeGenerator {
   }
 
   google::protobuf::Edition GetMaximumEdition() const override {
-    return google::protobuf::Edition::EDITION_2024;
+    return google::protobuf::Edition::EDITION_2026;
   }
 };
 

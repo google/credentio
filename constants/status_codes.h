@@ -69,10 +69,7 @@ enum class InformationalStatusCode {
   // Indicates that the timestamp's time is outside of the range that can be
   // handled by this validator. The timestamp may be considered valid by
   // other implementations.
-  kTimestampOutOfRange,          // com.google.timeStamp.outOfRange
-  kTimestampV1FormatInV2Header,  // com.google.timeStamp.V1FormatInV2Header
-  kTimestampV2MessageImprintInV1Format,
-  // com.google.timeStamp.V2MessageImprintInV1Format
+  kTimestampOutOfRange,  // com.google.timeStamp.outOfRange
   // go/keep-sorted end
 
   // Standard informational codes
@@ -259,12 +256,6 @@ void AbslStringify(Sink& sink, InformationalStatusCode status) {
       return;
     case credentio::InformationalStatusCode::kTimestampOutOfRange:
       sink.Append("com.google.timeStamp.outOfRange");
-      return;
-    case InformationalStatusCode::kTimestampV1FormatInV2Header:
-      sink.Append("com.google.timeStamp.V1FormatInV2Header");
-      return;
-    case InformationalStatusCode::kTimestampV2MessageImprintInV1Format:
-      sink.Append("com.google.timeStamp.V2MessageImprintInV1Format");
       return;
     case InformationalStatusCode::kIngredientUnknownProvenance:
       sink.Append("ingredient.unknownProvenance");

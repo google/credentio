@@ -25,11 +25,14 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
 #include "absl/strings/strip.h"
 #include "jumbf/box.h"
 #include "jumbf/constants.h"
+#include "jumbf/internal/encode.h"
 #include "jumbf/internal/serialization_utils.h"
+#include "riegeli/bytes/cord_backward_writer.h"
 #include "uuid/uuid.h"
 
 namespace jumbf {
@@ -140,6 +143,16 @@ int GetContextBoxSize(const ContentBox& box) {
       },
       box.payload);
   return content_size;
+}
+
+absl::StatusOr<absl::Cord> CreateC2paSaltBox(absl::string_view salt) {
+  riegeli::CordBackwardWriter<absl::Cord> writer;
+  ABSL_RETURN_IF_ERROR(
+      EncodeContentBox(kC2paSaltBoxType, absl::Cord(salt), &writer));
+  if (!writer.Close()) {
+    return writer.status();
+  }
+  return std::move(writer.dest());
 }
 
 }  // namespace jumbf

@@ -237,24 +237,52 @@ absl::Status MerkleValidator::ValidateMerkleMap(
 
     std::string computed_hash = std::move(leaf_hash.value());
 
-    uint64_t running_row_index = i;
     if (!auxiliary_merkle_maps.empty()) {
-      BmffMerkleMap auxiliary = auxiliary_merkle_maps[i];
-      int64_t location = auxiliary.location();
-      uint64_t lvl = 0;
-      int64_t trailing_boundary = (merkle.count() - 1) & ~1LL;
-      for (const auto& hash : auxiliary.hashes()) {
-        bool sibling_on_left = (running_row_index % 2 == 1) ||
-                               (location >= trailing_boundary && lvl >= 1);
-        if (sibling_on_left) {
-          ABSL_ASSIGN_OR_RETURN(computed_hash,
-                                JoinHashes(**factory, hash, computed_hash));
-        } else {
-          ABSL_ASSIGN_OR_RETURN(computed_hash,
-                                JoinHashes(**factory, computed_hash, hash));
+      const BmffMerkleMap& auxiliary = auxiliary_merkle_maps[i];
+      int64_t current_index = auxiliary.location();
+      int64_t current_count = merkle.count();
+      int proof_index = 0;
+
+      for (int64_t r = 0; r < derived_data->delta_rows; ++r) {
+        bool has_sibling = false;
+        bool sibling_on_left = false;
+
+        if (current_index % 2 == 1) {
+          has_sibling = true;
+          sibling_on_left = true;
+        } else if (current_index + 1 < current_count) {
+          has_sibling = true;
+          sibling_on_left = false;
         }
-        running_row_index >>= 1;
-        ++lvl;
+
+        if (has_sibling) {
+          if (proof_index >= auxiliary.hashes_size()) {
+            tracker.RecordFailure(
+                FailureStatusCode::kAssertionBmffHashMalformed,
+                {.url = assertion_uri_,
+                 .explanation = "missing auxiliary proof hash"});
+            return absl::InvalidArgumentError("missing auxiliary proof hash");
+          }
+          absl::string_view hash = auxiliary.hashes(proof_index++);
+          if (sibling_on_left) {
+            ABSL_ASSIGN_OR_RETURN(computed_hash,
+                                  JoinHashes(**factory, hash, computed_hash));
+          } else {
+            ABSL_ASSIGN_OR_RETURN(computed_hash,
+                                  JoinHashes(**factory, computed_hash, hash));
+          }
+        }
+
+        current_index >>= 1;
+        current_count = (current_count + 1) >> 1;
+      }
+
+      if (proof_index != auxiliary.hashes_size()) {
+        tracker.RecordFailure(
+            FailureStatusCode::kAssertionBmffHashMalformed,
+            {.url = assertion_uri_,
+             .explanation = "surplus auxiliary proof hashes"});
+        return absl::InvalidArgumentError("surplus auxiliary proof hashes");
       }
     }
 

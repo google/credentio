@@ -24,7 +24,6 @@
 #include "cbor/cbor.h"
 #include "cose/verifier.h"
 #include "jumbf/box.h"
-#include "proto/assertion.pb.h"
 #include "proto/manifest.pb.h"
 #include "validator/tracker.h"
 

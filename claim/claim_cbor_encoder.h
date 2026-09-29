@@ -32,7 +32,7 @@ class ClaimCborEncoder {
 };
 
 // Returns a standard singleton ClaimCborEncoder.
-const ClaimCborEncoder& GetClaimCborEncoder(bool skip_validity_checks_for_test);
+const ClaimCborEncoder& GetClaimCborEncoder();
 
 }  // namespace credentio
 

@@ -36,6 +36,7 @@
 #include "jumbf/constants.h"
 #include "jumbf/parse.h"
 #include "jumbf/test_utils.h"
+#include "riegeli/endian/endian_reading.h"
 #include "riegeli/endian/endian_writing.h"
 #include "uuid/uuid.h"
 
@@ -435,6 +436,21 @@ TEST(TestUtilsTest, SerializeUuid) {
   SerializeUuid(&cursor, kUuid1);
   EXPECT_EQ(cursor - buf, 32);
   EXPECT_EQ(std::string(buf + 16, 16), kUuid1.ToProtoBytes());
+}
+
+TEST(UtilsTest, CreateC2paSaltBox) {
+  constexpr absl::string_view kSalt = "0123456789abcdef";
+  auto salt_box_cord = CreateC2paSaltBox(kSalt);
+  ABSL_ASSERT_OK(salt_box_cord);
+  std::string salt_box_bytes = std::string(*salt_box_cord);
+
+  absl::string_view sv = salt_box_bytes;
+  ASSERT_GE(sv.size(), 8);
+  uint32_t lbox = riegeli::ReadBigEndian<uint32_t>(&sv[0]);
+  uint32_t tbox = riegeli::ReadBigEndian<uint32_t>(&sv[4]);
+  EXPECT_EQ(lbox, 8 + kSalt.size());
+  EXPECT_EQ(tbox, kC2paSaltBoxType);
+  EXPECT_EQ(sv.substr(8), kSalt);
 }
 
 }  // namespace

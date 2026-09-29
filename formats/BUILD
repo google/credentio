@@ -156,3 +156,19 @@ cc_library(
         "@abseil-cpp//absl/strings:string_view",
     ],
 )
+
+cc_library(
+    name = "hasher_data",
+    srcs = ["hasher_data.cc"],
+    hdrs = ["hasher_data.h"],
+    deps = [
+        "//bindings:input_hasher",
+        "//crypto:algorithms",
+        "//proto:data_hash_assertion_cc_proto",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@riegeli//riegeli/bytes:reader",
+    ],
+)

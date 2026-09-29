@@ -27,7 +27,6 @@
 namespace credentio {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 
@@ -44,7 +43,7 @@ TEST(GeobFrameTest, ParseIso8859_1) {
   riegeli::StringReader<> input(geob_frame_contents);
   auto geob_or = GeobFrame::Parse(input, /*data_offset=*/0,
                                   /*data_length=*/geob_frame_contents.size());
-  ASSERT_THAT(geob_or, IsOk());
+  ABSL_ASSERT_OK(geob_or);
   GeobFrame geob = *geob_or;
 
   EXPECT_EQ(geob.mime_type, "text/plain");
@@ -66,7 +65,7 @@ TEST(GeobFrameTest, ParseUtf16LeBom) {
   riegeli::StringReader<> input(geob_frame_contents);
   auto geob_or = GeobFrame::Parse(input, /*data_offset=*/0,
                                   /*data_length=*/geob_frame_contents.size());
-  ASSERT_THAT(geob_or, IsOk());
+  ABSL_ASSERT_OK(geob_or);
   GeobFrame geob = *geob_or;
 
   EXPECT_EQ(geob.mime_type, "text/plain");
@@ -88,7 +87,7 @@ TEST(GeobFrameTest, ParseUtf16BeBom) {
   riegeli::StringReader<> input(geob_frame_contents);
   auto geob_or = GeobFrame::Parse(input, /*data_offset=*/0,
                                   /*data_length=*/geob_frame_contents.size());
-  ASSERT_THAT(geob_or, IsOk());
+  ABSL_ASSERT_OK(geob_or);
   GeobFrame geob = *geob_or;
 
   EXPECT_EQ(geob.mime_type, "text/plain");
@@ -108,7 +107,7 @@ TEST(GeobFrameTest, ParseUtf16BeNoBom) {
   riegeli::StringReader<> input(geob_frame_contents);
   auto geob_or = GeobFrame::Parse(input, /*data_offset=*/0,
                                   /*data_length=*/geob_frame_contents.size());
-  ASSERT_THAT(geob_or, IsOk());
+  ABSL_ASSERT_OK(geob_or);
   GeobFrame geob = *geob_or;
 
   EXPECT_EQ(geob.mime_type, "text/plain");
@@ -128,7 +127,7 @@ TEST(GeobFrameTest, ParseUtf8) {
   riegeli::StringReader<> input(geob_frame_contents);
   auto geob_or = GeobFrame::Parse(input, /*data_offset=*/0,
                                   /*data_length=*/geob_frame_contents.size());
-  ASSERT_THAT(geob_or, IsOk());
+  ABSL_ASSERT_OK(geob_or);
   GeobFrame geob = *geob_or;
 
   EXPECT_EQ(geob.mime_type, "text/plain");
@@ -264,7 +263,7 @@ TEST(GeobFrameTest, ParseDescriptionEmptySucceeds) {
   riegeli::StringReader<> input(geob_frame_contents);
   auto geob_or = GeobFrame::Parse(input, /*data_offset=*/0,
                                   /*data_length=*/geob_frame_contents.size());
-  ASSERT_THAT(geob_or, IsOk());
+  ABSL_ASSERT_OK(geob_or);
   GeobFrame geob = *geob_or;
 
   EXPECT_EQ(geob.mime_type, "text/plain");
@@ -281,7 +280,7 @@ TEST(Id3HeaderTest, ParseId3HeaderNoExtendedHeader) {
   auto id3_header_contents = std::string(id3_header, sizeof(id3_header));
   riegeli::StringReader<> input(id3_header_contents);
   auto header_or = Id3Header::Parse(input);
-  ASSERT_THAT(header_or, IsOk());
+  ABSL_ASSERT_OK(header_or);
   Id3Header header = *header_or;
 
   EXPECT_FALSE(header.use_unsynchronisation);
@@ -303,7 +302,7 @@ TEST(Id3HeaderTest, ParseId3HeaderWithValidExtendedHeader) {
   auto id3_header_contents = std::string(id3_header, sizeof(id3_header));
   riegeli::StringReader<> input(id3_header_contents);
   auto header_or = Id3Header::Parse(input);
-  ASSERT_THAT(header_or, IsOk());
+  ABSL_ASSERT_OK(header_or);
   Id3Header header = *header_or;
 
   EXPECT_FALSE(header.use_unsynchronisation);

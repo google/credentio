@@ -37,6 +37,11 @@ class ValidationResult {
       : proto_(std::move(proto)),
         manifest_store_bytes_(std::move(manifest_store_bytes)) {}
 
+  explicit ValidationResult(ValidationResultProto&& proto,
+                            std::string manifest_store_bytes = "")
+      : proto_(std::make_unique<ValidationResultProto>(std::move(proto))),
+        manifest_store_bytes_(std::move(manifest_store_bytes)) {}
+
   const ValidationResultProto& proto() const { return *proto_; }
   ValidationResultProto& mutable_proto() { return *proto_; }
 
@@ -44,8 +49,18 @@ class ValidationResult {
     return std::move(proto_);
   }
 
+  // Returns the raw manifest store bytes extracted from the asset. May be empty
+  // if the `ValidationResult` was constructed without them or after
+  // `release_manifest_store_bytes()` is called.
   absl::string_view manifest_store_bytes() const {
     return manifest_store_bytes_;
+  }
+
+  // Releases ownership of the raw manifest store bytes. May be empty if the
+  // `ValidationResult` was constructed without them or if called more than
+  // once.
+  std::string release_manifest_store_bytes() {
+    return std::move(manifest_store_bytes_);
   }
 
  private:

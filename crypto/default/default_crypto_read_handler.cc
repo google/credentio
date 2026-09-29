@@ -15,7 +15,10 @@
 
 #include "crypto/default/default_crypto_read_handler.h"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <ctime>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,6 +35,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "absl/time/clock_interface.h"
 #include "absl/time/time.h"
 #include "absl/types/span.h"
 #include "cose/simple_cms_parser.h"
@@ -40,14 +44,72 @@
 #include "crypto/default/eku_verifier.h"
 #include "crypto/default/trust_store.h"
 #include "crypto/default/x509_certificate.h"
+#include "openssl/bytestring.h"
 #include "openssl/pki/ocsp.h"
 #include "openssl/pki/verify.h"
 #include "openssl/pki/verify_error.h"
+#include "openssl/posix_time.h"
 #include "tsp/timestamp_verifier.h"
 #include "tsp/verified_timestamp.h"
 
 namespace credentio {
 namespace {
+
+// Maximum clock skew tolerated when checking `current_time >= thisUpdate`.
+constexpr absl::Duration kOcspClockSkewTolerance = absl::Minutes(10);
+
+// Extracts the `thisUpdate` time from the first `SingleResponse` in a
+// DER-encoded `OCSPResponse` (RFC 6960 Section 4.2.1), or returns
+// `std::nullopt` if the response cannot be parsed.
+std::optional<absl::Time> ParseOcspThisUpdate(
+    absl::string_view ocsp_response_der) {
+  CBS cbs;
+  CBS_init(&cbs, reinterpret_cast<const uint8_t*>(ocsp_response_der.data()),
+           ocsp_response_der.size());
+  CBS response_seq, response_bytes_wrapper, response_bytes,
+      basic_response_octets, basic_response, tbs_response_data;
+  if (!CBS_get_asn1(&cbs, &response_seq, CBS_ASN1_SEQUENCE) ||
+      !CBS_get_asn1(&response_seq, /*out=*/nullptr, CBS_ASN1_ENUMERATED) ||
+      !CBS_get_asn1(&response_seq, &response_bytes_wrapper,
+                    CBS_ASN1_CONTEXT_SPECIFIC | CBS_ASN1_CONSTRUCTED | 0) ||
+      !CBS_get_asn1(&response_bytes_wrapper, &response_bytes,
+                    CBS_ASN1_SEQUENCE) ||
+      !CBS_get_asn1(&response_bytes, /*out=*/nullptr, CBS_ASN1_OBJECT) ||
+      !CBS_get_asn1(&response_bytes, &basic_response_octets,
+                    CBS_ASN1_OCTETSTRING) ||
+      !CBS_get_asn1(&basic_response_octets, &basic_response,
+                    CBS_ASN1_SEQUENCE) ||
+      !CBS_get_asn1(&basic_response, &tbs_response_data, CBS_ASN1_SEQUENCE)) {
+    return std::nullopt;
+  }
+
+  CBS responses, single_response, this_update_cbs;
+  if (!CBS_get_optional_asn1(
+          &tbs_response_data, /*out=*/nullptr, /*out_present=*/nullptr,
+          CBS_ASN1_CONTEXT_SPECIFIC | CBS_ASN1_CONSTRUCTED | 0) ||
+      !CBS_get_any_asn1(&tbs_response_data, /*out=*/nullptr,
+                        /*out_tag=*/nullptr) ||
+      !CBS_get_asn1(&tbs_response_data, /*out=*/nullptr,
+                    CBS_ASN1_GENERALIZEDTIME) ||
+      !CBS_get_asn1(&tbs_response_data, &responses, CBS_ASN1_SEQUENCE) ||
+      !CBS_get_asn1(&responses, &single_response, CBS_ASN1_SEQUENCE) ||
+      !CBS_get_asn1(&single_response, /*out=*/nullptr, CBS_ASN1_SEQUENCE) ||
+      !CBS_get_any_asn1(&single_response, /*out=*/nullptr,
+                        /*out_tag=*/nullptr) ||
+      !CBS_get_asn1(&single_response, &this_update_cbs,
+                    CBS_ASN1_GENERALIZEDTIME)) {
+    return std::nullopt;
+  }
+
+  struct tm tm;
+  int64_t this_update_posix;
+  if (!CBS_parse_generalized_time(&this_update_cbs, &tm,
+                                  /*allow_timezone_offset=*/0) ||
+      !OPENSSL_tm_to_posix(&tm, &this_update_posix)) {
+    return std::nullopt;
+  }
+  return absl::FromUnixSeconds(this_update_posix);
+}
 
 class DefaultParsedCertificates : public ParsedCertificates {
  public:
@@ -227,14 +289,15 @@ class DefaultCryptoReadHandler : public CryptoReadHandler {
       absl_nullable std::unique_ptr<bssl::VerifyTrustStore>
           legacy_claim_signer_roots,
       absl_nullable std::unique_ptr<bssl::VerifyTrustStore> tsa_roots,
-      TrustEnvironment trust_environment)
+      TrustEnvironment trust_environment, absl::Clock* absl_nonnull clock)
       : all_claim_signer_roots_(std::move(all_claim_signer_roots)),
         legacy_claim_signer_roots_(std::move(legacy_claim_signer_roots)),
         tsa_roots_(std::move(tsa_roots)),
         timestamp_verifier_(
             std::make_unique<TimestampVerifier>(tsa_roots_.get())),
         cms_parser_(std::make_unique<SimpleCmsParser>()),
-        trust_environment_(trust_environment) {}
+        trust_environment_(trust_environment),
+        clock_(*clock) {}
   ~DefaultCryptoReadHandler() override = default;
 
   absl::StatusOr<std::unique_ptr<ParsedCertificates>> ParseCertificatesDer(
@@ -243,7 +306,26 @@ class DefaultCryptoReadHandler : public CryptoReadHandler {
   absl::StatusOr<OCSPRevocationStatus> VerifyOcspResponse(
       absl::string_view ocsp_response_der, absl::string_view certificate_der,
       absl::string_view issuer_certificate_der,
-      absl::Time verify_time) const override {
+      absl::Time asserted_time) const override {
+    absl::Time verify_time = asserted_time;
+    if (std::optional<absl::Time> this_update =
+            ParseOcspThisUpdate(ocsp_response_der);
+        this_update.has_value()) {
+      // Per C2PA 2.4 Section 15.9.1, an OCSP response is valid if:
+      // 1. `current_time >= thisUpdate` (with `kOcspClockSkewTolerance`
+      //    tolerance for clock skew), and
+      // 2. `asserted_time < thisUpdate` OR `asserted_time` falls within
+      //    `[thisUpdate, nextUpdate)`.
+      if (clock_.TimeNow() + kOcspClockSkewTolerance < *this_update) {
+        return absl::OutOfRangeError(
+            "current_time is earlier than the OCSP response's thisUpdate.");
+      }
+      // `bssl::CheckOCSP` checks `thisUpdate <= verify_time < nextUpdate`, so
+      // clamping `verify_time` to at least `thisUpdate` allows
+      // `asserted_time < thisUpdate` while still checking
+      // `asserted_time < nextUpdate`.
+      verify_time = std::max(asserted_time, *this_update);
+    }
     bssl::OCSPVerifyResult::ResponseStatus response_status;
     bssl::OCSPRevocationStatus revocation_status = bssl::CheckOCSP(
         ocsp_response_der, certificate_der, issuer_certificate_der,
@@ -295,6 +377,7 @@ class DefaultCryptoReadHandler : public CryptoReadHandler {
   std::unique_ptr<TimestampVerifier> timestamp_verifier_;
   std::unique_ptr<SimpleCmsParser> cms_parser_;
   TrustEnvironment trust_environment_;
+  absl::Clock& clock_;
 };
 
 }  // namespace
@@ -331,9 +414,13 @@ DefaultCryptoReadHandler::ParseCertificatesDer(
 
 absl::StatusOr<std::unique_ptr<CryptoReadHandler>>
 CreateDefaultCryptoReadHandler(const DefaultCryptoReadHandlerOptions& options) {
+  if (options.clock == nullptr) {
+    return absl::InvalidArgumentError("clock must not be null");
+  }
   std::unique_ptr<bssl::VerifyTrustStore> all_claim_signer_roots;
   std::unique_ptr<bssl::VerifyTrustStore> legacy_claim_signer_roots;
-  if (!options.skip_claim_signer_trust_checks_for_test) {
+  if (!options.skip_claim_signer_trust_checks_for_test &&
+      options.trust_environment != CryptoReadHandler::TrustEnvironment::kAny) {
     if (!options.legacy_claim_signer_trust_anchors_pem.empty()) {
       // If the string is nonempty, it must contain at least one cert.
       ABSL_ASSIGN_OR_RETURN(
@@ -346,14 +433,15 @@ CreateDefaultCryptoReadHandler(const DefaultCryptoReadHandlerOptions& options) {
                               options.legacy_claim_signer_trust_anchors_pem)));
   }
   std::unique_ptr<bssl::VerifyTrustStore> tsa_roots;
-  if (!options.skip_tsa_trust_checks_for_test) {
+  if (!options.skip_tsa_trust_checks_for_test &&
+      options.trust_environment != CryptoReadHandler::TrustEnvironment::kAny) {
     ABSL_ASSIGN_OR_RETURN(tsa_roots,
                           LoadTrustStore(options.tsa_trust_anchors_pem));
   }
   return std::make_unique<DefaultCryptoReadHandler>(
       /*all_claim_signer_roots=*/std::move(all_claim_signer_roots),
       /*legacy_claim_signer_roots=*/std::move(legacy_claim_signer_roots),
-      std::move(tsa_roots), options.trust_environment);
+      std::move(tsa_roots), options.trust_environment, options.clock);
 }
 
 }  // namespace credentio

@@ -90,13 +90,9 @@ absl::StatusOr<jumbf::BuiltSuperBox> AssertionEncoder::ToJumbf(
   return std::move(assertion_builder).Finalize();  // NOLINT: rvalue method call
 }
 
-const AssertionEncoder& GetAssertionEncoder(
-    bool skip_validity_checks_for_test) {
-  static const absl::NoDestructor<StandardAssertionEncoder> encoder_for_test(
-      /*skip_validity_checks_for_test=*/true);
-  static const absl::NoDestructor<StandardAssertionEncoder> encoder(
-      /*skip_validity_checks_for_test=*/false);
-  return skip_validity_checks_for_test ? *encoder_for_test : *encoder;
+const AssertionEncoder& GetAssertionEncoder() {
+  static const absl::NoDestructor<StandardAssertionEncoder> encoder;
+  return *encoder;
 }
 
 }  // namespace credentio

@@ -199,23 +199,6 @@ TEST(GifReaderTest, ReadsTrailer) {
                                    }));
 }
 
-TEST(GifReaderTest, ReadsTableData) {
-  TestGifBuilder builder;
-  builder.AddGifHeader();
-  builder.AddLogicalDescriptor(/*has_color_table=*/false);
-  builder.AddBlock(0x02, /*type=*/std::nullopt, /*info=*/std::nullopt,
-                   "this_is_some_image_data");
-  std::string contents = builder.GetAsset();
-
-  riegeli::StringReader<> input(contents);
-
-  EXPECT_THAT(GetLastBlock(input), IsOkAndHolds(GifBlock{
-                                       .offset = 13,
-                                       .length = 26,
-                                       .type = "TBID",
-                                   }));
-}
-
 TEST(GifReaderTest, ReadsImageDescriptorWithoutColorTable) {
   TestGifBuilder builder;
   builder.AddGifHeader();
@@ -226,9 +209,9 @@ TEST(GifReaderTest, ReadsImageDescriptorWithoutColorTable) {
   riegeli::StringReader<> input(contents);
 
   EXPECT_THAT(GetLastBlock(input), IsOkAndHolds(GifBlock{
-                                       .offset = 13,
-                                       .length = 10,
-                                       .type = "2C",
+                                       .offset = 23,
+                                       .length = 13,
+                                       .type = "TBID",
                                    }));
 }
 
@@ -242,9 +225,9 @@ TEST(GifReaderTest, ReadsImageDescriptorWithColorTable) {
   riegeli::StringReader<> input(contents);
 
   EXPECT_THAT(GetLastBlock(input), IsOkAndHolds(GifBlock{
-                                       .offset = 13,
-                                       .length = 22,
-                                       .type = "2C",
+                                       .offset = 35,
+                                       .length = 13,
+                                       .type = "TBID",
                                    }));
 }
 

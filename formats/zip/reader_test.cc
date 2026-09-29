@@ -39,7 +39,6 @@
 namespace credentio {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::Contains;
@@ -169,7 +168,7 @@ TEST(ZipReaderTest, EmptyZipFile) {
   std::string empty_zip_file_contents(kEmptyZipFile, sizeof(kEmptyZipFile));
   riegeli::StringReader<> input(empty_zip_file_contents);
   auto reader_or = ZipReader::Create(&input);
-  ASSERT_THAT(reader_or, IsOk());
+  ABSL_ASSERT_OK(reader_or);
   auto reader = std::move(*reader_or);
 
   EXPECT_FALSE(reader->HasNext());
@@ -180,7 +179,7 @@ TEST(ZipReaderTest, Zip64Unsupported) {
       "formats/zip/testing/"
       "asset_unsupported_zip64.zip");
   riegeli::CFileReader<> input(zip);
-  ASSERT_THAT(input.status(), IsOk());
+  ABSL_ASSERT_OK(input.status());
 
   EXPECT_THAT(ZipReader::Create(&input),
               StatusIs(absl::StatusCode::kUnimplemented,
@@ -237,12 +236,12 @@ TEST(ZipReaderTest, DetectsDataDescriptorCorrectly) {
                            sizeof(kZipWithDataDescriptor));
   riegeli::StringReader<> input(zip_contents);
   auto reader_or = ZipReader::Create(&input);
-  ASSERT_THAT(reader_or, IsOk());
+  ABSL_ASSERT_OK(reader_or);
   auto reader = std::move(*reader_or);
 
   ASSERT_TRUE(reader->HasNext());
   auto entry_or = reader->Next();
-  ASSERT_THAT(entry_or, IsOk());
+  ABSL_ASSERT_OK(entry_or);
   auto entry = std::move(*entry_or);
 
   EXPECT_TRUE(entry.has_data_descriptor);
@@ -251,15 +250,15 @@ TEST(ZipReaderTest, DetectsDataDescriptorCorrectly) {
 TEST(ZipReaderTest, ReadsZipFile) {
   std::string zip = GetTestDataPath("formats/zip/testing/asset_no_c2pa.zip");
   riegeli::CFileReader<> input(zip);
-  ASSERT_THAT(input.status(), IsOk());
+  ABSL_ASSERT_OK(input.status());
   auto reader_or = ZipReader::Create(&input);
-  ASSERT_THAT(reader_or, IsOk());
+  ABSL_ASSERT_OK(reader_or);
   auto reader = std::move(*reader_or);
 
   std::vector<ZipReader::FileEntry> entries;
   while (reader->HasNext()) {
     auto entry_or = reader->Next();
-    ASSERT_THAT(entry_or, IsOk());
+    ABSL_ASSERT_OK(entry_or);
     entries.push_back(std::move(*entry_or));
   }
 
@@ -294,15 +293,15 @@ TEST(ZipReaderTest, ReadsPptxFile) {
   std::string pptx =
       GetTestDataPath("formats/zip/testing/no_c2pa_032_asset.pptx");
   riegeli::CFileReader<> input(pptx);
-  ASSERT_THAT(input.status(), IsOk());
+  ABSL_ASSERT_OK(input.status());
   auto reader_or = ZipReader::Create(&input);
-  ASSERT_THAT(reader_or, IsOk());
+  ABSL_ASSERT_OK(reader_or);
   auto reader = std::move(*reader_or);
 
   std::vector<ZipReader::FileEntry> entries;
   while (reader->HasNext()) {
     auto entry_or = reader->Next();
-    ASSERT_THAT(entry_or, IsOk());
+    ABSL_ASSERT_OK(entry_or);
     entries.push_back(std::move(*entry_or));
   }
 
@@ -320,7 +319,7 @@ TEST(ZipReaderTest, CentralDirectoryOffsetEmptyZip) {
   std::string empty_zip_file_contents(kEmptyZipFile, sizeof(kEmptyZipFile));
   riegeli::StringReader<> input(empty_zip_file_contents);
   auto reader_or = ZipReader::Create(&input);
-  ASSERT_THAT(reader_or, IsOk());
+  ABSL_ASSERT_OK(reader_or);
   auto reader = std::move(*reader_or);
 
   EXPECT_EQ(reader->central_directory_offset(), 0);
@@ -329,9 +328,9 @@ TEST(ZipReaderTest, CentralDirectoryOffsetEmptyZip) {
 TEST(ZipReaderTest, CentralDirectoryOffset) {
   std::string zip = GetTestDataPath("formats/zip/testing/asset_no_c2pa.zip");
   riegeli::CFileReader<> input(zip);
-  ASSERT_THAT(input.status(), IsOk());
+  ABSL_ASSERT_OK(input.status());
   auto reader_or = ZipReader::Create(&input);
-  ASSERT_THAT(reader_or, IsOk());
+  ABSL_ASSERT_OK(reader_or);
   auto reader = std::move(*reader_or);
 
   EXPECT_EQ(reader->central_directory_offset(), 139);
@@ -775,13 +774,13 @@ TEST(ZipReaderTest, LargeZipFile) {
                            eocd_offset);
 
   auto reader_or = ZipReader::Create(&input);
-  ASSERT_THAT(reader_or, IsOk());
+  ABSL_ASSERT_OK(reader_or);
   auto reader = std::move(*reader_or);
 
   std::vector<ZipReader::FileEntry> entries;
   while (reader->HasNext()) {
     auto entry_or = reader->Next();
-    ASSERT_THAT(entry_or, IsOk());
+    ABSL_ASSERT_OK(entry_or);
     entries.push_back(std::move(*entry_or));
   }
 

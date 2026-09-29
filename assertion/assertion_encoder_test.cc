@@ -328,20 +328,8 @@ TEST(AssertionEncoderTest, EncodeBoxesHash) {
   EXPECT_THAT(result, EqualsProto(assertion.boxes_hash()));
 }
 
-TEST(GetAssertionEncoderTest, ReturnsSameInstanceForSameParam) {
-  const auto& encoder1 = GetAssertionEncoder(true);
-  const auto& encoder2 = GetAssertionEncoder(true);
-  EXPECT_EQ(&encoder1, &encoder2);
-
-  const auto& encoder3 = GetAssertionEncoder(false);
-  const auto& encoder4 = GetAssertionEncoder(false);
-  EXPECT_EQ(&encoder3, &encoder4);
-}
-
-TEST(GetAssertionEncoderTest, ReturnsDifferentInstancesForDifferentParams) {
-  const auto& encoder1 = GetAssertionEncoder(true);
-  const auto& encoder2 = GetAssertionEncoder(false);
-  EXPECT_NE(&encoder1, &encoder2);
+TEST(GetAssertionEncoderTest, ReturnsSameInstance) {
+  EXPECT_EQ(&GetAssertionEncoder(), &GetAssertionEncoder());
 }
 
 absl::StatusOr<Assertion> ParseAssertionBox(absl::string_view assertion_data) {
@@ -365,8 +353,7 @@ absl::StatusOr<Assertion> ParseAssertionBox(absl::string_view assertion_data) {
 }
 
 TEST(AssertionEncoderTest, ToJumbf) {
-  StandardAssertionEncoder encoder(
-      /*skip_validity_checks_for_test=*/false);
+  StandardAssertionEncoder encoder;
   auto assertion = ParseTextProtoOrDie<Assertion>(R"pb(
     label: "c2pa.actions.v2"
     actions {

@@ -19,6 +19,7 @@
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/status/status.h"
@@ -28,6 +29,7 @@
 #include "constants/labels.h"
 #include "formats/byte_range.h"
 #include "formats/pdf/constants.h"
+#include "formats/pdf/manifest_store_merger.h"
 #include "formats/pdf/objects.h"
 #include "formats/pdf/reader.h"
 #include "jumbf/utils.h"
@@ -190,6 +192,8 @@ absl::StatusOr<C2paManifestStore> ExtractManifestStoreInternal(
   ABSL_ASSIGN_OR_RETURN(auto name_tree_array,
                         GetEmbeddedFilesNameTreeArray(catalog_dict, *reader));
 
+  std::vector<C2paManifestStore> found_manifest_stores;
+
   for (const auto& file_spec_obj : file_spec_array->objects) {
     Object::Dictionary file_spec_dict;
     Object::IndirectReference file_spec_ref;
@@ -213,6 +217,7 @@ absl::StatusOr<C2paManifestStore> ExtractManifestStoreInternal(
     if (!is_c2pa_manifest_file_spec) {
       continue;
     }
+
     ABSL_ASSIGN_OR_RETURN(auto embedded_file_ref,
                           GetEmbeddedFileRef(file_spec_dict));
 
@@ -248,12 +253,28 @@ absl::StatusOr<C2paManifestStore> ExtractManifestStoreInternal(
         auto embedded_file_offset,
         reader->GetObjectOffset(embedded_file_ref.object_number,
                                 embedded_file_ref.generation_number));
-    return C2paManifestStore{
+    found_manifest_stores.push_back(C2paManifestStore{
         .location = {.offset = embedded_file_offset,
                      .length = input.pos() - embedded_file_offset},
-        .content = embedded_file_stream.raw_value};
+        .content = embedded_file_stream.raw_value});
   }
-  return absl::NotFoundError("No manifest store found.");
+
+  if (found_manifest_stores.empty()) {
+    return absl::NotFoundError("No manifest store found.");
+  }
+
+  std::vector<absl::string_view> store_contents;
+  store_contents.reserve(found_manifest_stores.size());
+  for (const auto& store : found_manifest_stores) {
+    store_contents.push_back(store.content);
+  }
+  ABSL_ASSIGN_OR_RETURN(std::string merged,
+                        MergeManifestStores(store_contents));
+
+  return C2paManifestStore{
+      .location = found_manifest_stores.back().location,
+      .content = std::move(merged),
+  };
 }
 }  // namespace
 

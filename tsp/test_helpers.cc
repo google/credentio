@@ -24,6 +24,7 @@
 #include <variant>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/log/absl_check.h"
 #include "absl/log/check.h"
@@ -51,34 +52,47 @@
 #include "proto/common.pb.h"
 #include "testing/boringssl_utils.h"
 #include "testing/cms.h"
-#include "tink/cleartext_keyset_handle.h"
+#include "tink/insecure_secret_key_access.h"
+#include "tink/key_status.h"
 #include "tink/keyset_handle.h"
+#include "tink/partial_key_access.h"
+#include "tink/pem/signature_key_parser.h"
 #include "tink/public_key_sign.h"
 #include "tink/signature/config_v0.h"
-#include "tink/signature/signature_pem_keyset_reader.h"
+#include "tink/signature/ecdsa_parameters.h"
+#include "tink/signature/ecdsa_private_key.h"
+#include "tink/signature/signature_config.h"
 #include "tsp/constants.h"
 #include "tsp/status_codes.h"
 
 namespace credentio {
 namespace {
 
+using ::crypto::tink::EcdsaParameters;
+using ::crypto::tink::EcdsaPrivateKey;
 using ::crypto::tink::KeysetHandle;
+using ::crypto::tink::KeysetHandleBuilder;
 using ::crypto::tink::PublicKeySign;
-using ::crypto::tink::SignaturePemKeysetReaderBuilder;
 
-absl::StatusOr<std::unique_ptr<crypto::tink::KeysetHandle>>
-LoadEcdsaPrivateKeyFromPem(absl::string_view pem_data) {
-  crypto::tink::SignaturePemKeysetReaderBuilder builder(
-      SignaturePemKeysetReaderBuilder::PemReaderType::PUBLIC_KEY_SIGN);
-  builder.Add({.serialized_key = std::string(pem_data),
-               .parameters = {
-                   .key_type = crypto::tink::PemKeyType::PEM_EC,
-                   .algorithm = crypto::tink::PemAlgorithm::ECDSA_DER,
-                   .key_size_in_bits = 256,
-                   .hash_type = google::crypto::tink::HashType::SHA256,
-               }});
-  ABSL_ASSIGN_OR_RETURN(auto reader, builder.Build());
-  return crypto::tink::CleartextKeysetHandle::Read(std::move(reader));
+absl::StatusOr<KeysetHandle> LoadEcdsaPrivateKeyFromPem(
+    absl::string_view pem_data) {
+  ABSL_ASSIGN_OR_RETURN(
+      EcdsaParameters params,
+      EcdsaParameters::Builder()
+          .SetCurveType(EcdsaParameters::CurveType::kNistP256)
+          .SetHashType(EcdsaParameters::HashType::kSha256)
+          .SetSignatureEncoding(EcdsaParameters::SignatureEncoding::kDer)
+          .SetVariant(EcdsaParameters::Variant::kNoPrefix)
+          .Build());
+  ABSL_ASSIGN_OR_RETURN(
+      EcdsaPrivateKey private_key,
+      tink_pem::PemToEcdsaPrivateKey(
+          pem_data, params, crypto::tink::InsecureSecretKeyAccess::Get(),
+          crypto::tink::GetPartialKeyAccess()));
+  KeysetHandleBuilder builder;
+  builder.AddEntry(KeysetHandleBuilder::Entry::CreateFromCopyableKey(
+      private_key, crypto::tink::KeyStatus::kEnabled, /*is_primary=*/true));
+  return builder.Build();
 }
 
 absl::StatusOr<std::vector<uint8_t>> SignWithBoringSsl(
@@ -283,11 +297,14 @@ std::string CreateTimeStampTokenEcdsa(
     std::optional<std::vector<const X509*>> extra_certs,
     std::variant<absl::string_view, bool> signing_certificate_attribute,
     bool use_wrong_e_content_type) {
-  auto keyset_handle = LoadEcdsaPrivateKeyFromPem(key_pem);
+  static const absl::NoDestructor<absl::Status> registration_status(
+      []() { return crypto::tink::SignatureConfig::Register(); }());
+  ABSL_CHECK_OK(*registration_status);
+  absl::StatusOr<KeysetHandle> keyset_handle =
+      LoadEcdsaPrivateKeyFromPem(key_pem);
   ABSL_CHECK_OK(keyset_handle);
-  auto signer = (*keyset_handle)
-                    ->GetPrimitive<crypto::tink::PublicKeySign>(
-                        crypto::tink::ConfigSignatureV0());
+  auto signer = keyset_handle->GetPrimitive<crypto::tink::PublicKeySign>(
+      crypto::tink::ConfigSignatureV0());
   ABSL_CHECK_OK(signer);
   std::unique_ptr<crypto::tink::PublicKeySign> signer_ptr = *std::move(signer);
 

@@ -20,7 +20,7 @@
 #include <memory>
 #include <string>
 
-#include "absl/log/check.h"
+#include "absl/log/absl_check.h"
 #include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
@@ -35,14 +35,14 @@
 
 namespace credentio_cms {
 
-constexpr absl::string_view kTestRepoDir = "c2pa/";
+constexpr absl::string_view kTestRepoDir = "credentio/";
 
 std::string GetRawFileContents(const std::string& filename) {
   std::string path =
       absl::StrCat(kTestRepoDir, "crypto/default/cms/testdata/", filename);
   auto contents = credentio_testing::GetContents(path);
-  CHECK(contents.ok()) << "Failed to load: " << path << ", "
-                       << contents.status();
+  ABSL_CHECK(contents.ok())
+      << "Failed to load: " << path << ", " << contents.status();
   return *contents;
 }
 
@@ -81,9 +81,9 @@ std::string GetCms(const std::string& message) {
   if (pos == std::string::npos) {
     pos = message.find("name=smime.p7c");
   }
-  CHECK(pos != std::string::npos);
+  ABSL_CHECK(pos != std::string::npos);
   auto start = message.find("\x0d\x0a\x0d\x0a", pos);
-  CHECK(start != std::string::npos);
+  ABSL_CHECK(start != std::string::npos);
   start += 2;
   auto end = message.find('-', start);
   if (end == std::string::npos) {
@@ -93,7 +93,8 @@ std::string GetCms(const std::string& message) {
     end = message.size();
   }
   std::string decoded;
-  CHECK(absl::Base64Unescape(message.substr(start, end - start), &decoded));
+  ABSL_CHECK(
+      absl::Base64Unescape(message.substr(start, end - start), &decoded));
   return decoded;
 }
 
@@ -104,25 +105,25 @@ std::string GetFirstMimePart(const std::string& contents) {
   int boundary_end;
   if (boundary_start == std::string::npos) {
     boundary_start = contents.find(kUnquotedBoundary);
-    CHECK_NE(std::string::npos, boundary_start);
+    ABSL_CHECK_NE(std::string::npos, boundary_start);
     boundary_start += sizeof(kUnquotedBoundary) - 1;
     boundary_end = contents.find_first_of(";\r", boundary_start);
   } else {
     boundary_start += sizeof(kBoundary) - 1;
     boundary_end = contents.find('\"', boundary_start);
   }
-  CHECK_NE(std::string::npos, boundary_end);
+  ABSL_CHECK_NE(std::string::npos, boundary_end);
   std::string boundary =
       "--" + contents.substr(boundary_start, boundary_end - boundary_start);
 
   int part_start = contents.find(boundary, boundary_end);
-  CHECK_NE(std::string::npos, part_start);
+  ABSL_CHECK_NE(std::string::npos, part_start);
   part_start = contents.find("\r\n", part_start + boundary.size());
-  CHECK_NE(std::string::npos, part_start);
+  ABSL_CHECK_NE(std::string::npos, part_start);
   part_start += 2;
   int part_end = contents.find(boundary, part_start);
-  CHECK_NE(std::string::npos, part_end);
-  CHECK_GT(part_end, part_start + 2);
+  ABSL_CHECK_NE(std::string::npos, part_end);
+  ABSL_CHECK_GT(part_end, part_start + 2);
   // String the CRLF that is right before the boundary end.
   return contents.substr(part_start, part_end - part_start - 2);
 }
@@ -137,7 +138,7 @@ std::string CBSToName(const ByteString& raw_name) {
   X509_NAME_print_ex(bio, name, 0 /* indent */, 0 /* flags */);
   int size = BIO_pending(bio);
   std::unique_ptr<char[]> buffer(new char[size]);
-  CHECK_EQ(size, BIO_read(bio, buffer.get(), size));
+  ABSL_CHECK_EQ(size, BIO_read(bio, buffer.get(), size));
   line.assign(&buffer[0], size);
   X509_NAME_free(name);
   BIO_free_all(bio);
@@ -163,17 +164,17 @@ EVP_PKEY* PemToKey(const std::string& pem) {
 std::string NidToDerString(int nid) {
   // Encode the OID as an ASN.1 OBJECT.
   CBB cbb;
-  CHECK(CBB_init(&cbb, 0));
-  CHECK(OBJ_nid2cbb(&cbb, nid));
+  ABSL_CHECK(CBB_init(&cbb, 0));
+  ABSL_CHECK(OBJ_nid2cbb(&cbb, nid));
   CBS asn1_cbs;
   CBS_init(&asn1_cbs, CBB_data(&cbb), CBB_len(&cbb));
   // Copy the raw OID into the return value and discard the ASN.1 headers.
   CBS raw_oid_cbs;
-  CHECK(CBS_get_asn1(&asn1_cbs, &raw_oid_cbs, CBS_ASN1_OBJECT));
+  ABSL_CHECK(CBS_get_asn1(&asn1_cbs, &raw_oid_cbs, CBS_ASN1_OBJECT));
   size_t raw_oid_len = CBS_len(&raw_oid_cbs);
   std::string ret(raw_oid_len, '\0');
-  CHECK(CBS_copy_bytes(&raw_oid_cbs, reinterpret_cast<uint8_t*>(ret.data()),
-                       raw_oid_len));
+  ABSL_CHECK(CBS_copy_bytes(
+      &raw_oid_cbs, reinterpret_cast<uint8_t*>(ret.data()), raw_oid_len));
   CBB_cleanup(&cbb);
   return ret;
 }

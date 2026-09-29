@@ -31,7 +31,6 @@
 namespace credentio {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
@@ -58,9 +57,9 @@ TEST(ManifestStoreViewTest, SingleStandardManifest) {
   std::string manifest_store = jumbf::EncodeSuperBox(
       kManifestStoreUuid, kManifestStoreLabel, {manifest});
   auto view = ManifestStoreView::Create(manifest_store);
-  ASSERT_THAT(view, IsOk());
+  ABSL_ASSERT_OK(view);
   auto manifest_view = view->GetActiveManifest();
-  ASSERT_THAT(manifest_view, IsOk());
+  ABSL_ASSERT_OK(manifest_view);
   EXPECT_EQ(manifest_view->label(), "manifest1");
 }
 
@@ -75,9 +74,9 @@ TEST(ManifestStoreViewTest, MultipleManifests) {
       jumbf::EncodeSuperBox(kManifestStoreUuid, kManifestStoreLabel,
                             {manifest1, manifest2, manifest3});
   auto view = ManifestStoreView::Create(manifest_store);
-  ASSERT_THAT(view, IsOk());
+  ABSL_ASSERT_OK(view);
   auto manifest_view = view->GetActiveManifest();
-  ASSERT_THAT(manifest_view, IsOk());
+  ABSL_ASSERT_OK(manifest_view);
   EXPECT_EQ(manifest_view->label(), "manifest3");
 }
 
@@ -96,9 +95,9 @@ TEST(ManifestStoreViewTest, NonManifestBoxesIgnored) {
       jumbf::EncodeSuperBox(kManifestStoreUuid, kManifestStoreLabel,
                             {manifest1, other_box1, manifest2, other_box2});
   auto view = ManifestStoreView::Create(manifest_store);
-  ASSERT_THAT(view, IsOk());
+  ABSL_ASSERT_OK(view);
   auto manifest_view = view->GetActiveManifest();
-  ASSERT_THAT(manifest_view, IsOk());
+  ABSL_ASSERT_OK(manifest_view);
   EXPECT_EQ(manifest_view->label(), "manifest2");
 }
 
@@ -112,7 +111,7 @@ TEST(ManifestStoreViewTest, NoManifests) {
   std::string manifest_store = jumbf::EncodeSuperBox(
       kManifestStoreUuid, kManifestStoreLabel, {other_box1, other_box2});
   auto view = ManifestStoreView::Create(manifest_store);
-  ASSERT_THAT(view, IsOk());
+  ABSL_ASSERT_OK(view);
   EXPECT_THAT(view->GetActiveManifest(),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("No active manifest found")));
@@ -127,7 +126,7 @@ TEST(ManifestStoreViewTest, CompressedManifestNotSupported) {
       jumbf::EncodeSuperBox(kManifestStoreUuid, kManifestStoreLabel,
                             {standard_manifest, compressed_manifest});
   auto view = ManifestStoreView::Create(manifest_store);
-  ASSERT_THAT(view, IsOk());
+  ABSL_ASSERT_OK(view);
   EXPECT_THAT(view->GetActiveManifest(),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("Compressed manifests are not supported")));
@@ -151,9 +150,9 @@ TEST(ManifestViewTest, WrongClaimSignatureUuid) {
   std::string manifest_store = jumbf::EncodeSuperBox(
       kManifestStoreUuid, kManifestStoreLabel, {manifest});
   auto view = ManifestStoreView::Create(manifest_store);
-  ASSERT_THAT(view, IsOk());
+  ABSL_ASSERT_OK(view);
   auto manifest_view = view->GetActiveManifest();
-  ASSERT_THAT(manifest_view, IsOk());
+  ABSL_ASSERT_OK(manifest_view);
   auto result = manifest_view->GetClaimSignature();
   EXPECT_THAT(result.status(),
               StatusIs(absl::StatusCode::kInvalidArgument,
@@ -168,9 +167,9 @@ TEST(ManifestViewTest, WrongClaimSignatureLabel) {
   std::string manifest_store = jumbf::EncodeSuperBox(
       kManifestStoreUuid, kManifestStoreLabel, {manifest});
   auto view = ManifestStoreView::Create(manifest_store);
-  ASSERT_THAT(view, IsOk());
+  ABSL_ASSERT_OK(view);
   auto manifest_view = view->GetActiveManifest();
-  ASSERT_THAT(manifest_view, IsOk());
+  ABSL_ASSERT_OK(manifest_view);
   auto result = manifest_view->GetClaimSignature();
   EXPECT_THAT(result.status(),
               StatusIs(absl::StatusCode::kInvalidArgument,
@@ -196,11 +195,11 @@ TEST(ClaimSignatureViewTest, InvalidMultipleClaimSignature) {
   std::string manifest_store = jumbf::EncodeSuperBox(
       kManifestStoreUuid, kManifestStoreLabel, {manifest});
   auto view = ManifestStoreView::Create(manifest_store);
-  ASSERT_THAT(view, IsOk());
+  ABSL_ASSERT_OK(view);
   auto manifest_view = view->GetActiveManifest();
-  ASSERT_THAT(manifest_view, IsOk());
+  ABSL_ASSERT_OK(manifest_view);
   auto claim_signature_view = manifest_view->GetClaimSignature();
-  ASSERT_THAT(claim_signature_view, IsOk());
+  ABSL_ASSERT_OK(claim_signature_view);
   EXPECT_THAT(claim_signature_view->GetPayload(),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("Invalid claim signature box")));
@@ -214,11 +213,11 @@ TEST(ClaimSignatureViewTest, GetPayloadSuccess) {
   std::string manifest_store = jumbf::EncodeSuperBox(
       kManifestStoreUuid, kManifestStoreLabel, {manifest});
   auto view = ManifestStoreView::Create(manifest_store);
-  ASSERT_THAT(view, IsOk());
+  ABSL_ASSERT_OK(view);
   auto manifest_view = view->GetActiveManifest();
-  ASSERT_THAT(manifest_view, IsOk());
+  ABSL_ASSERT_OK(manifest_view);
   auto claim_signature_view = manifest_view->GetClaimSignature();
-  ASSERT_THAT(claim_signature_view, IsOk());
+  ABSL_ASSERT_OK(claim_signature_view);
   EXPECT_THAT(claim_signature_view->GetPayload(), IsOkAndHolds("abc"));
 }
 
@@ -237,11 +236,11 @@ TEST(ClaimSignatureViewTest, GetStructSuccess) {
   std::string manifest_store = jumbf::EncodeSuperBox(
       kManifestStoreUuid, kManifestStoreLabel, {manifest});
   auto view = ManifestStoreView::Create(manifest_store);
-  ASSERT_THAT(view, IsOk());
+  ABSL_ASSERT_OK(view);
   auto manifest_view = view->GetActiveManifest();
-  ASSERT_THAT(manifest_view, IsOk());
+  ABSL_ASSERT_OK(manifest_view);
   auto claim_signature_view = manifest_view->GetClaimSignature();
-  ASSERT_THAT(claim_signature_view, IsOk());
+  ABSL_ASSERT_OK(claim_signature_view);
   EXPECT_THAT(claim_signature_view->GetStruct(), IsOkAndHolds(cose_sign1));
 }
 

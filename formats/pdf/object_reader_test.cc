@@ -54,10 +54,10 @@ TEST(ReadObjectTest, ReadValidBoolean) {
   std::string content = absl::StrCat("true false", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Boolean>(Object::Boolean{.value = true}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Boolean>(Object::Boolean{.value = false}));
 }
@@ -77,19 +77,19 @@ TEST(ReadObjectTest, ReadValidInteger) {
       absl::StrCat("123   43445 +17   -98 0", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Integer>(Object::Integer{.value = 123}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Integer>(Object::Integer{.value = 43445}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Integer>(Object::Integer{.value = 17}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Integer>(Object::Integer{.value = -98}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Integer>(Object::Integer{.value = 0}));
 }
@@ -108,7 +108,7 @@ TEST(ReadObjectTest, ReadDelimiterTerminatedInteger) {
   std::string content = absl::StrCat("123(", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Integer>(Object::Integer{.value = 123}));
 }
@@ -117,7 +117,7 @@ TEST(ReadObjectTest, ReadWhiteSpaceTerminatedInteger) {
   std::string content = absl::StrCat("123\t", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Integer>(Object::Integer{.value = 123}));
 }
@@ -127,22 +127,22 @@ TEST(ReadObjectTest, ReadRealNumberRawValue) {
       absl::StrCat("34.5  -3.62 +123.6    4.  -.002 0.0", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value, VariantWith<Object::RealNumber>(
                              Object::RealNumber{.raw_value = "34.5"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value, VariantWith<Object::RealNumber>(
                              Object::RealNumber{.raw_value = "-3.62"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value, VariantWith<Object::RealNumber>(
                              Object::RealNumber{.raw_value = "+123.6"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value, VariantWith<Object::RealNumber>(
                              Object::RealNumber{.raw_value = "4."}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value, VariantWith<Object::RealNumber>(
                              Object::RealNumber{.raw_value = "-.002"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value, VariantWith<Object::RealNumber>(
                              Object::RealNumber{.raw_value = "0.0"}));
 }
@@ -158,28 +158,28 @@ and special characters ( * ! & } ^ %and so on) .)
 (It has zero (0) length.))";
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::LiteralString>(
                   Object::LiteralString{.raw_value = R"(This is a string)"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::LiteralString>(Object::LiteralString{
                   .raw_value = R"(Strings can contain newlines
 and such.)"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::LiteralString>(Object::LiteralString{
                   .raw_value = R"(Strings can contain balanced parentheses ()
 and special characters ( * ! & } ^ %and so on) .)"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::LiteralString>(Object::LiteralString{
                   .raw_value = R"(The following is an empty string .)"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value, VariantWith<Object::LiteralString>(
                              Object::LiteralString{.raw_value = R"()"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::LiteralString>(Object::LiteralString{
                   .raw_value = R"(It has zero (0) length.)"}));
@@ -189,14 +189,14 @@ TEST(ReadObjectTest, ReadHexadecimalStringRawValue) {
   std::string content = "<4E6F762073686D6F7A206B6120706F702E> <901FA3> <901FA>";
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::HexadecimalString>(Object::HexadecimalString{
                   .raw_value = "4E6F762073686D6F7A206B6120706F702E"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value, VariantWith<Object::HexadecimalString>(
                              Object::HexadecimalString{.raw_value = "901FA3"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value, VariantWith<Object::HexadecimalString>(
                              Object::HexadecimalString{.raw_value = "901FA"}));
 }
@@ -210,37 +210,37 @@ TEST(ReadObjectTest, ReadName) {
       kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Name>(Object::Name{.value = "Name1"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value, VariantWith<Object::Name>(
                              Object::Name{.value = "ASomewhatLongerName"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value, VariantWith<Object::Name>(Object::Name{
                              .value = "A;Name_With-Various***Characters?"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Name>(Object::Name{.value = "1.2"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Name>(Object::Name{.value = "$$"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Name>(Object::Name{.value = "@pattern"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Name>(Object::Name{.value = ".notdef"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Name>(Object::Name{.value = "Lime Green"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value, VariantWith<Object::Name>(
                              Object::Name{.value = "paired()parentheses"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value, VariantWith<Object::Name>(
                              Object::Name{.value = "The_Key_of_F#_Minor"}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Name>(Object::Name{.value = "AB"}));
 }
@@ -249,7 +249,7 @@ TEST(ReadObjectTest, ReadDelimiterTerminatedName) {
   std::string content = absl::StrCat("/Name]", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Name>(Object::Name{.value = "Name"}));
 }
@@ -258,7 +258,7 @@ TEST(ReadObjectTest, ReadWhiteSpaceTerminatedName) {
   std::string content = absl::StrCat("/Name\n", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Name>(Object::Name{.value = "Name"}));
 }
@@ -268,7 +268,7 @@ TEST(ReadObjectTest, ReadArray) {
       absl::StrCat("[549 3.14 false (Ralph) /SomeName]", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(
       obj.value,
       VariantWith<Object::Array>(Object::Array{
@@ -284,7 +284,7 @@ TEST(ReadObjectTest, ReadArrayNested) {
   std::string content = absl::StrCat("[549 [3.14]]", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(
       obj.value,
       VariantWith<Object::Array>(Object::Array{
@@ -303,7 +303,7 @@ TEST(ReadObjectTest, ReadArrayWithComments) {
       absl::StrCat("[549 %comment \n 3.14 % comment \n]", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(
       obj.value,
       VariantWith<Object::Array>(Object::Array{
@@ -317,7 +317,7 @@ TEST(ReadObjectTest, ReadDictionary) {
       absl::StrCat("<</Type /Example /Subtype /Table>>", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
 
   Object expected_obj;
   Object::Dictionary& dict = expected_obj.value.emplace<Object::Dictionary>();
@@ -331,7 +331,7 @@ TEST(ReadObjectTest, ReadDictionaryWithComments) {
       "<</Type /Example %comment \n /Subtype /Table>>", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
 
   Object expected_obj;
   Object::Dictionary& dict = expected_obj.value.emplace<Object::Dictionary>();
@@ -346,11 +346,11 @@ TEST(ReadObjectTest, CommentsTreatedAsDelimiters) {
                                      kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Name>(Object::Name{.value = "abc"}));
 
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Integer>(Object::Integer{.value = 123}));
 }
@@ -359,7 +359,7 @@ TEST(ReadObjectTest, ReadDictionaryEmpty) {
   std::string content = absl::StrCat("<<>>", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
 
   Object expected_obj = Object{.value = Object::Dictionary{}};
   EXPECT_EQ(obj, expected_obj);
@@ -370,7 +370,7 @@ TEST(ReadObjectTest, ReadDictionaryNested) {
       absl::StrCat("<</Subdictionary << /Item1 0.4 >> >>", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
 
   Object expected_obj;
   Object::Dictionary& dict = expected_obj.value.emplace<Object::Dictionary>();
@@ -386,7 +386,7 @@ TEST(ReadObjectTest, ReadValidNull) {
   std::string content = "null";
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value, VariantWith<Object::Null>(Object::Null{}));
 }
 
@@ -403,7 +403,7 @@ TEST(ReadObjectTest, ReadIndirectReference) {
   std::string content = absl::StrCat("123 321 R", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::IndirectReference>(Object::IndirectReference{
                   .object_number = 123, .generation_number = 321}));
@@ -413,12 +413,12 @@ TEST(ReadObjectTest, IndirectReferencePatternMatchesBeginningOfString) {
   std::string content = absl::StrCat("123 /Root 1 2 R", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, /*obj_offset=*/0, obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, /*obj_offset=*/0, obj));
   // "123 /Root 1 2 R ...." should not be matched as an indirect reference, the
   // preceding integer should be read instead.
   EXPECT_THAT(obj.value,
               VariantWith<Object::Integer>(Object::Integer{.value = 123}));
-  ASSERT_THAT(ReadObject(input, /*obj_offset=*/10, obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, /*obj_offset=*/10, obj));
   // "1 2 R ..." should be matched as an indirect reference.
   EXPECT_THAT(obj.value,
               VariantWith<Object::IndirectReference>(Object::IndirectReference{
@@ -429,11 +429,11 @@ TEST(ReadObjectTest, ReadIndirectReferenceAdvanceInputStreamPositionCorrectly) {
   std::string content = absl::StrCat("123 321 R /Name", kContentPadding);
   riegeli::StringReader<> input(content);
   Object obj;
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::IndirectReference>(Object::IndirectReference{
                   .object_number = 123, .generation_number = 321}));
-  ASSERT_THAT(ReadObject(input, input.pos(), obj), IsOk());
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
   EXPECT_THAT(obj.value,
               VariantWith<Object::Name>(Object::Name{.value = "Name"}));
 }
@@ -465,8 +465,7 @@ TEST(ReadIndirectObjectTest, ReadIndirectObject) {
 endobj)";
   riegeli::StringReader<> input(content);
   IndirectObject obj;
-  ASSERT_THAT(ReadIndirectObject(input, input.pos(), MockResolver(), obj),
-              IsOk());
+  ABSL_ASSERT_OK(ReadIndirectObject(input, input.pos(), MockResolver(), obj));
   EXPECT_EQ(obj.object_number, 12);
   EXPECT_EQ(obj.generation_number, 0);
   EXPECT_THAT(obj.object.value,
@@ -519,8 +518,7 @@ TEST(ReadIndirectObjectTest, ReadStreamWithCrlfMarker) {
       "1 2 obj <</Length 10>> stream\r\n1234567890\r\nendstream endobj";
   riegeli::StringReader<> input(content);
   IndirectObject obj;
-  ASSERT_THAT(ReadIndirectObject(input, input.pos(), MockResolver(), obj),
-              IsOk());
+  ABSL_ASSERT_OK(ReadIndirectObject(input, input.pos(), MockResolver(), obj));
   EXPECT_EQ(obj.object_number, 1);
   EXPECT_EQ(obj.generation_number, 2);
   EXPECT_THAT(obj.stream_dictionary.value().entries,
@@ -535,8 +533,7 @@ TEST(ReadIndirectObjectTest, ReadStreamWithLfMarker) {
       "1 2 obj <</Length 10>> stream\n1234567890\nendstream endobj";
   riegeli::StringReader<> input(content);
   IndirectObject obj;
-  ASSERT_THAT(ReadIndirectObject(input, input.pos(), MockResolver(), obj),
-              IsOk());
+  ABSL_ASSERT_OK(ReadIndirectObject(input, input.pos(), MockResolver(), obj));
   EXPECT_EQ(obj.object_number, 1);
   EXPECT_EQ(obj.generation_number, 2);
   EXPECT_THAT(obj.stream_dictionary.value().entries,
@@ -575,8 +572,7 @@ TEST(ReadIndirectObjectTest, ReadStreamByChunks) {
       "m endobj";
   riegeli::StringReader<> input(content);
   IndirectObject obj;
-  ASSERT_THAT(ReadIndirectObject(input, input.pos(), MockResolver(), obj),
-              IsOk());
+  ABSL_ASSERT_OK(ReadIndirectObject(input, input.pos(), MockResolver(), obj));
   EXPECT_EQ(obj.object_number, 1);
   EXPECT_EQ(obj.generation_number, 2);
   EXPECT_THAT(obj.stream_dictionary.value().entries,
@@ -609,9 +605,8 @@ TEST(ReadIndirectObjectTest, IndirectReferenceResolved) {
                     .generation_number = 4,
                     .object = Object{.value = Object::Integer{.value = 10}}});
   IndirectObject obj;
-  ASSERT_THAT(
-      ReadIndirectObject(input, input.pos(), std::move(mock_resolver), obj),
-      IsOk());
+  ABSL_ASSERT_OK(
+      ReadIndirectObject(input, input.pos(), std::move(mock_resolver), obj));
   EXPECT_EQ(obj.object_number, 1);
   EXPECT_EQ(obj.generation_number, 2);
   EXPECT_THAT(

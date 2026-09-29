@@ -26,7 +26,6 @@
 namespace credentio {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 
 TEST(AppSegmentCreatorTest, CreateAppSegmentsSuccess) {
@@ -36,7 +35,7 @@ TEST(AppSegmentCreatorTest, CreateAppSegmentsSuccess) {
   params.max_size = 65535;
 
   auto segments_or = CreateAppSegments(params);
-  ASSERT_THAT(segments_or, IsOk());
+  ABSL_ASSERT_OK(segments_or);
   EXPECT_EQ(segments_or.value().size(), 1);
 }
 

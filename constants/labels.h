@@ -122,6 +122,8 @@ inline constexpr absl::string_view kThumbnailClaimAssertionLabelPrefix =
 inline constexpr absl::string_view kThumbnailIngredientAssertionLabelPrefix =
     "c2pa.thumbnail.ingredient.";
 inline constexpr absl::string_view kMetadataAssertionLabelSuffix = ".metadata";
+inline constexpr absl::string_view kExifAssertionLabel = "stds.exif";
+inline constexpr absl::string_view kIptcAssertionLabel = "stds.iptc";
 
 // The UUID of the C2PA BMFF box is D8FEC3D6-1B0E-483C-9297-5828877EC481.
 // See

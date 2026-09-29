@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -33,30 +34,12 @@
 #include "formats/zip/constants.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/string_reader.h"
 #include "riegeli/bytes/string_writer.h"
 #include "riegeli/endian/endian_writing.h"
 #include "testing/jumbf_utils.h"
 #include "testing/test_file_utils.h"
-
-// Compatibility macros for OSS
-#ifndef ASSERT_OK
-#define ASSERT_OK(expr) ASSERT_THAT(expr, ::absl_testing::IsOk())
-#endif
-
-#ifndef ASSERT_OK_AND_ASSIGN
-#define ASSERT_OK_AND_ASSIGN_CONCAT2(x, y) x##y
-#define ASSERT_OK_AND_ASSIGN_CONCAT(x, y) ASSERT_OK_AND_ASSIGN_CONCAT2(x, y)
-
-#define ASSERT_OK_AND_ASSIGN(lhs, rexpr) \
-  ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, __COUNTER__)
-
-#define ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, id)             \
-  auto ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id) = (rexpr); \
-  ASSERT_THAT(ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id),    \
-              ::absl_testing::IsOk());                        \
-  lhs = std::move(*ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id))
-#endif
 
 namespace credentio {
 namespace {
@@ -67,6 +50,7 @@ using ::testing::AllOf;
 using ::testing::Eq;
 using ::testing::Field;
 using ::testing::HasSubstr;
+using ::testing::Optional;
 
 // A Zip file entry.
 struct ZipEntry {
@@ -184,25 +168,26 @@ absl::StatusOr<std::string> CreateFakeZip(absl::Span<const ZipEntry> entries) {
 }
 
 TEST(ZipExtractorTest, ExtractManifestStore) {
-  ASSERT_OK_AND_ASSIGN(auto input,
-                       credentio_testing::GetFileReader(
-                           "c2pa/formats/zip/testing/asset_fake_c2pa.zip"));
+  absl::StatusOr<std::unique_ptr<riegeli::Reader>> input =
+      credentio_testing::GetFileReader(
+          "credentio/formats/zip/testing/asset_fake_c2pa.zip");
+  ABSL_ASSERT_OK(input);
 
-  EXPECT_THAT(ZipExtractor().ExtractManifestStore(*input),
+  EXPECT_THAT(ZipExtractor().ExtractManifestStore(**input),
               IsOkAndHolds(HasSubstr("c2pa manifest")));
 }
 
 TEST(ZipExtractorTest,
      ExtractManifestStoreThrowsErrorIfMultipleC2paManifestStoresFound) {
   // Create a fake Zip file with duplicate manifest stores.
-  ASSERT_OK_AND_ASSIGN(auto zip_file_contents,
-                       CreateFakeZip({
-                           {.name = "META-INF/content_credential.c2pa",
-                            .content = "c2pa manifest 1"},
-                           {.name = "META-INF/content_credential.c2pa",
-                            .content = "c2pa manifest 2"},
-                       }));
-  riegeli::StringReader<> input(zip_file_contents);
+  absl::StatusOr<std::string> zip_file_contents = CreateFakeZip({
+      {.name = "META-INF/content_credential.c2pa",
+       .content = "c2pa manifest 1"},
+      {.name = "META-INF/content_credential.c2pa",
+       .content = "c2pa manifest 2"},
+  });
+  ABSL_ASSERT_OK(zip_file_contents);
+  riegeli::StringReader<> input(*zip_file_contents);
 
   EXPECT_THAT(ZipExtractor().ExtractManifestStore(input),
               StatusIs(absl::StatusCode::kNotFound,
@@ -210,54 +195,56 @@ TEST(ZipExtractorTest,
 }
 
 TEST(ZipExtractorTest, ExtractManifestStoreThrowsNotFoundErrorIfNoC2pa) {
-  ASSERT_OK_AND_ASSIGN(auto input,
-                       credentio_testing::GetFileReader(
-                           "c2pa/formats/zip/testing/asset_no_c2pa.zip"));
+  absl::StatusOr<std::unique_ptr<riegeli::Reader>> input =
+      credentio_testing::GetFileReader(
+          "credentio/formats/zip/testing/asset_no_c2pa.zip");
+  ABSL_ASSERT_OK(input);
 
-  EXPECT_THAT(ZipExtractor().ExtractManifestStore(*input),
+  EXPECT_THAT(ZipExtractor().ExtractManifestStore(**input),
               StatusIs(absl::StatusCode::kNotFound,
                        HasSubstr("No manifest store found")));
 }
 
 TEST(ZipExtractorTest, ExtractManifestStoreLocation) {
-  ASSERT_OK_AND_ASSIGN(auto input,
-                       credentio_testing::GetFileReader(
-                           "c2pa/formats/zip/testing/asset_fake_c2pa.zip"));
-  ASSERT_OK_AND_ASSIGN(auto manifest_store_location,
-                       ZipExtractor().ExtractManifestStoreLocation(
-                           *input, {.requires_c2pa = true}));
+  absl::StatusOr<std::unique_ptr<riegeli::Reader>> input =
+      credentio_testing::GetFileReader(
+          "credentio/formats/zip/testing/asset_fake_c2pa.zip");
+  ABSL_ASSERT_OK(input);
 
-  EXPECT_THAT(manifest_store_location,
-              Optional(AllOf(Field(&ByteRange::offset, Eq(201)),
-                             Field(&ByteRange::length, Eq(14)))));
+  EXPECT_THAT(ZipExtractor().ExtractManifestStoreLocation(
+                  **input, {.requires_c2pa = true}),
+              IsOkAndHolds(Optional(AllOf(Field(&ByteRange::offset, Eq(201)),
+                                          Field(&ByteRange::length, Eq(14))))));
 }
 
 TEST(ZipExtractorTest,
      ExtractManifestStoreLocationReturnsNulloptIfNoC2paAndNotRequired) {
-  ASSERT_OK_AND_ASSIGN(auto input,
-                       credentio_testing::GetFileReader(
-                           "c2pa/formats/zip/testing/asset_no_c2pa.zip"));
-  ASSERT_OK_AND_ASSIGN(auto manifest_store_location,
-                       ZipExtractor().ExtractManifestStoreLocation(
-                           *input, {.requires_c2pa = false}));
+  absl::StatusOr<std::unique_ptr<riegeli::Reader>> input =
+      credentio_testing::GetFileReader(
+          "credentio/formats/zip/testing/asset_no_c2pa.zip");
+  ABSL_ASSERT_OK(input);
 
-  EXPECT_EQ(manifest_store_location, std::nullopt);
+  EXPECT_THAT(ZipExtractor().ExtractManifestStoreLocation(
+                  **input, {.requires_c2pa = false}),
+              IsOkAndHolds(Eq(std::nullopt)));
 }
 
 TEST(ZipExtractorTest,
      ExtractManifestStoreLocationReturnsErrorIfNoC2paButRequired) {
-  ASSERT_OK_AND_ASSIGN(auto input,
-                       credentio_testing::GetFileReader(
-                           "c2pa/formats/zip/testing/asset_no_c2pa.zip"));
+  absl::StatusOr<std::unique_ptr<riegeli::Reader>> input =
+      credentio_testing::GetFileReader(
+          "credentio/formats/zip/testing/asset_no_c2pa.zip");
+  ABSL_ASSERT_OK(input);
   EXPECT_THAT(ZipExtractor().ExtractManifestStoreLocation(
-                  *input, {.requires_c2pa = true}),
+                  **input, {.requires_c2pa = true}),
               StatusIs(absl::StatusCode::kNotFound,
                        HasSubstr("No manifest store found")));
 }
 
 TEST(ZipExtractorTest, ExtractBoxesReturnsUnimplemented) {
-  ASSERT_OK_AND_ASSIGN(auto zip, CreateFakeZip({}));
-  riegeli::StringReader<> input(zip);
+  absl::StatusOr<std::string> zip = CreateFakeZip({});
+  ABSL_ASSERT_OK(zip);
+  riegeli::StringReader<> input(*zip);
 
   EXPECT_THAT(ZipExtractor().ExtractBoxes(input, {}),
               StatusIs(absl::StatusCode::kUnimplemented,
@@ -273,12 +260,12 @@ TEST(ZipExtractorTest, IsManifestStore) {
 TEST(ZipExtractorTest,
      ExtractManifestStoreThrowsErrorIfManifestStoreExceedsLimit) {
   std::string large_content(17 * 1024 * 1024, 'a');
-  ASSERT_OK_AND_ASSIGN(auto zip,
-                       CreateFakeZip({
-                           {.name = "META-INF/content_credential.c2pa",
-                            .content = std::move(large_content)},
-                       }));
-  riegeli::StringReader<> input(zip);
+  absl::StatusOr<std::string> zip = CreateFakeZip({
+      {.name = "META-INF/content_credential.c2pa",
+       .content = std::move(large_content)},
+  });
+  ABSL_ASSERT_OK(zip);
+  riegeli::StringReader<> input(*zip);
 
   EXPECT_THAT(ZipExtractor().ExtractManifestStore(input),
               StatusIs(absl::StatusCode::kInvalidArgument,

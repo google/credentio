@@ -124,6 +124,16 @@ absl::Status PopulateBlock(riegeli::Reader& input, GifBlock& block) {
   return absl::OkStatus();
 }
 
+absl::Status PopulateImageData(riegeli::Reader& input, GifBlock& block) {
+  block.type = std::string(kGifImageDataLabel);
+  block.offset = input.pos();
+  if (!input.Skip(1)) {
+    return input.StatusOrAnnotate(
+        absl::DataLossError("Failed to skip LZW minimum code size"));
+  }
+  return PopulateBlock(input, block);
+}
+
 absl::Status PopulateApplicationExtension(riegeli::Reader& input,
                                           GifBlock& block) {
   int64_t next_size_offset = input.pos();
@@ -234,7 +244,21 @@ absl::Status IterateOverGifBlocks(riegeli::Reader& input,
         break;
       }
       case kGifImageDescriptorIntroducer: {
+        // Process the image descriptor.
         ABSL_RETURN_IF_ERROR(PopulateImageDescriptor(input, block));
+        ABSL_ASSIGN_OR_RETURN(should_continue, processor(block));
+        ABSL_RETURN_IF_ERROR(input.status());
+        if (!should_continue) {
+          return absl::OkStatus();
+        }
+
+        if (!input.Seek(block.offset + block.length)) {
+          return input.StatusOrAnnotate(
+              absl::InternalError("Failed to seek to offset"));
+        }
+
+        // Process the image data directly following the image descriptor.
+        ABSL_RETURN_IF_ERROR(PopulateImageData(input, block));
         break;
       }
       case kGifTrailerIntroducer: {
@@ -243,8 +267,8 @@ absl::Status IterateOverGifBlocks(riegeli::Reader& input,
         break;
       }
       default:
-        block.type = std::string(kGifImageDataLabel);
-        ABSL_RETURN_IF_ERROR(PopulateBlock(input, block));
+        return absl::UnimplementedError(
+            absl::StrFormat("Introducer not supported: %#04x", introducer));
     }
 
     ABSL_ASSIGN_OR_RETURN(should_continue, processor(block));

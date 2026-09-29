@@ -20,7 +20,7 @@
 #include "absl/strings/string_view.h"
 #include "nlohmann/json.hpp"
 #include "proto/ingredient_validation_result.pb.h"
-#include "proto/validation_result.pb.h"
+#include "validator/result.h"
 
 namespace credentio {
 
@@ -29,14 +29,13 @@ absl::StatusOr<::nlohmann::json> ConvertToCrJsonWithoutValidationResults(
     absl::string_view raw_manifest_store);
 
 // Convert a raw manifest store to crJSON and merge validation results.
+// Requires that `validation_result` includes the manifest store bytes.
 absl::StatusOr<::nlohmann::json> ConvertToCrJson(
-    absl::string_view raw_manifest_store,
-    const ValidationResultProto& validation_result);
+    const ValidationResult& validation_result);
 
 // Convert a raw manifest store to crJSON and merge ingredient validation
 // results.
 absl::StatusOr<::nlohmann::json> ConvertToCrJson(
-    absl::string_view raw_manifest_store,
     const IngredientValidationResultProto& ingredient_validation_result);
 
 }  // namespace credentio

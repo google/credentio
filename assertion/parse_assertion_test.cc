@@ -901,7 +901,7 @@ TEST(ParseAssertionTest, AiDisclosureAssertionOkay) {
     }
   )pb");
   credentio::AiDisclosureAssertion actual;
-  ASSERT_THAT(credentio::ParseAssertion(cbor, &actual), IsOk());
+  ABSL_ASSERT_OK(credentio::ParseAssertion(cbor, &actual));
   EXPECT_THAT(actual, EqualsProto(expected));
 }
 
@@ -933,7 +933,7 @@ TEST(ParseAssertionTest, EnvironmentalSustainabilityAssertionOkay) {
         }
       )pb");
   credentio::EnvironmentalSustainabilityAssertion actual;
-  ASSERT_THAT(credentio::ParseAssertion(cbor, &actual), IsOk());
+  ABSL_ASSERT_OK(credentio::ParseAssertion(cbor, &actual));
   EXPECT_THAT(actual, EqualsProto(expected));
 }
 
@@ -977,7 +977,7 @@ TEST(ParseAssertionTest, RepositoryReceiptAssertionOkay) {
         }
       )pb");
   credentio::RepositoryReceiptAssertion actual;
-  ASSERT_THAT(credentio::ParseAssertion(json, &actual), IsOk());
+  ABSL_ASSERT_OK(credentio::ParseAssertion(json, &actual));
   EXPECT_THAT(actual, EqualsProto(expected));
 }
 

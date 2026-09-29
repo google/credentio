@@ -65,6 +65,9 @@ inline constexpr uint32_t kUuidBoxType = 0x7575'6964;
 inline constexpr auto kCborBoxTypeUuid =
     credentio::Uuid::FromStringOrDie("63626F72-0011-0010-8000-00AA00389B71");
 
+inline constexpr auto kJsonBoxTypeUuid =
+    credentio::Uuid::FromStringOrDie("6A736F6E-0011-0010-8000-00AA00389B71");
+
 inline constexpr auto kC2PARedactionUuid =
     credentio::Uuid::FromStringOrDie("CAA98EEE-9D4D-F80E-86AD-4DFFCA263973");
 

@@ -49,7 +49,7 @@ class StandardAssertionEncoder : public AssertionEncoder {
 };
 
 // Returns a singleton StandardAssertionEncoder.
-const AssertionEncoder& GetAssertionEncoder(bool skip_validity_checks_for_test);
+const AssertionEncoder& GetAssertionEncoder();
 
 }  // namespace credentio
 

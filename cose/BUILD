@@ -204,3 +204,91 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_library(
+    name = "timestamp_creator",
+    srcs = ["timestamp_creator.cc"],
+    hdrs = ["timestamp_creator.h"],
+    deps = [
+        ":sig_structure",
+        "//async:async_context",
+        "//crypto:hash",
+        "//crypto:timestamp_write_handler",
+        "@abseil-cpp//absl/base:nullability",
+        "@abseil-cpp//absl/functional:any_invocable",
+        "@abseil-cpp//absl/log:die_if_null",
+        "@abseil-cpp//absl/status:status_macros",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@libcppbor",
+    ],
+)
+
+cc_test(
+    name = "timestamp_creator_test",
+    srcs = ["timestamp_creator_test.cc"],
+    deps = [
+        ":sig_structure",
+        ":simple_cms_parser",
+        ":timestamp_creator",
+        "//crypto:timestamp_write_handler",
+        "//crypto/default:hasher",
+        "//testing:create_test_crypto_write_handler",
+        "//testing:local_key_crypto_write_handler",
+        "//tsp:parsed_timestamp_token",
+        "//tsp:timestamp_verifier",
+        "//tsp:verified_timestamp",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/time",
+        "@abseil-cpp//absl/time:clock_interface",
+        "@abseil-cpp//absl/time:simulated_clock",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "timestamp_updater",
+    srcs = ["timestamp_updater.cc"],
+    hdrs = ["timestamp_updater.h"],
+    deps = [
+        ":sig_structure",
+        ":timestamp_creator",
+        "//async:async_context",
+        "@abseil-cpp//absl/base:nullability",
+        "@abseil-cpp//absl/functional:any_invocable",
+        "@abseil-cpp//absl/log:die_if_null",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@libcppbor",
+    ],
+)
+
+cc_test(
+    name = "timestamp_updater_test",
+    srcs = ["timestamp_updater_test.cc"],
+    deps = [
+        ":sig_structure",
+        ":simple_cms_parser",
+        ":timestamp_creator",
+        ":timestamp_updater",
+        "//async:async_context",
+        "//crypto:timestamp_write_handler",
+        "//crypto/default:hasher",
+        "//testing:create_test_crypto_write_handler",
+        "//tsp:parsed_timestamp_token",
+        "//tsp:timestamp_verifier",
+        "//tsp:verified_timestamp",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
+        "@abseil-cpp//absl/time:clock_interface",
+        "@abseil-cpp//absl/time:simulated_clock",
+        "@googletest//:gtest_main",
+    ],
+)

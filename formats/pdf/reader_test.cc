@@ -24,6 +24,7 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/string_view.h"
 #include "formats/pdf/objects.h"
@@ -41,20 +42,6 @@ using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::Pair;
 using ::testing::UnorderedElementsAre;
-
-#ifndef ASSERT_OK_AND_ASSIGN
-#define ASSERT_OK_AND_ASSIGN_CONCAT2(x, y) x##y
-#define ASSERT_OK_AND_ASSIGN_CONCAT(x, y) ASSERT_OK_AND_ASSIGN_CONCAT2(x, y)
-
-#define ASSERT_OK_AND_ASSIGN(lhs, rexpr) \
-  ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, __COUNTER__)
-
-#define ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, id)             \
-  auto ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id) = (rexpr); \
-  ASSERT_THAT(ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id),    \
-              ::absl_testing::IsOk());                        \
-  lhs = std::move(*ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id))
-#endif
 
 Object CreateName(absl::string_view value) {
   return Object{.value = Object::Name{.value = std::string(value)}};
@@ -115,12 +102,14 @@ startxref
 TEST(PdfReaderTest, ReadsAllObjects) {
   std::string content = GetTestPdfContent();
   riegeli::StringReader<> input(content);
-  ASSERT_OK_AND_ASSIGN(auto reader, PdfReader::Create(&input));
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
 
   std::vector<IndirectObject> objects;
-  while (reader->HasNext()) {
-    ASSERT_OK_AND_ASSIGN(auto obj, reader->Next());
-    objects.push_back(std::move(obj));
+  while ((*reader)->HasNext()) {
+    absl::StatusOr<IndirectObject> obj = (*reader)->Next();
+    ABSL_ASSERT_OK(obj);
+    objects.push_back(*std::move(obj));
   }
 
   EXPECT_THAT(
@@ -140,26 +129,29 @@ TEST(PdfReaderTest, ReadsAllObjects) {
 TEST(PdfReaderTest, FailsWhenReadingPastAllObjects) {
   std::string content = GetTestPdfContent();
   riegeli::StringReader<> input(content);
-  ASSERT_OK_AND_ASSIGN(auto reader, PdfReader::Create(&input));
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
 
   int64_t count = 0;
-  while (reader->HasNext()) {
-    ASSERT_OK_AND_ASSIGN(auto obj, reader->Next());
+  while ((*reader)->HasNext()) {
+    ABSL_ASSERT_OK((*reader)->Next());
     ++count;
   }
 
   EXPECT_EQ(count, 3);
 
-  EXPECT_THAT(reader->Next(), StatusIs(absl::StatusCode::kOutOfRange,
-                                       HasSubstr("No more objects to read")));
+  EXPECT_THAT((*reader)->Next(),
+              StatusIs(absl::StatusCode::kOutOfRange,
+                       HasSubstr("No more objects to read")));
 }
 
 TEST(PdfReaderTest, GetFileTrailerDictionary) {
   std::string content = GetTestPdfContent();
   riegeli::StringReader<> input(content);
-  ASSERT_OK_AND_ASSIGN(auto reader, PdfReader::Create(&input));
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
 
-  auto file_trailer_dict = reader->file_trailer_dictionary();
+  auto file_trailer_dict = (*reader)->file_trailer_dictionary();
   EXPECT_THAT(file_trailer_dict.entries,
               UnorderedElementsAre(Pair("Root", CreateIndirectRef(3, 0)),
                                    Pair("Size", CreateInteger(3))));
@@ -184,8 +176,9 @@ startxref
 %%EOF)";
   content = absl::StrReplaceAll(content, {{"@", " "}});
   riegeli::StringReader<> input(content);
-  ASSERT_OK_AND_ASSIGN(auto reader, PdfReader::Create(&input));
-  EXPECT_THAT(reader->free_entries(),
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
+  EXPECT_THAT((*reader)->free_entries(),
               ElementsAre(Object::IndirectReference{.object_number = 0,
                                                     .generation_number = 65535},
                           Object::IndirectReference{.object_number = 3,
@@ -197,41 +190,47 @@ startxref
 TEST(PdfReaderTest, GetObjectOffset) {
   std::string content = GetTestPdfContent();
   riegeli::StringReader<> input(content);
-  ASSERT_OK_AND_ASSIGN(auto reader, PdfReader::Create(&input));
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
 
   EXPECT_THAT(
-      reader->GetObjectOffset(/*object_number=*/2, /*generation_number=*/0),
+      (*reader)->GetObjectOffset(/*object_number=*/2, /*generation_number=*/0),
       IsOkAndHolds(41));
 }
 
 TEST(PdfReaderTest, GetNonExistentObjectOffsetFailure) {
   std::string content = GetTestPdfContent();
   riegeli::StringReader<> input(content);
-  ASSERT_OK_AND_ASSIGN(auto reader, PdfReader::Create(&input));
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
 
   EXPECT_THAT(
-      reader->GetObjectOffset(/*object_number=*/10, /*generation_number=*/0),
+      (*reader)->GetObjectOffset(/*object_number=*/10, /*generation_number=*/0),
       StatusIs(absl::StatusCode::kNotFound, HasSubstr("No offset found")));
 }
 
 TEST(PdfReaderTest, GetSpecificObject) {
   std::string content = GetTestPdfContent();
   riegeli::StringReader<> input(content);
-  ASSERT_OK_AND_ASSIGN(auto reader, PdfReader::Create(&input));
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
 
-  ASSERT_OK_AND_ASSIGN(auto obj, reader->GetObject(2, 0));
-  EXPECT_THAT(obj, (IndirectObject{.object_number = 2,
-                                   .generation_number = 0,
-                                   .object = CreateRealNumber("123.456")}));
+  EXPECT_THAT(
+      (*reader)->GetObject(2, 0),
+      IsOkAndHolds(IndirectObject{.object_number = 2,
+                                  .generation_number = 0,
+                                  .object = CreateRealNumber("123.456")}));
 }
 
 TEST(PdfReaderTest, GetNonExistentObjectFailure) {
   std::string content = GetTestPdfContent();
   riegeli::StringReader<> input(content);
-  ASSERT_OK_AND_ASSIGN(auto reader, PdfReader::Create(&input));
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
 
-  EXPECT_THAT(reader->GetObject(10, 0), StatusIs(absl::StatusCode::kNotFound,
-                                                 HasSubstr("No offset found")));
+  EXPECT_THAT(
+      (*reader)->GetObject(10, 0),
+      StatusIs(absl::StatusCode::kNotFound, HasSubstr("No offset found")));
 }
 
 TEST(PdfReaderTest, ShortFileCausesInitializationFailure) {
@@ -391,12 +390,14 @@ startxref
   content = absl::StrReplaceAll(content, {{"@", " "}});
 
   riegeli::StringReader<> input(content);
-  ASSERT_OK_AND_ASSIGN(auto reader, PdfReader::Create(&input));
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
 
   std::vector<IndirectObject> objects;
-  while (reader->HasNext()) {
-    ASSERT_OK_AND_ASSIGN(auto obj, reader->Next());
-    objects.push_back(std::move(obj));
+  while ((*reader)->HasNext()) {
+    absl::StatusOr<IndirectObject> obj = (*reader)->Next();
+    ABSL_ASSERT_OK(obj);
+    objects.push_back(*std::move(obj));
   }
 
   ASSERT_THAT(
@@ -566,7 +567,7 @@ startxref
                        HasSubstr("Circular cross-reference table detected")));
 }
 
-TEST(PdfReaderTest, CollisionInUseEntriesFailure) {
+TEST(PdfReaderTest, IncrementalUpdateOverlappingXrefEntriesSuccess) {
   std::string content = R"(%PDF-1.7
 1 0 obj
 << /Type /Catalog
@@ -648,10 +649,80 @@ startxref
 %%EOF)";
   content = absl::StrReplaceAll(content, {{"@", " "}});
   riegeli::StringReader<> input(content);
-  EXPECT_THAT(PdfReader::Create(&input),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("Collision detected in cross-reference table "
-                                 "for in-use entries")));
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
+
+  // Object 1 was redefined in the second xref section, so it should have the
+  // newer offset.
+  EXPECT_THAT((*reader)->GetObjectOffset(1, 0), IsOkAndHolds(450));
+  // Object 2 was only defined in the first xref section.
+  EXPECT_THAT((*reader)->GetObjectOffset(2, 0), IsOkAndHolds(58));
+}
+
+TEST(PdfReaderTest, IncrementalUpdateReDeclaresObject) {
+  // This test uses exact offsets generated by a custom script to ensure
+  // GetObject can actually read the objects.
+  std::string content = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n" + std::string(R"(1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>
+endobj
+xref
+0 4
+0000000000 65535 f@
+0000000015 00000 n@
+0000000064 00000 n@
+0000000121 00000 n@
+trailer
+<< /Size 4 /Root 1 0 R >>
+startxref
+192
+%%EOF
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Note (updated) >>
+endobj
+xref
+1 1
+0000000335 00000 n@
+trailer
+<< /Size 4 /Root 1 0 R /Prev 192 >>
+startxref
+400
+%%EOF)");
+
+  content = absl::StrReplaceAll(content, {{"@", " "}});
+  riegeli::StringReader<> input(content);
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
+
+  // Object 1 should be the updated one.
+  absl::StatusOr<IndirectObject> obj1 = (*reader)->GetObject(1, 0);
+  ABSL_ASSERT_OK(obj1);
+
+  // Verify it is a dictionary and contains the Note key.
+  absl::StatusOr<Object::Dictionary> dict =
+      Object::As<Object::Dictionary>(obj1->object);
+  ABSL_ASSERT_OK(dict);
+  EXPECT_TRUE(dict->entries.contains("Note"));
+
+  // Verify the value of Note.
+  auto note_val = dict->entries.at("Note");
+  absl::StatusOr<Object::LiteralString> note_str =
+      Object::As<Object::LiteralString>(note_val);
+  ABSL_ASSERT_OK(note_str);
+  EXPECT_EQ(note_str->raw_value, "updated");
+
+  // Object 3 should be the original one from base.
+  absl::StatusOr<IndirectObject> obj3 = (*reader)->GetObject(3, 0);
+  ABSL_ASSERT_OK(obj3);
+  absl::StatusOr<Object::Dictionary> dict3 =
+      Object::As<Object::Dictionary>(obj3->object);
+  ABSL_ASSERT_OK(dict3);
+  EXPECT_TRUE(dict3->entries.contains("MediaBox"));
 }
 
 TEST(PdfReaderTest, CyclicStreamLengthFailure) {
@@ -674,8 +745,9 @@ startxref
 %%EOF)";
   content = absl::StrReplaceAll(content, {{"@", " "}});
   riegeli::StringReader<> input(content);
-  ASSERT_OK_AND_ASSIGN(auto reader, PdfReader::Create(&input));
-  EXPECT_THAT(reader->GetObject(1, 0),
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
+  EXPECT_THAT((*reader)->GetObject(1, 0),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("Circular reference detected")));
 }

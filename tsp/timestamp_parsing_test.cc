@@ -20,7 +20,7 @@
 #include <string>
 
 #include "absl/base/no_destructor.h"
-#include "absl/log/check.h"
+#include "absl/log/absl_check.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
@@ -53,7 +53,7 @@ constexpr absl::string_view kSha256OidTxt = "2.16.840.1.101.3.4.2.1";
 
 constexpr absl::string_view kMessageImprintHash = "fake message imprint";
 
-constexpr absl::string_view kTestKeysDir = "c2pa/testing/testdata/keys/";
+constexpr absl::string_view kTestKeysDir = "credentio/testing/testdata/keys/";
 
 absl::string_view ValidNonce() {
   static absl::NoDestructor<std::string> nonce(EncodeDerInteger(0xf00dbabe));
@@ -63,14 +63,14 @@ absl::string_view ValidNonce() {
 std::string LoadTestCryptoAsset(absl::string_view short_path) {
   std::string file_path = absl::StrCat(kTestKeysDir, short_path);
   auto contents = credentio_testing::GetContents(file_path);
-  CHECK_OK(contents.status());
+  ABSL_CHECK_OK(contents.status());
   return *contents;
 }
 
 absl::Time ParseGenTime(absl::string_view timestamp) {
   absl::Time time;
   std::string parse_error;
-  CHECK(absl::ParseTime(kGenTimeFormat, timestamp, &time, &parse_error))
+  ABSL_CHECK(absl::ParseTime(kGenTimeFormat, timestamp, &time, &parse_error))
       << "ParseTime(\"" << kGenTimeFormat << "\", \"" << timestamp
       << "\"): " << parse_error;
   return time;
@@ -145,13 +145,13 @@ TEST(ParseTimeStampRespTest, NoSequence) {
 
 TEST(ParseTimeStampRespTest, InvalidPkiStatusInfo) {
   CBB cbb;
-  CHECK(CBB_init(&cbb, 1024));
+  ABSL_CHECK(CBB_init(&cbb, 1024));
   CBB req;
-  CHECK(CBB_add_asn1(&cbb, &req, CBS_ASN1_SEQUENCE));
-  CHECK(CBB_add_bytes(&req, reinterpret_cast<const uint8_t*>("12345"), 5));
+  ABSL_CHECK(CBB_add_asn1(&cbb, &req, CBS_ASN1_SEQUENCE));
+  ABSL_CHECK(CBB_add_bytes(&req, reinterpret_cast<const uint8_t*>("12345"), 5));
   uint8_t* cbb_data;
   size_t cbb_len;
-  CHECK(CBB_finish(&cbb, &cbb_data, &cbb_len));
+  ABSL_CHECK(CBB_finish(&cbb, &cbb_data, &cbb_len));
   bssl::UniquePtr<uint8_t> cbb_data_uniq(cbb_data);
 
   EXPECT_THAT(ParseTimestampResp(absl::string_view(
@@ -162,16 +162,16 @@ TEST(ParseTimeStampRespTest, InvalidPkiStatusInfo) {
 
 TEST(ParseTimeStampRespTest, InvalidStatusCode) {
   CBB cbb;
-  CHECK(CBB_init(&cbb, 1024));
+  ABSL_CHECK(CBB_init(&cbb, 1024));
   CBB req;
-  CHECK(CBB_add_asn1(&cbb, &req, CBS_ASN1_SEQUENCE));
+  ABSL_CHECK(CBB_add_asn1(&cbb, &req, CBS_ASN1_SEQUENCE));
   CBB pki_status_info;
-  CHECK(CBB_add_asn1(&req, &pki_status_info, CBS_ASN1_SEQUENCE));
-  CHECK(CBB_add_bytes(&pki_status_info,
-                      reinterpret_cast<const uint8_t*>("12345"), 5));
+  ABSL_CHECK(CBB_add_asn1(&req, &pki_status_info, CBS_ASN1_SEQUENCE));
+  ABSL_CHECK(CBB_add_bytes(&pki_status_info,
+                           reinterpret_cast<const uint8_t*>("12345"), 5));
   uint8_t* cbb_data;
   size_t cbb_len;
-  CHECK(CBB_finish(&cbb, &cbb_data, &cbb_len));
+  ABSL_CHECK(CBB_finish(&cbb, &cbb_data, &cbb_len));
   bssl::UniquePtr<uint8_t> cbb_data_uniq(cbb_data);
 
   EXPECT_THAT(ParseTimestampResp(absl::string_view(
@@ -182,17 +182,17 @@ TEST(ParseTimeStampRespTest, InvalidStatusCode) {
 
 TEST(ParseTimeStampRespTest, InvalidTimestampToken) {
   CBB cbb;
-  CHECK(CBB_init(&cbb, 1024));
+  ABSL_CHECK(CBB_init(&cbb, 1024));
   CBB req;
-  CHECK(CBB_add_asn1(&cbb, &req, CBS_ASN1_SEQUENCE));
+  ABSL_CHECK(CBB_add_asn1(&cbb, &req, CBS_ASN1_SEQUENCE));
   CBB pki_status_info;
-  CHECK(CBB_add_asn1(&req, &pki_status_info, CBS_ASN1_SEQUENCE));
-  CHECK(CBB_add_asn1_int64(
+  ABSL_CHECK(CBB_add_asn1(&req, &pki_status_info, CBS_ASN1_SEQUENCE));
+  ABSL_CHECK(CBB_add_asn1_int64(
       &pki_status_info, static_cast<int64_t>(TspPkiStatus::kGrantedWithMods)));
-  CHECK(CBB_add_bytes(&req, reinterpret_cast<const uint8_t*>("12345"), 5));
+  ABSL_CHECK(CBB_add_bytes(&req, reinterpret_cast<const uint8_t*>("12345"), 5));
   uint8_t* cbb_data;
   size_t cbb_len;
-  CHECK(CBB_finish(&cbb, &cbb_data, &cbb_len));
+  ABSL_CHECK(CBB_finish(&cbb, &cbb_data, &cbb_len));
   bssl::UniquePtr<uint8_t> cbb_data_uniq(cbb_data);
 
   EXPECT_THAT(ParseTimestampResp(absl::string_view(
@@ -284,15 +284,15 @@ INSTANTIATE_TEST_SUITE_P(ParseTstInfoTest, ValidTimeFormatTest,
 
 TEST(ParseTstInfoTest, InvalidVersion) {
   CBB cbb;
-  CHECK(CBB_init(&cbb, 1024));
+  ABSL_CHECK(CBB_init(&cbb, 1024));
   CBB tst_info;
-  CHECK(CBB_add_asn1(&cbb, &tst_info, CBS_ASN1_SEQUENCE));
+  ABSL_CHECK(CBB_add_asn1(&cbb, &tst_info, CBS_ASN1_SEQUENCE));
   // Version - should be INTEGER
-  CHECK(CBB_add_asn1_octet_string(&tst_info, nullptr, 0));
+  ABSL_CHECK(CBB_add_asn1_octet_string(&tst_info, nullptr, 0));
 
   uint8_t* cbb_data;
   size_t cbb_len;
-  CHECK(CBB_finish(&cbb, &cbb_data, &cbb_len));
+  ABSL_CHECK(CBB_finish(&cbb, &cbb_data, &cbb_len));
   bssl::UniquePtr<uint8_t> cbb_data_uniq(cbb_data);
 
   absl::Time time;
@@ -309,17 +309,17 @@ TEST(ParseTstInfoTest, InvalidVersion) {
 
 TEST(ParseTstInfoTest, InvalidPolicy) {
   CBB cbb;
-  CHECK(CBB_init(&cbb, 1024));
+  ABSL_CHECK(CBB_init(&cbb, 1024));
   CBB tst_info;
-  CHECK(CBB_add_asn1(&cbb, &tst_info, CBS_ASN1_SEQUENCE));
+  ABSL_CHECK(CBB_add_asn1(&cbb, &tst_info, CBS_ASN1_SEQUENCE));
   // Version
-  CHECK(CBB_add_asn1_int64(&tst_info, 1));
+  ABSL_CHECK(CBB_add_asn1_int64(&tst_info, 1));
   // Policy - should be OBJECT IDENTIFIER
-  CHECK(CBB_add_asn1_int64(&tst_info, 12345));
+  ABSL_CHECK(CBB_add_asn1_int64(&tst_info, 12345));
 
   uint8_t* cbb_data;
   size_t cbb_len;
-  CHECK(CBB_finish(&cbb, &cbb_data, &cbb_len));
+  ABSL_CHECK(CBB_finish(&cbb, &cbb_data, &cbb_len));
   bssl::UniquePtr<uint8_t> cbb_data_uniq(cbb_data);
 
   absl::Time time;

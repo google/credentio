@@ -23,23 +23,19 @@
 #include "absl/strings/string_view.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tink/signature/signature_pem_keyset_reader.h"
+#include "tink/signature/ecdsa_parameters.h"
+#include "tink/signature/ed25519_parameters.h"
+#include "tink/signature/rsa_ssa_pss_parameters.h"
 
 namespace credentio {
 namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
-using ::crypto::tink::PemAlgorithm;
-using ::crypto::tink::PemKeyType;
-using ::google::crypto::tink::HashType;
+using ::crypto::tink::EcdsaParameters;
+using ::crypto::tink::Ed25519Parameters;
+using ::crypto::tink::RsaSsaPssParameters;
 using ::testing::HasSubstr;
-
-constexpr absl::string_view kPemKeyP224 = R"(-----BEGIN PRIVATE KEY-----
-MHgCAQAwEAYHKoZIzj0CAQYFK4EEACEEYTBfAgEBBBxaHY9SBldD/sUFJQyS4bOU
-2Hf8wXBCEzfEdZ6DoTwDOgAEF3QCwJRkgQxaYZ0cqZTb0FAYQ2alOv3lWlmlNLS1
-80rBbqgzt26PS8ysBhJy8zpTdmkKxdv2SpQ=
------END PRIVATE KEY-----)";
 
 constexpr absl::string_view kPemKeyP256 = R"(-----BEGIN PRIVATE KEY-----
 MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgYUrTw5gDocgm/uqt
@@ -208,110 +204,125 @@ C4Yc1VEuRRkvHG4duH9NL6soWRHT
 -----END PRIVATE KEY-----)";
 
 TEST(LoadTestKeyFromPemTest, FailsOnInvalidPem) {
-  EXPECT_THAT(
-      LoadTestKeyFromPem("not pem data", {.key_type = PemKeyType::PEM_EC,
-                                          .algorithm = PemAlgorithm::ECDSA_IEEE,
-                                          .key_size_in_bits = 256,
-                                          .hash_type = HashType::SHA256}),
-      StatusIs(absl::StatusCode::kInvalidArgument));
-}
-
-TEST(LoadTestKeyFromPemTest, FailsOnP224) {
-  // P224 is not supported by Tink.
-  EXPECT_THAT(
-      LoadTestKeyFromPem(kPemKeyP224, {.key_type = PemKeyType::PEM_EC,
-                                       .algorithm = PemAlgorithm::ECDSA_IEEE,
-                                       .key_size_in_bits = 224,
-                                       .hash_type = HashType::SHA256}),
-      StatusIs(absl::StatusCode::kInvalidArgument));
+  absl::StatusOr<EcdsaParameters> params =
+      EcdsaParameters::Builder()
+          .SetCurveType(EcdsaParameters::CurveType::kNistP256)
+          .SetHashType(EcdsaParameters::HashType::kSha256)
+          .SetSignatureEncoding(EcdsaParameters::SignatureEncoding::kDer)
+          .SetVariant(EcdsaParameters::Variant::kNoPrefix)
+          .Build();
+  ABSL_ASSERT_OK(params);
+  EXPECT_THAT(LoadTestKeyFromPem("not pem data", *params),
+              StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 TEST(LoadTestKeyFromPemTest, P256) {
-  auto signer =
-      LoadTestKeyFromPem(kPemKeyP256, {.key_type = PemKeyType::PEM_EC,
-                                       .algorithm = PemAlgorithm::ECDSA_IEEE,
-                                       .key_size_in_bits = 256,
-                                       .hash_type = HashType::SHA256});
+  absl::StatusOr<EcdsaParameters> params =
+      EcdsaParameters::Builder()
+          .SetCurveType(EcdsaParameters::CurveType::kNistP256)
+          .SetHashType(EcdsaParameters::HashType::kSha256)
+          .SetSignatureEncoding(EcdsaParameters::SignatureEncoding::kIeeeP1363)
+          .SetVariant(EcdsaParameters::Variant::kNoPrefix)
+          .Build();
+  ABSL_ASSERT_OK(params);
+  auto signer = LoadTestKeyFromPem(kPemKeyP256, *params);
   ABSL_ASSERT_OK(signer);
   EXPECT_THAT((*signer)->Sign("data to sign"), IsOk());
 }
 
 TEST(LoadTestKeyFromPemTest, P384) {
-  auto signer =
-      LoadTestKeyFromPem(kPemKeyP384, {.key_type = PemKeyType::PEM_EC,
-                                       .algorithm = PemAlgorithm::ECDSA_IEEE,
-                                       .key_size_in_bits = 384,
-                                       .hash_type = HashType::SHA384});
+  absl::StatusOr<EcdsaParameters> params =
+      EcdsaParameters::Builder()
+          .SetCurveType(EcdsaParameters::CurveType::kNistP384)
+          .SetHashType(EcdsaParameters::HashType::kSha384)
+          .SetSignatureEncoding(EcdsaParameters::SignatureEncoding::kIeeeP1363)
+          .SetVariant(EcdsaParameters::Variant::kNoPrefix)
+          .Build();
+  ABSL_ASSERT_OK(params);
+  auto signer = LoadTestKeyFromPem(kPemKeyP384, *params);
   ABSL_ASSERT_OK(signer);
   EXPECT_THAT((*signer)->Sign("data to sign"), IsOk());
 }
 
 TEST(LoadTestKeyFromPemTest, P521) {
-  auto signer =
-      LoadTestKeyFromPem(kPemKeyP521, {.key_type = PemKeyType::PEM_EC,
-                                       .algorithm = PemAlgorithm::ECDSA_IEEE,
-                                       .key_size_in_bits = 521,
-                                       .hash_type = HashType::SHA512});
+  absl::StatusOr<EcdsaParameters> params =
+      EcdsaParameters::Builder()
+          .SetCurveType(EcdsaParameters::CurveType::kNistP521)
+          .SetHashType(EcdsaParameters::HashType::kSha512)
+          .SetSignatureEncoding(EcdsaParameters::SignatureEncoding::kIeeeP1363)
+          .SetVariant(EcdsaParameters::Variant::kNoPrefix)
+          .Build();
+  ABSL_ASSERT_OK(params);
+  auto signer = LoadTestKeyFromPem(kPemKeyP521, *params);
   ABSL_ASSERT_OK(signer);
   EXPECT_THAT((*signer)->Sign("data to sign"), IsOk());
 }
 
-TEST(LoadTestKeyFromPemTest, FailsOnRSA1024) {
-  // RSA1024 not supported by Tink.
-  EXPECT_THAT(LoadTestKeyFromPem(kPemKeyRsa1024,
-                                 {
-                                     .key_type = PemKeyType::PEM_RSA,
-                                     .algorithm = PemAlgorithm::RSASSA_PSS,
-                                     .key_size_in_bits = 1024,
-                                     .hash_type = HashType::SHA256,
-                                 }),
-              StatusIs(absl::StatusCode::kInvalidArgument));
+TEST(LoadTestKeyFromPemTest, ED25519) {
+  absl::StatusOr<Ed25519Parameters> params =
+      Ed25519Parameters::Create(Ed25519Parameters::Variant::kNoPrefix);
+  ABSL_ASSERT_OK(params);
+  auto signer = LoadTestKeyFromPem(kPemKeyEd25519, *params);
+  ABSL_ASSERT_OK(signer);
+  EXPECT_THAT((*signer)->Sign("data to sign"), IsOk());
 }
 
 TEST(LoadTestKeyFromPemTest, RSA2048) {
-  auto signer = LoadTestKeyFromPem(kPemKeyRsa2048,
-                                   {
-                                       .key_type = PemKeyType::PEM_RSA,
-                                       .algorithm = PemAlgorithm::RSASSA_PSS,
-                                       .key_size_in_bits = 2048,
-                                       .hash_type = HashType::SHA256,
-                                   });
+  absl::StatusOr<RsaSsaPssParameters> params =
+      RsaSsaPssParameters::Builder()
+          .SetModulusSizeInBits(2048)
+          .SetSigHashType(RsaSsaPssParameters::HashType::kSha256)
+          .SetMgf1HashType(RsaSsaPssParameters::HashType::kSha256)
+          .SetSaltLengthInBytes(32)
+          .SetVariant(RsaSsaPssParameters::Variant::kNoPrefix)
+          .Build();
+  ABSL_ASSERT_OK(params);
+  auto signer = LoadTestKeyFromPem(kPemKeyRsa2048, *params);
   ABSL_ASSERT_OK(signer);
   EXPECT_THAT((*signer)->Sign("data to sign"), IsOk());
 }
 
 TEST(LoadTestKeyFromPemTest, RSA3072) {
-  auto signer = LoadTestKeyFromPem(kPemKeyRsa3072,
-                                   {
-                                       .key_type = PemKeyType::PEM_RSA,
-                                       .algorithm = PemAlgorithm::RSASSA_PSS,
-                                       .key_size_in_bits = 3072,
-                                       .hash_type = HashType::SHA256,
-                                   });
+  absl::StatusOr<RsaSsaPssParameters> params =
+      RsaSsaPssParameters::Builder()
+          .SetModulusSizeInBits(3072)
+          .SetSigHashType(RsaSsaPssParameters::HashType::kSha256)
+          .SetMgf1HashType(RsaSsaPssParameters::HashType::kSha256)
+          .SetSaltLengthInBytes(32)
+          .SetVariant(RsaSsaPssParameters::Variant::kNoPrefix)
+          .Build();
+  ABSL_ASSERT_OK(params);
+  auto signer = LoadTestKeyFromPem(kPemKeyRsa3072, *params);
   ABSL_ASSERT_OK(signer);
   EXPECT_THAT((*signer)->Sign("data to sign"), IsOk());
 }
 
 TEST(LoadTestKeyFromPemTest, RSA4096) {
-  auto signer = LoadTestKeyFromPem(kPemKeyRsa4096,
-                                   {
-                                       .key_type = PemKeyType::PEM_RSA,
-                                       .algorithm = PemAlgorithm::RSASSA_PSS,
-                                       .key_size_in_bits = 4096,
-                                       .hash_type = HashType::SHA256,
-                                   });
+  absl::StatusOr<RsaSsaPssParameters> params =
+      RsaSsaPssParameters::Builder()
+          .SetModulusSizeInBits(4096)
+          .SetSigHashType(RsaSsaPssParameters::HashType::kSha256)
+          .SetMgf1HashType(RsaSsaPssParameters::HashType::kSha256)
+          .SetSaltLengthInBytes(32)
+          .SetVariant(RsaSsaPssParameters::Variant::kNoPrefix)
+          .Build();
+  ABSL_ASSERT_OK(params);
+  auto signer = LoadTestKeyFromPem(kPemKeyRsa4096, *params);
   ABSL_ASSERT_OK(signer);
   EXPECT_THAT((*signer)->Sign("data to sign"), IsOk());
 }
 
 TEST(LoadTestKeyFromPemTest, WrongKeySize_Fails) {
-  EXPECT_THAT(LoadTestKeyFromPem(kPemKeyRsa4096,
-                                 {
-                                     .key_type = PemKeyType::PEM_RSA,
-                                     .algorithm = PemAlgorithm::RSASSA_PSS,
-                                     .key_size_in_bits = 3072,
-                                     .hash_type = HashType::SHA256,
-                                 }),
+  absl::StatusOr<RsaSsaPssParameters> params =
+      RsaSsaPssParameters::Builder()
+          .SetModulusSizeInBits(3072)
+          .SetSigHashType(RsaSsaPssParameters::HashType::kSha256)
+          .SetMgf1HashType(RsaSsaPssParameters::HashType::kSha256)
+          .SetSaltLengthInBytes(32)
+          .SetVariant(RsaSsaPssParameters::Variant::kNoPrefix)
+          .Build();
+  ABSL_ASSERT_OK(params);
+  EXPECT_THAT(LoadTestKeyFromPem(kPemKeyRsa4096, *params),
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 

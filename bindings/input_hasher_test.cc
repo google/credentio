@@ -76,14 +76,14 @@ TEST(InputHasherTest, CreateWithCustomHasher) {
   EXPECT_CALL(*mock_hasher, Digest()).WillOnce(Return("mock_digest"));
 
   auto input_hasher = InputHasher::Create(std::move(mock_hasher));
-  ASSERT_THAT(input_hasher, IsOk());
+  ABSL_ASSERT_OK(input_hasher);
   (*input_hasher)->Update("test");
   EXPECT_THAT((*input_hasher)->Digest(), Eq("mock_digest"));
 }
 
 TEST(InputHasherTest, UpdateStringView) {
   auto hasher = InputHasher::Create("sha256");
-  ASSERT_THAT(hasher, IsOk());
+  ABSL_ASSERT_OK(hasher);
   (*hasher)->Update("hello");
   (*hasher)->Update(" ");
   (*hasher)->Update("world");
@@ -94,7 +94,7 @@ TEST(InputHasherTest, UpdateStringView) {
 
 TEST(InputHasherTest, UpdateRiegeliEmpty) {
   auto hasher = InputHasher::Create("sha256");
-  ASSERT_THAT(hasher, IsOk());
+  ABSL_ASSERT_OK(hasher);
   std::string data = "";
   riegeli::StringReader reader(data);
   EXPECT_THAT((*hasher)->Update(reader, 0, 0), IsOk());
@@ -105,7 +105,7 @@ TEST(InputHasherTest, UpdateRiegeliEmpty) {
 
 TEST(InputHasherTest, UpdateRiegeliSmall) {
   auto hasher = InputHasher::Create("sha256");
-  ASSERT_THAT(hasher, IsOk());
+  ABSL_ASSERT_OK(hasher);
   std::string data = "small data";
   riegeli::StringReader reader(data);
   EXPECT_THAT((*hasher)->Update(reader, 0, data.length()), IsOk());
@@ -116,7 +116,7 @@ TEST(InputHasherTest, UpdateRiegeliSmall) {
 
 TEST(InputHasherTest, UpdateRiegeliLarge) {
   auto hasher = InputHasher::Create("sha256");
-  ASSERT_THAT(hasher, IsOk());
+  ABSL_ASSERT_OK(hasher);
   std::string data(20000, 'a');  // Larger than default chunk size
   riegeli::StringReader reader(data);
   EXPECT_THAT((*hasher)->Update(reader, 0, data.length()), IsOk());
@@ -127,7 +127,7 @@ TEST(InputHasherTest, UpdateRiegeliLarge) {
 
 TEST(InputHasherTest, UpdateRiegeliWithOffset) {
   auto hasher = InputHasher::Create("sha256");
-  ASSERT_THAT(hasher, IsOk());
+  ABSL_ASSERT_OK(hasher);
   std::string data = "prefix_and_data";
   riegeli::StringReader reader(data);
   EXPECT_THAT((*hasher)->Update(reader, 7, 3), IsOk());  // "and"
@@ -138,7 +138,7 @@ TEST(InputHasherTest, UpdateRiegeliWithOffset) {
 
 TEST(InputHasherTest, UpdateRiegeliMultiple) {
   auto hasher = InputHasher::Create("sha256");
-  ASSERT_THAT(hasher, IsOk());
+  ABSL_ASSERT_OK(hasher);
   std::string data1 = "first part";
   std::string data2 = " second part";
 
@@ -156,7 +156,7 @@ TEST(InputHasherTest, UpdateRiegeliMultiple) {
 
 TEST(InputHasherTest, UpdateRiegeliClosedReaderFails) {
   auto hasher = InputHasher::Create("sha256");
-  ASSERT_THAT(hasher, IsOk());
+  ABSL_ASSERT_OK(hasher);
   riegeli::StringReader reader("test");
   reader.Close();
 
@@ -167,7 +167,7 @@ TEST(InputHasherTest, UpdateRiegeliClosedReaderFails) {
 
 TEST(InputHasherTest, UpdateRiegeliOffsetOutOfRange) {
   auto hasher = InputHasher::Create("sha256");
-  ASSERT_THAT(hasher, IsOk());
+  ABSL_ASSERT_OK(hasher);
   riegeli::StringReader reader("test");
 
   EXPECT_THAT(
@@ -177,7 +177,7 @@ TEST(InputHasherTest, UpdateRiegeliOffsetOutOfRange) {
 
 TEST(InputHasherTest, UpdateRiegeliLengthExceedsSourceFails) {
   auto hasher = InputHasher::Create("sha256");
-  ASSERT_THAT(hasher, IsOk());
+  ABSL_ASSERT_OK(hasher);
   riegeli::StringReader reader("test");
 
   EXPECT_THAT((*hasher)->Update(reader, 0, 100),

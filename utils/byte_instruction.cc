@@ -17,7 +17,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
@@ -281,6 +283,43 @@ absl::Status ApplyByteInstructions(
   }
 
   return absl::OkStatus();
+}
+
+uint64_t CalculateBytesWritten(
+    const std::vector<ByteInstruction>& byte_instructions, uint64_t file_size,
+    bool is_copy) {
+  uint64_t sum_replace_before_insert = 0;
+  uint64_t sum_insert = 0;
+  std::optional<uint64_t> first_insert_offset =
+      is_copy ? std::make_optional<uint64_t>(0) : std::nullopt;
+
+  for (const auto& byte_instruction : byte_instructions) {
+    if (byte_instruction.offset >= file_size) {
+      // Instructions at or past the end of the original file do not replace
+      // any existing bytes; they are simply appended to the destination.
+      sum_insert += byte_instruction.bytes.size();
+    } else if (byte_instruction.operation ==
+               ByteInstruction::Operation::kReplace) {
+      if (!first_insert_offset.has_value()) {
+        sum_replace_before_insert += byte_instruction.bytes.size();
+      }
+    } else if (byte_instruction.operation ==
+               ByteInstruction::Operation::kInsert) {
+      sum_insert += byte_instruction.bytes.size();
+      if (!first_insert_offset.has_value()) {
+        first_insert_offset = byte_instruction.offset;
+      }
+    }
+  }
+
+  uint64_t bytes_shifted = 0;
+  if (!first_insert_offset.has_value() || *first_insert_offset >= file_size) {
+    bytes_shifted = 0;
+  } else {
+    bytes_shifted = file_size - *first_insert_offset;
+  }
+
+  return bytes_shifted + sum_insert + sum_replace_before_insert;
 }
 
 }  // namespace credentio

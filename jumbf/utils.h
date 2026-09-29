@@ -19,6 +19,7 @@
 #include <cstdint>
 
 #include "absl/status/statusor.h"
+#include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
 #include "jumbf/box.h"
 #include "uuid/uuid.h"
@@ -44,6 +45,9 @@ absl::StatusOr<bool> HasDescriptionBoxMatching(absl::string_view raw_bytes,
 
 // Returns the size of the box payload.
 int GetContextBoxSize(const ContentBox& box);
+
+// Serializes a C2PA Salt Box ('c2sh') with the given salt payload.
+absl::StatusOr<absl::Cord> CreateC2paSaltBox(absl::string_view salt);
 
 }  // namespace jumbf
 

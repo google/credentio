@@ -60,6 +60,26 @@ TEST(BoxBuilderTest, ContentBox) {
   EXPECT_EQ(super_box.contents[0].Get<CborBox>().payload, "this is not CBOR");
 }
 
+TEST(BoxBuilderTest, JsonContentBox) {
+  jumbf::SuperBoxBuilder builder(jumbf::kJsonBoxTypeUuid, {});
+  ABSL_ASSERT_OK(builder.AddContent(
+      jumbf::kJsonBoxType, jumbf::CordFromConstexpr("{\"key\": \"value\"}")));
+
+  auto built_box_or = std::move(builder).Finalize();
+  ABSL_ASSERT_OK(built_box_or);
+  auto built_box = std::move(*built_box_or);
+  absl::Cord serialized = std::move(built_box).AsCord();
+  absl::string_view serialized_view = serialized.Flatten();
+  auto super_box_or = ConsumeSuperBox(&serialized_view, /*recursion_limit=*/-1);
+  ABSL_ASSERT_OK(super_box_or);
+  SuperBox super_box = std::move(*super_box_or);
+  EXPECT_EQ(super_box.description.type_uuid, kJsonBoxTypeUuid);
+  ASSERT_EQ(super_box.contents.size(), 1);
+  ASSERT_TRUE(super_box.contents[0].Holds<JsonBox>());
+  EXPECT_EQ(super_box.contents[0].Get<JsonBox>().payload,
+            "{\"key\": \"value\"}");
+}
+
 TEST(BoxBuilderTest, InspectLabelAfterFinalize) {
   jumbf::SuperBoxBuilder with_label(jumbf::kCborBoxTypeUuid,
                                     {.label = CordFromConstexpr("boxLabel")});

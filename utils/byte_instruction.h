@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
@@ -72,6 +73,11 @@ absl::Status ApplyByteInstructions(
 absl::Status ApplyByteInstructions(
     absl::Span<const credentio::ByteInstruction> instructions,
     riegeli::Writer* absl_nonnull writer);
+
+// Calculates the number of bytes that will be written by ApplyByteInstructions.
+uint64_t CalculateBytesWritten(
+    const std::vector<ByteInstruction>& byte_instructions, uint64_t file_size,
+    bool is_copy);
 
 }  // namespace credentio
 

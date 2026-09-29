@@ -61,7 +61,7 @@ cc_library(
     deps = [
         ":cms_parser",
         "//testing:test_file_utils",
-        "@abseil-cpp//absl/log:check",
+        "@abseil-cpp//absl/log:absl_check",
         "@abseil-cpp//absl/strings",
         "@boringssl//:crypto",
     ],

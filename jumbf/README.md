@@ -9,9 +9,9 @@ or tested.
 
 ### Parsing
 
--   [`ConsumeSuperBox(...)`](http://c2pa/jumbf/parse.h): Recursively parses a
-    superbox and all contained boxes into
-    [view-only structs](http://c2pa/jumbf/box.h).
+-   [`ConsumeSuperBox(...)`](http://credentio/jumbf/parse.h): Recursively parses
+    a superbox and all contained boxes into
+    [view-only structs](http://credentio/jumbf/box.h).
 
 -   Basic box structure: Complete
 
@@ -34,8 +34,8 @@ or tested.
 
 ## Serialization
 
--   [`SuperBoxBuilder`](http://c2pa/jumbf/box_builder.h): Stateful builder for
-    creating superboxes.
+-   [`SuperBoxBuilder`](http://credentio/jumbf/box_builder.h): Stateful builder
+    for creating superboxes.
 
 -   Basic box / superbox structure: Complete
 
@@ -68,9 +68,9 @@ standard.
 
 ## Directory structure
 
-The public API is contained in the top-level directory, c2pa/jumbf. Internal
-parsing functions are located in the
-["internal" subdirectory](http://c2pa/jumbf/internal).
+The public API is contained in the top-level directory, credentio/jumbf.
+Internal parsing functions are located in the
+["internal" subdirectory](http://credentio/jumbf/internal).
 
 As a general rule, recursive parsing and assembling of the output format happens
 in the top-level directory, while functions in the internal subdirectory handle

@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-#include "absl/log/log.h"
+#include "absl/log/absl_log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -30,7 +30,6 @@
 #include "constants/labels.h"
 #include "constants/status_codes.h"
 #include "jumbf/box.h"
-#include "proto/assertion.pb.h"
 #include "proto/cose_verification_result.pb.h"
 #include "proto/generator_info.cbor.h"
 #include "proto/generator_info.pb.h"
@@ -193,18 +192,13 @@ Claim CreateClaim(const CreateClaimOptions& options,
   return claim;
 }
 
-bool IsClaimBox(absl::string_view label, const Uuid& uuid) {
-  if (label == kClaimV2Label && uuid == kClaimUuid) {
-    return true;
-  }
-  if (label == kClaimV1Label && uuid == kClaimUuid) {
-    return true;
-  }
-  return false;
-}
-
 bool IsLegacyClaimBox(absl::string_view label, const Uuid& uuid) {
   return label == kClaimV1Label && uuid == kClaimUuid;
+}
+
+bool IsClaimBox(absl::string_view label, const Uuid& uuid) {
+  return (label == kClaimV2Label && uuid == kClaimUuid) ||
+         IsLegacyClaimBox(label, uuid);
 }
 
 // Checks if the signature URI is a self#jumbf location in the current manifest
@@ -232,30 +226,29 @@ std::optional<Claim> ClaimValidatorImpl::Validate(
 
   // Parse manifest boxes to find the claim and claim signature boxes.
   for (const auto& box : manifest.contents) {
-    if (box.Holds<SuperBox>()) {
-      const auto& description = box.Get<SuperBox>().description;
-      absl::string_view label = description.label.value_or("");
-      Uuid uid = description.type_uuid;
-      if (IsLegacyClaimBox(label, uid)) {
-        validation_tracker.RecordFailure(
-            FailureStatusCode::kGoogleUnsupportedSpecVersion,
-            {.url = label, .explanation = "Unsupported claim version"});
+    if (!box.Holds<SuperBox>()) {
+      continue;
+    }
+    const SuperBox& super_box = box.Get<SuperBox>();
+    const auto& description = super_box.description;
+    absl::string_view label = description.label.value_or("");
+    Uuid uid = description.type_uuid;
+    if (IsLegacyClaimBox(label, uid)) {
+      validation_tracker.RecordFailure(
+          FailureStatusCode::kGoogleUnsupportedSpecVersion,
+          {.url = label, .explanation = "Unsupported claim version"});
+      return std::nullopt;
+    }
+    if (IsClaimBox(label, uid)) {
+      if (claim_box.has_value()) {
+        validation_tracker.RecordFailure(FailureStatusCode::kClaimMultiple,
+                                         {.url = label});
         return std::nullopt;
       }
-      if (IsClaimBox(label, uid)) {
-        if (claim_box.has_value()) {
-          validation_tracker.RecordFailure(FailureStatusCode::kClaimMultiple,
-                                           {.url = label});
-        }
-        if (box.Holds<SuperBox>()) {
-          claim_box = &box.Get<SuperBox>();
-          claim_box_label = label;
-        }
-      } else if (label == kClaimSignatureLabel && uid == kClaimSignatureUuid) {
-        if (box.Holds<SuperBox>()) {
-          claim_signature_box = &box.Get<SuperBox>();
-        }
-      }
+      claim_box = &super_box;
+      claim_box_label = label;
+    } else if (label == kClaimSignatureLabel && uid == kClaimSignatureUuid) {
+      claim_signature_box = &super_box;
     }
   }
 
@@ -267,6 +260,7 @@ std::optional<Claim> ClaimValidatorImpl::Validate(
   if (!claim_box.has_value()) {
     validation_tracker.RecordFailure(FailureStatusCode::kClaimMissing,
                                      {.url = claim_box_label});
+    return std::nullopt;
   } else {
     auto result = ExtractCbor(*claim_box);
     if (!result.ok()) {
@@ -359,8 +353,8 @@ std::optional<Claim> ClaimValidatorImpl::Validate(
     validation_tracker.MergeStatuses(verification_result.validation_status());
     if (!verification_result.has_signature_info() &&
         !validation_tracker.HasFailures()) {
-      LOG_EVERY_N_SEC(ERROR, 60) << "Signature verification "
-                                    "failed but no failure was recorded";
+      ABSL_LOG_EVERY_N_SEC(ERROR, 60) << "Signature verification "
+                                         "failed but no failure was recorded";
       validation_tracker.RecordFailure(FailureStatusCode::kGoogleInternalError,
                                        {.url = kClaimSignatureLabel});
     }
@@ -369,21 +363,15 @@ std::optional<Claim> ClaimValidatorImpl::Validate(
                                      {.url = kClaimSignatureLabel});
   }
 
-  ClaimValidatorImpl::ValidateAssertionResult validate_assertion_result;
-  if (claim_box.has_value()) {
-    validate_assertion_result =
-        ValidateAssertions(assertion_uris, validation_tracker);
-  }
+  ClaimValidatorImpl::ValidateAssertionResult validate_assertion_result =
+      ValidateAssertions(assertion_uris, validation_tracker);
 
   if (validation_tracker.HasFailures()) {
     return std::nullopt;
   }
 
   auto options = CreateClaimOptions{
-      .label =
-          claim_box.has_value()
-              ? std::string(claim_box.value()->description.label.value_or(""))
-              : "",
+      .label = claim_box_label,
       .claim_map = *claim_map,
       .created_assertions =
           absl::MakeSpan(validate_assertion_result.created_assertions),
@@ -401,26 +389,21 @@ ClaimValidatorImpl::ValidateAssertionResult
 ClaimValidatorImpl::ValidateAssertions(
     const AssertionUris& assertion_uris,
     ValidationTracker& validation_tracker) const {
-  // Parse CBOR maps in hashed URI arrays
-  std::vector<HashedUriInternal> created_assertions, gathered_assertions;
   ClaimValidatorImpl::ValidateAssertionResult result;
   if (assertion_uris.created_assertions.has_value()) {
-    created_assertions = ParseHashedUriArray(*assertion_uris.created_assertions,
-                                             validation_tracker);
+    for (const auto& a : ParseHashedUriArray(*assertion_uris.created_assertions,
+                                             validation_tracker)) {
+      result.created_assertions.push_back(
+          a.ToProto(assertion_uris.default_algorithm));
+    }
   }
   if (assertion_uris.gathered_assertions.has_value()) {
-    gathered_assertions = ParseHashedUriArray(
-        *assertion_uris.gathered_assertions, validation_tracker);
+    for (const auto& a : ParseHashedUriArray(
+             *assertion_uris.gathered_assertions, validation_tracker)) {
+      result.gathered_assertions.push_back(
+          a.ToProto(assertion_uris.default_algorithm));
+    }
   }
-  for (const auto& a : created_assertions) {
-    result.created_assertions.push_back(
-        a.ToProto(assertion_uris.default_algorithm));
-  }
-  for (const auto& a : gathered_assertions) {
-    result.gathered_assertions.push_back(
-        a.ToProto(assertion_uris.default_algorithm));
-  }
-  std::vector<std::string> redacted_assertions;
   if (assertion_uris.redacted_assertions.has_value()) {
     for (int i = 0; i < assertion_uris.redacted_assertions->size(); ++i) {
       auto uri = assertion_uris.redacted_assertions->GetString(i);
@@ -428,11 +411,10 @@ ClaimValidatorImpl::ValidateAssertions(
         validation_tracker.RecordFailure(FailureStatusCode::kHashedUriMissing,
                                          {});
       } else {
-        redacted_assertions.push_back(std::string(*uri));
+        result.redacted_assertions.emplace_back(*uri);
       }
     }
   }
-  result.redacted_assertions = redacted_assertions;
   return result;
 }
 

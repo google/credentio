@@ -110,7 +110,7 @@ TEST(Id3ReaderTest, ReadsAllFrames) {
     frames.push_back(frame);
     return true;
   });
-  ASSERT_THAT(status, IsOk());
+  ABSL_ASSERT_OK(status);
   ASSERT_TRUE(status.value().has_extended_header);
 
   EXPECT_THAT(frames, testing::UnorderedElementsAre(

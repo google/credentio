@@ -28,27 +28,13 @@
 namespace credentio {
 namespace {
 
-using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::Eq;
 using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::Optional;
-
-#ifndef ASSERT_OK_AND_ASSIGN
-#define ASSERT_OK_AND_ASSIGN_CONCAT2(x, y) x##y
-#define ASSERT_OK_AND_ASSIGN_CONCAT(x, y) ASSERT_OK_AND_ASSIGN_CONCAT2(x, y)
-
-#define ASSERT_OK_AND_ASSIGN(lhs, rexpr) \
-  ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, __COUNTER__)
-
-#define ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, id)             \
-  auto ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id) = (rexpr); \
-  ASSERT_THAT(ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id),    \
-              ::absl_testing::IsOk());                        \
-  lhs = std::move(*ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id))
-#endif
 
 constexpr unsigned char kId3TagWithC2paManifestStore[] = {
     'I', 'D', '3',           // ID3 file identifier
@@ -132,7 +118,7 @@ TEST(Id3ExtractorTest,
   riegeli::StringReader<> input(mp3_file_contents);
   Id3Extractor extractor;
   auto result = extractor.ExtractManifestStore(input);
-  ASSERT_THAT(result, IsOk());
+  ABSL_ASSERT_OK(result);
   EXPECT_THAT(*result, HasSubstr("manifest store"));
 }
 
@@ -143,7 +129,7 @@ TEST(Id3ExtractorTest, ExtractManifestStore) {
   riegeli::StringReader<> input(mp3_file_contents);
   Id3Extractor extractor;
   auto result = extractor.ExtractManifestStore(input);
-  ASSERT_THAT(result, IsOk());
+  ABSL_ASSERT_OK(result);
   EXPECT_THAT(*result, HasSubstr("manifest store"));
 }
 
@@ -166,13 +152,10 @@ TEST(Id3ExtractorTest, ExtractManifestStoreLocation) {
                   sizeof(kId3TagWithC2paManifestStore));
   riegeli::StringReader<> input(mp3_file_contents);
   Id3Extractor extractor;
-  ASSERT_OK_AND_ASSIGN(
-      auto manifest_store_location,
-      extractor.ExtractManifestStoreLocation(input, {.requires_c2pa = true}));
-
-  EXPECT_THAT(manifest_store_location,
-              Optional(AllOf(Field(&ByteRange::offset, Eq(58)),
-                             Field(&ByteRange::length, Eq(14)))));
+  EXPECT_THAT(
+      extractor.ExtractManifestStoreLocation(input, {.requires_c2pa = true}),
+      IsOkAndHolds(Optional(AllOf(Field(&ByteRange::offset, Eq(58)),
+                                  Field(&ByteRange::length, Eq(14))))));
 }
 
 TEST(Id3ExtractorTest, ExtractBoxesUnimplemented) {

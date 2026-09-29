@@ -324,9 +324,11 @@ cc_library(
         "//proto:validation_result_cc_proto",
         "//proto:validation_status_cc_proto",
         "//tsp:timestamp_verifier",
+        "//validator:result",
         "@abseil-cpp//absl/base:nullability",
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:string_view",
@@ -369,5 +371,40 @@ cc_test(
         "@googletest//:gtest_main",
         "@libcppbor",
         "@nlohmann_json//:json",
+    ],
+)
+
+cc_library(
+    name = "cbor_padding",
+    srcs = ["cbor_padding.cc"],
+    hdrs = ["cbor_padding.h"],
+    deps = [
+        "//cose:sig_structure",
+        "//proto:boxes_hash_assertion_cc_proto",
+        "//proto:data_hash_assertion_cc_proto",
+        "//proto:multi_asset_hash_assertion_cc_proto",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/strings",
+        "@libcppbor",
+    ],
+)
+
+cc_test(
+    name = "cbor_padding_test",
+    srcs = ["cbor_padding_test.cc"],
+    deps = [
+        ":cbor_padding",
+        "//cose:sig_structure",
+        "//crypto:algorithms",
+        "//proto:boxes_hash_assertion_cc_proto",
+        "//proto:data_hash_assertion_cbor_proto",
+        "//proto:data_hash_assertion_cc_proto",
+        "//testing:proto_test_utils",
+        "@abseil-cpp//absl/log:absl_check",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@googletest//:gtest_main",
     ],
 )

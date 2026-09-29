@@ -16,7 +16,9 @@
 #ifndef THIRD_PARTY_CREDENTIO_TESTING_PROTO_TEST_UTILS_H_
 #define THIRD_PARTY_CREDENTIO_TESTING_PROTO_TEST_UTILS_H_
 
-#include "absl/log/check.h"
+#include <type_traits>
+
+#include "absl/log/absl_check.h"
 #include "absl/strings/string_view.h"
 #include "gmock/gmock.h"
 #include "google/protobuf/text_format.h"
@@ -24,9 +26,24 @@
 
 namespace credentio_testing {
 
-MATCHER_P(EqualsProto, expected, "") {
-  return google::protobuf::util::MessageDifferencer::Equals(arg, expected);
+template <typename T, typename M>
+bool CompareProtos(const M& arg, const T& expected) {
+  if constexpr (std::is_convertible_v<T, absl::string_view>) {
+    M expected_msg;
+    ABSL_CHECK(
+        google::protobuf::TextFormat::ParseFromString(expected, &expected_msg));
+    return google::protobuf::util::MessageDifferencer::Equals(arg,
+                                                              expected_msg);
+  } else {
+    return google::protobuf::util::MessageDifferencer::Equals(arg, expected);
+  }
 }
+
+MATCHER(EqualsProto, "") {
+  return CompareProtos(std::get<0>(arg), std::get<1>(arg));
+}
+
+MATCHER_P(EqualsProto, expected, "") { return CompareProtos(arg, expected); }
 
 MATCHER_P(PartiallyEqualsProto, expected, "") {
   google::protobuf::util::MessageDifferencer differencer;
@@ -34,11 +51,33 @@ MATCHER_P(PartiallyEqualsProto, expected, "") {
   return differencer.Compare(expected, arg);
 }
 
-template <typename T>
+class ParseTextProtoOrDieProxy {
+ public:
+  explicit ParseTextProtoOrDieProxy(absl::string_view text_proto)
+      : text_proto_(text_proto) {}
+
+  template <typename T>
+  operator T() const {  // NOLINT(google-explicit-constructor)
+    T proto;
+    ABSL_CHECK(
+        google::protobuf::TextFormat::ParseFromString(text_proto_, &proto));
+    return proto;
+  }
+
+ private:
+  absl::string_view text_proto_;
+};
+
+template <typename T = ParseTextProtoOrDieProxy>
 T ParseTextProtoOrDie(absl::string_view text_proto) {
-  T proto;
-  CHECK(google::protobuf::TextFormat::ParseFromString(text_proto, &proto));
-  return proto;
+  if constexpr (std::is_same_v<T, ParseTextProtoOrDieProxy>) {
+    return ParseTextProtoOrDieProxy(text_proto);
+  } else {
+    T proto;
+    ABSL_CHECK(
+        google::protobuf::TextFormat::ParseFromString(text_proto, &proto));
+    return proto;
+  }
 }
 
 }  // namespace credentio_testing

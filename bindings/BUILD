@@ -144,6 +144,19 @@ cc_library(
     ],
 )
 
+cc_test(
+    name = "bmff_exclusion_checker_test",
+    srcs = ["bmff_exclusion_checker_test.cc"],
+    deps = [
+        ":bmff_exclusion_checker",
+        "//crypto:algorithms",
+        "//formats/bmff:hasher",
+        "//proto:bmff_based_hash_assertion_cc_proto",
+        "//testing:proto_test_utils",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "merkle_validator",
     srcs = ["merkle_validator.cc"],
@@ -227,6 +240,7 @@ cc_test(
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:str_format",
         "@abseil-cpp//absl/strings:string_view",
@@ -434,5 +448,36 @@ cc_library(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@riegeli//riegeli/bytes:reader",
+    ],
+)
+
+cc_test(
+    name = "data_hash_hard_binding_validator_test",
+    srcs = ["data_hash_hard_binding_validator_test.cc"],
+    deps = [
+        ":data_hash_hard_binding_validator",
+        "//formats:asset_byte_info",
+        "//proto:assertion_cc_proto",
+        "//proto:bmff_based_hash_assertion_cc_proto",
+        "//proto:boxes_hash_assertion_cc_proto",
+        "//proto:data_hash_assertion_cc_proto",
+        "//proto:ingredient_assertion_cc_proto",
+        "//proto:manifest_cc_proto",
+        "//proto:validation_result_cc_proto",
+        "//proto:validation_status_cc_proto",
+        "//testing:proto_test_utils",
+        "//utils:dual_status_tracker",
+        "//utils:status_tracker",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@googletest//:gtest_main",
+        "@protobuf//:differencer",
+        "@riegeli//riegeli/base:object",
+        "@riegeli//riegeli/base:types",
+        "@riegeli//riegeli/bytes:reader",
+        "@riegeli//riegeli/bytes:string_reader",
     ],
 )

@@ -20,9 +20,11 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "absl/base/no_destructor.h"
+#include "absl/functional/overload.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -44,16 +46,29 @@
 #include "openssl/rsa.h"
 #include "openssl/x509.h"
 #include "proto/common.pb.h"
-#include "tink/cleartext_keyset_handle.h"
+#include "tink/key_status.h"
+#include "tink/keyset_handle.h"
+#include "tink/partial_key_access.h"
+#include "tink/pem/signature_key_parser.h"
 #include "tink/public_key_verify.h"
 #include "tink/signature/config_v0.h"
-#include "tink/signature/signature_pem_keyset_reader.h"
+#include "tink/signature/ecdsa_parameters.h"
+#include "tink/signature/ecdsa_public_key.h"
+#include "tink/signature/ed25519_parameters.h"
+#include "tink/signature/ed25519_public_key.h"
+#include "tink/signature/rsa_ssa_pss_parameters.h"
+#include "tink/signature/rsa_ssa_pss_public_key.h"
+#include "tink/signature/signature_config.h"
 
 namespace credentio {
 namespace {
 
-using ::crypto::tink::PemKeyParams;
-using ::crypto::tink::SignaturePemKeysetReaderBuilder;
+using ::crypto::tink::BigInteger;
+using ::crypto::tink::EcdsaParameters;
+using ::crypto::tink::Ed25519Parameters;
+using ::crypto::tink::GetPartialKeyAccess;
+using ::crypto::tink::KeysetHandleBuilder;
+using ::crypto::tink::RsaSsaPssParameters;
 
 // c2pa-al from
 // https://github.com/c2pa-org/conformance-public/blob/main/docs/current/schemas/mib/oid.txt
@@ -194,6 +209,9 @@ absl::Status X509Certificate::IsValidC2paCertificate(bool is_leaf) const {
 absl::Status X509Certificate::VerifySignature(
     absl::string_view signature, absl::string_view data,
     SigningAlgorithm algorithm) const {
+  static const absl::NoDestructor<absl::Status> registration_status(
+      []() { return crypto::tink::SignatureConfig::Register(); }());
+  ABSL_RETURN_IF_ERROR(*registration_status);
   bssl::UniquePtr<EVP_PKEY> pub_key(X509_get_pubkey(cert_.get()));
   if (pub_key == nullptr) {
     return absl::InvalidArgumentError(
@@ -201,31 +219,58 @@ absl::Status X509Certificate::VerifySignature(
   }
   pub_key = MaybeConvertPssToRsa(std::move(pub_key));
   ABSL_ASSIGN_OR_RETURN(auto pem_str, PemEncode(pub_key.get()));
-  auto builder = SignaturePemKeysetReaderBuilder(
-      SignaturePemKeysetReaderBuilder::PemReaderType::PUBLIC_KEY_VERIFY);
-  auto params = GetPemKeyParams(algorithm);
+  absl::StatusOr<std::vector<X509Certificate::TinkKeyParameters>> params =
+      GetPemKeyParams(algorithm);
   if (!params.ok()) {
-    return absl::Status(params.status().code(),
-                        absl::StrCat(params.status().message(),
-                                     "; Failed to get PEM key params"));
-  }
-  for (const auto& param : *params) {
-    builder.Add({.serialized_key = pem_str, .parameters = param});
-  }
-  auto reader = builder.Build();
-  if (!reader.ok()) {
     return absl::Status(
-        reader.status().code(),
-        absl::StrCat(reader.status().message(),
-                     "; Failed to construct the PEM KeysetReader"));
+        params.status().code(),
+        absl::StrCat("Tink verification failed: ", params.status().message()));
   }
-  auto handle = crypto::tink::CleartextKeysetHandle::Read(*std::move(reader));
+  crypto::tink::KeysetHandleBuilder builder;
+  bool is_primary = true;
+
+  using TinkPublicKey = std::variant<crypto::tink::EcdsaPublicKey,
+                                     crypto::tink::RsaSsaPssPublicKey,
+                                     crypto::tink::Ed25519PublicKey>;
+
+  for (const auto& param : *params) {
+    absl::StatusOr<TinkPublicKey> public_key =
+        std::visit(absl::Overload(
+                       [&pem_str](const EcdsaParameters& params)
+                           -> absl::StatusOr<TinkPublicKey> {
+                         return tink_pem::PemToEcdsaPublicKey(
+                             pem_str, params, GetPartialKeyAccess());
+                       },
+                       [&pem_str](const RsaSsaPssParameters& params)
+                           -> absl::StatusOr<TinkPublicKey> {
+                         return tink_pem::PemToRsaSsaPssPublicKey(
+                             pem_str, params, GetPartialKeyAccess());
+                       },
+                       [&pem_str](const Ed25519Parameters& params)
+                           -> absl::StatusOr<TinkPublicKey> {
+                         return tink_pem::PemToEd25519PublicKey(
+                             pem_str, params, GetPartialKeyAccess());
+                       }),
+                   param);
+    if (!public_key.ok()) {
+      return public_key.status();
+    }
+    std::visit(
+        [&builder, is_primary](const auto& key) {
+          builder.AddEntry(KeysetHandleBuilder::Entry::CreateFromCopyableKey(
+              key, crypto::tink::KeyStatus::kEnabled, is_primary));
+        },
+        *public_key);
+    is_primary = false;
+  }
+
+  auto handle = builder.Build();
   if (!handle.ok()) {
     return absl::Status(handle.status().code(),
                         absl::StrCat(handle.status().message(),
                                      "; Failed to construct the KeysetHandle"));
   }
-  auto verifier = (*handle)->GetPrimitive<crypto::tink::PublicKeyVerify>(
+  auto verifier = handle->GetPrimitive<crypto::tink::PublicKeyVerify>(
       crypto::tink::ConfigSignatureV0());
   if (!verifier.ok()) {
     return absl::Status(
@@ -278,87 +323,139 @@ absl::StatusOr<absl::Time> X509Certificate::EndTime() const {
   return absl::FromUnixSeconds(posix_time);
 }
 
-absl::StatusOr<std::vector<PemKeyParams>> X509Certificate::GetPemKeyParams(
-    SigningAlgorithm algorithm) const {
+namespace {
+
+absl::StatusOr<RsaSsaPssParameters> GetRsaSsaPssParameters(
+    size_t key_size_in_bits, SigningAlgorithm algorithm,
+    const BigInteger& public_exponent) {
+  crypto::tink::RsaSsaPssParameters::HashType hash_type;
+  int salt_length;
+  switch (algorithm) {
+    case SigningAlgorithm::kPs256:
+      hash_type = RsaSsaPssParameters::HashType::kSha256;
+      salt_length = 32;
+      break;
+    case SigningAlgorithm::kPs384:
+      hash_type = RsaSsaPssParameters::HashType::kSha384;
+      salt_length = 48;
+      break;
+    case SigningAlgorithm::kPs512:
+      hash_type = RsaSsaPssParameters::HashType::kSha512;
+      salt_length = 64;
+      break;
+    default:
+      return absl::InvalidArgumentError(
+          absl::StrCat("Invalid signing algorithm: ", algorithm));
+  }
+
+  return RsaSsaPssParameters::Builder()
+      .SetModulusSizeInBits(key_size_in_bits)
+      .SetPublicExponent(public_exponent)
+      .SetSigHashType(hash_type)
+      .SetMgf1HashType(hash_type)
+      .SetSaltLengthInBytes(salt_length)
+      .SetVariant(RsaSsaPssParameters::Variant::kNoPrefix)
+      .Build();
+}
+
+absl::StatusOr<BigInteger> GetPublicExponent(EVP_PKEY& pub_key) {
+  RSA* rsa = EVP_PKEY_get0_RSA(&pub_key);
+  if (rsa == nullptr) {
+    return absl::InvalidArgumentError("Invalid RSA public key");
+  }
+  const BIGNUM* e = nullptr;
+  RSA_get0_key(rsa, /*n=*/nullptr, &e, /*d=*/nullptr);
+  if (e == nullptr) {
+    return absl::InvalidArgumentError("Invalid RSA public key exponent");
+  }
+  std::string e_bytes(BN_num_bytes(e), '\0');
+  BN_bn2bin(e, reinterpret_cast<uint8_t*>(e_bytes.data()));
+  return BigInteger(e_bytes);
+}
+
+absl::StatusOr<std::pair<EcdsaParameters, EcdsaParameters>> GetEcdsaParameters(
+    SigningAlgorithm algorithm) {
+  EcdsaParameters::HashType hash_type;
+  EcdsaParameters::CurveType curve_type;
+  switch (algorithm) {
+    case SigningAlgorithm::kEs256:
+      hash_type = EcdsaParameters::HashType::kSha256;
+      curve_type = EcdsaParameters::CurveType::kNistP256;
+      break;
+    case SigningAlgorithm::kEs384:
+      hash_type = EcdsaParameters::HashType::kSha384;
+      curve_type = EcdsaParameters::CurveType::kNistP384;
+      break;
+    case SigningAlgorithm::kEs512:
+      hash_type = EcdsaParameters::HashType::kSha512;
+      curve_type = EcdsaParameters::CurveType::kNistP521;
+      break;
+    default:
+      return absl::InvalidArgumentError(
+          absl::StrCat("Invalid signing algorithm: ", algorithm));
+  }
+  ABSL_ASSIGN_OR_RETURN(
+      EcdsaParameters der_ecdsa_params,
+      EcdsaParameters::Builder()
+          .SetCurveType(curve_type)
+          .SetHashType(hash_type)
+          .SetSignatureEncoding(EcdsaParameters::SignatureEncoding::kDer)
+          .SetVariant(EcdsaParameters::Variant::kNoPrefix)
+          .Build());
+  ABSL_ASSIGN_OR_RETURN(
+      EcdsaParameters ieee_ecdsa_params,
+      EcdsaParameters::Builder()
+          .SetCurveType(curve_type)
+          .SetHashType(hash_type)
+          .SetSignatureEncoding(EcdsaParameters::SignatureEncoding::kIeeeP1363)
+          .SetVariant(EcdsaParameters::Variant::kNoPrefix)
+          .Build());
+  return std::make_pair(ieee_ecdsa_params, der_ecdsa_params);
+}
+
+}  // namespace
+
+absl::StatusOr<std::vector<X509Certificate::TinkKeyParameters>>
+X509Certificate::GetPemKeyParams(SigningAlgorithm algorithm) const {
   bssl::UniquePtr<EVP_PKEY> pub_key(X509_get_pubkey(cert_.get()));
   if (pub_key == nullptr) {
     return absl::InvalidArgumentError(
         "Certificate does not have a valid public key");
   }
   ABSL_RETURN_IF_ERROR(CheckCompatibleWithAlgorithm(pub_key.get(), algorithm));
-  size_t key_size = EVP_PKEY_bits(pub_key.get());
   switch (algorithm) {
     case SigningAlgorithm::kPs256:
-      return std::vector<PemKeyParams>{PemKeyParams{
-          .key_type = crypto::tink::PemKeyType::PEM_RSA,
-          .algorithm = crypto::tink::PemAlgorithm::RSASSA_PSS,
-          .key_size_in_bits = key_size,
-          .hash_type = google::crypto::tink::HashType::SHA256,
-      }};
     case SigningAlgorithm::kPs384:
-      return std::vector<PemKeyParams>{PemKeyParams{
-          .key_type = crypto::tink::PemKeyType::PEM_RSA,
-          .algorithm = crypto::tink::PemAlgorithm::RSASSA_PSS,
-          .key_size_in_bits = key_size,
-          .hash_type = google::crypto::tink::HashType::SHA384,
-      }};
-    case SigningAlgorithm::kPs512:
-      return std::vector<PemKeyParams>{PemKeyParams{
-          .key_type = crypto::tink::PemKeyType::PEM_RSA,
-          .algorithm = crypto::tink::PemAlgorithm::RSASSA_PSS,
-          .key_size_in_bits = key_size,
-          .hash_type = google::crypto::tink::HashType::SHA512,
-      }};
+    case SigningAlgorithm::kPs512: {
+      ABSL_ASSIGN_OR_RETURN(crypto::tink::BigInteger public_exponent,
+                            GetPublicExponent(*pub_key));
+      size_t key_size_in_bytes = EVP_PKEY_size(pub_key.get());
+      absl::StatusOr<RsaSsaPssParameters> params = GetRsaSsaPssParameters(
+          key_size_in_bytes * 8, algorithm, public_exponent);
+      if (!params.ok()) {
+        return absl::Status(params.status().code(),
+                            absl::StrCat(params.status().message(),
+                                         "; Failed to get RSA-PSS parameters"));
+      }
+      return std::vector<X509Certificate::TinkKeyParameters>{
+          *std::move(params)};
+    }
     case SigningAlgorithm::kEs256:
-      return std::vector<PemKeyParams>{
-          PemKeyParams{
-              .key_type = crypto::tink::PemKeyType::PEM_EC,
-              .algorithm = crypto::tink::PemAlgorithm::ECDSA_IEEE,
-              .key_size_in_bits = key_size,
-              .hash_type = google::crypto::tink::HashType::SHA256,
-          },
-          PemKeyParams{
-              .key_type = crypto::tink::PemKeyType::PEM_EC,
-              .algorithm = crypto::tink::PemAlgorithm::ECDSA_DER,
-              .key_size_in_bits = key_size,
-              .hash_type = google::crypto::tink::HashType::SHA256,
-          }};
     case SigningAlgorithm::kEs384:
-      return std::vector<PemKeyParams>{
-          PemKeyParams{
-              .key_type = crypto::tink::PemKeyType::PEM_EC,
-              .algorithm = crypto::tink::PemAlgorithm::ECDSA_IEEE,
-              .key_size_in_bits = key_size,
-              .hash_type = google::crypto::tink::HashType::SHA384,
-          },
-          PemKeyParams{
-              .key_type = crypto::tink::PemKeyType::PEM_EC,
-              .algorithm = crypto::tink::PemAlgorithm::ECDSA_DER,
-              .key_size_in_bits = key_size,
-              .hash_type = google::crypto::tink::HashType::SHA384,
-          }};
-    case SigningAlgorithm::kEs512:
-      return std::vector<PemKeyParams>{
-          PemKeyParams{
-              .key_type = crypto::tink::PemKeyType::PEM_EC,
-              .algorithm = crypto::tink::PemAlgorithm::ECDSA_IEEE,
-              .key_size_in_bits = key_size,
-              .hash_type = google::crypto::tink::HashType::SHA512,
-          },
-          PemKeyParams{
-              .key_type = crypto::tink::PemKeyType::PEM_EC,
-              .algorithm = crypto::tink::PemAlgorithm::ECDSA_DER,
-              .key_size_in_bits = key_size,
-              .hash_type = google::crypto::tink::HashType::SHA512,
-          },
-      };
-    case SigningAlgorithm::kEdDsa:
-      return std::vector<PemKeyParams>{PemKeyParams{
-          .key_type = crypto::tink::PemKeyType::PEM_EC,
-          .algorithm = crypto::tink::PemAlgorithm::ED25519,
-          .key_size_in_bits = key_size,
-          .hash_type = google::crypto::tink::HashType::SHA512,
-      }};
+    case SigningAlgorithm::kEs512: {
+      ABSL_ASSIGN_OR_RETURN(auto params, GetEcdsaParameters(algorithm));
+      return std::vector<X509Certificate::TinkKeyParameters>{params.first,
+                                                             params.second};
+    }
+    case SigningAlgorithm::kEdDsa: {
+      ABSL_ASSIGN_OR_RETURN(
+          Ed25519Parameters params,
+          Ed25519Parameters::Create(Ed25519Parameters::Variant::kNoPrefix));
+      return std::vector<X509Certificate::TinkKeyParameters>{params};
+    }
+    default:
+      return absl::InvalidArgumentError(
+          absl::StrCat("Invalid signing algorithm: ", algorithm));
   }
 }
 

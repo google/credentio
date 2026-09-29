@@ -46,7 +46,6 @@
 namespace credentio {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::cbor::FromJson;
 using ::credentio_testing::EqualsProto;
 using ::credentio_testing::ParseTextProtoOrDie;
@@ -170,7 +169,7 @@ std::optional<Claim> ValidateWithBuilder(const ClaimValidatorImpl& validator,
 
 TEST(ValidateClaimTest, ClaimMissing) {
   auto manifest = CreateManifestBuilder();
-  ASSERT_THAT(manifest.AddChild(CreateClaimSignatureBox("some cbor")), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimSignatureBox("some cbor")));
   MockCoseVerifier mock_cose_verifier;
   TestValidationTracker t;
   ClaimValidatorImpl validator(&mock_cose_verifier);
@@ -184,7 +183,7 @@ TEST(ValidateClaimTest, ClaimMissing) {
 
 TEST(ValidateClaimTest, ClaimSignatureMissing) {
   auto manifest = CreateManifestBuilder();
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromCbor("some cbor")), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromCbor("some cbor")));
   MockCoseVerifier mock_cose_verifier;
   TestValidationTracker t;
   ClaimValidatorImpl validator(&mock_cose_verifier);
@@ -198,7 +197,7 @@ TEST(ValidateClaimTest, ClaimSignatureMissing) {
 
 TEST(ValidateClaimTest, BothClaimAndSignatureMissing) {
   auto manifest = CreateManifestBuilder();
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   TestValidationTracker t;
   ClaimValidatorImpl validator(&mock_cose_verifier);
@@ -207,8 +206,6 @@ TEST(ValidateClaimTest, BothClaimAndSignatureMissing) {
   auto failures = t.GetFailures();
   EXPECT_THAT(t.GetFailures(),
               ContainsFailure(FailureStatusCode::kClaimMissing));
-  EXPECT_THAT(t.GetFailures(),
-              ContainsFailure(FailureStatusCode::kClaimSignatureMissing));
   EXPECT_THAT(t.GetSuccesses(), IsEmpty());
   EXPECT_THAT(result, Eq(std::nullopt));
 }
@@ -216,18 +213,17 @@ TEST(ValidateClaimTest, BothClaimAndSignatureMissing) {
 TEST(ValidateClaimTest, MultipleClaims) {
   auto manifest = CreateManifestBuilder();
   MockCoseVerifier mock_cose_verifier;
-  EXPECT_CALL(mock_cose_verifier, Verify)
-      .WillOnce(Return(CoseVerificationResult()));
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromCbor("some cbor")), IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromCbor("some other cbor")),
-              IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateClaimSignatureBox("some cbor")), IsOk());
+  EXPECT_CALL(mock_cose_verifier, Verify).Times(0);
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromCbor("some cbor")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromCbor("some other cbor")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimSignatureBox("some cbor")));
   TestValidationTracker t;
   ClaimValidatorImpl validator(&mock_cose_verifier);
   auto result =
       ValidateWithBuilder(validator, std::move(manifest), t.tracker());
   EXPECT_THAT(t.GetFailures(),
               ContainsFailure(FailureStatusCode::kClaimMultiple));
+  EXPECT_THAT(t.GetFailures(), SizeIs(1));
   EXPECT_THAT(t.GetSuccesses(), IsEmpty());
   EXPECT_THAT(result, Eq(std::nullopt));
 }
@@ -236,8 +232,8 @@ TEST(ValidateClaimTest, ClaimHasMultipleContents) {
   auto manifest = CreateManifestBuilder();
   auto claim_box =
       CreateClaimBoxWithMultipleContents("some cbor", "some other cbor");
-  ASSERT_THAT(manifest.AddChild(std::move(claim_box)), IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateClaimSignatureBox("some cbor")), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(std::move(claim_box)));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimSignatureBox("some cbor")));
   MockCoseVerifier mock_cose_verifier;
   TestValidationTracker t;
   ClaimValidatorImpl validator(&mock_cose_verifier);
@@ -255,11 +251,10 @@ TEST(ValidateClaimTest, ClaimIsNotCborBox) {
       kClaimUuid,
       jumbf::DescriptionBoxOptions{.label = absl::Cord(kClaimV2Label)});
   SuperBoxBuilder child_box(kClaimSignatureUuid, {});
-  ASSERT_THAT(child_box.AddContent(jumbf::kCborBoxType, absl::Cord("foo")),
-              IsOk());
-  ASSERT_THAT(claim_box.AddChild(std::move(child_box)), IsOk());
-  ASSERT_THAT(manifest.AddChild(std::move(claim_box)), IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateClaimSignatureBox("some cbor")), IsOk());
+  ABSL_ASSERT_OK(child_box.AddContent(jumbf::kCborBoxType, absl::Cord("foo")));
+  ABSL_ASSERT_OK(claim_box.AddChild(std::move(child_box)));
+  ABSL_ASSERT_OK(manifest.AddChild(std::move(claim_box)));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimSignatureBox("some cbor")));
   MockCoseVerifier mock_cose_verifier;
   TestValidationTracker t;
   ClaimValidatorImpl validator(&mock_cose_verifier);
@@ -273,10 +268,10 @@ TEST(ValidateClaimTest, ClaimIsNotCborBox) {
 
 TEST(ValidateClaimTest, ClaimSignatureHasMultipleContents) {
   auto manifest = CreateManifestBuilder();
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromCbor("some cbor")), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromCbor("some cbor")));
   auto claim_signature_box = CreateClaimSignatureBoxWithMultipleContents(
       "some cbor", "some other cbor");
-  ASSERT_THAT(manifest.AddChild(std::move(claim_signature_box)), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(std::move(claim_signature_box)));
   MockCoseVerifier mock_cose_verifier;
   TestValidationTracker t;
   ClaimValidatorImpl validator(&mock_cose_verifier);
@@ -290,15 +285,14 @@ TEST(ValidateClaimTest, ClaimSignatureHasMultipleContents) {
 
 TEST(ValidateClaimTest, ClaimSignatureIsNotCborBox) {
   auto manifest = CreateManifestBuilder();
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromCbor("some_cbor")), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromCbor("some_cbor")));
   SuperBoxBuilder claim_signature_box(
       kClaimSignatureUuid,
       jumbf::DescriptionBoxOptions{.label = absl::Cord(kClaimSignatureLabel)});
   SuperBoxBuilder child_box(kClaimUuid, {});
-  ASSERT_THAT(child_box.AddContent(jumbf::kCborBoxType, absl::Cord("foo")),
-              IsOk());
-  ASSERT_THAT(claim_signature_box.AddChild(std::move(child_box)), IsOk());
-  ASSERT_THAT(manifest.AddChild(std::move(claim_signature_box)), IsOk());
+  ABSL_ASSERT_OK(child_box.AddContent(jumbf::kCborBoxType, absl::Cord("foo")));
+  ABSL_ASSERT_OK(claim_signature_box.AddChild(std::move(child_box)));
+  ABSL_ASSERT_OK(manifest.AddChild(std::move(claim_signature_box)));
   MockCoseVerifier mock_cose_verifier;
   TestValidationTracker t;
   ClaimValidatorImpl validator(&mock_cose_verifier);
@@ -312,11 +306,10 @@ TEST(ValidateClaimTest, ClaimSignatureIsNotCborBox) {
 
 TEST(ValidateClaimTest, ClaimCborIsNotAMap) {
   auto manifest = CreateManifestBuilder();
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(R"json([1, 2, 3])json")),
-              IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimBoxFromJson(R"json([1, 2, 3])json")));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
   MockCoseVerifier mock_cose_verifier;
   EXPECT_CALL(mock_cose_verifier, Verify)
       .WillOnce(Return(CoseVerificationResult()));
@@ -332,11 +325,9 @@ TEST(ValidateClaimTest, ClaimCborIsNotAMap) {
 
 TEST(ValidateClaimTest, ClaimHasIncorrectSignature) {
   auto manifest = CreateManifestBuilder();
-  ASSERT_THAT(manifest.AddChild(CreateClaimBox({.signature = "not_valid"})),
-              IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBox({.signature = "not_valid"})));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
   MockCoseVerifier mock_cose_verifier;
   EXPECT_CALL(mock_cose_verifier, Verify)
       .WillOnce(Return(CoseVerificationResult()));
@@ -352,12 +343,10 @@ TEST(ValidateClaimTest, ClaimHasIncorrectSignature) {
 
 TEST(ValidateClaimTest, CoseVerificationFails) {
   auto manifest = CreateManifestBuilder();
-  ASSERT_THAT(manifest.AddChild(
-                  CreateClaimBox({.signature = "self#jumbf=c2pa.signature"})),
-              IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(
+      CreateClaimBox({.signature = "self#jumbf=c2pa.signature"})));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
   MockCoseVerifier mock_cose_verifier;
   EXPECT_CALL(mock_cose_verifier, Verify)
       .WillOnce([](absl::string_view cose_certificate,
@@ -379,12 +368,10 @@ TEST(ValidateClaimTest, CoseVerificationFails) {
 
 TEST(ValidateClaimTest, CoseVerifierFailsWithoutRecordingStatus) {
   auto manifest = CreateManifestBuilder();
-  ASSERT_THAT(manifest.AddChild(
-                  CreateClaimBox({.signature = "self#jumbf=c2pa.signature"})),
-              IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(
+      CreateClaimBox({.signature = "self#jumbf=c2pa.signature"})));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
   MockCoseVerifier mock_cose_verifier;
   EXPECT_CALL(mock_cose_verifier, Verify)
       .WillOnce(Return(CoseVerificationResult()));
@@ -406,11 +393,10 @@ TEST(ValidateClaimTest, CreatedAssertionIsNotMap) {
     "created_assertions": [{"url":"self#jumbf=c2pa.some_assertion"}],
     "redacted_assertions": ["self#jumbf=c2pa.some_assertion"]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   EXPECT_CALL(mock_cose_verifier, Verify)
       .WillOnce(Return(CoseVerificationResult()));
@@ -434,11 +420,10 @@ TEST(ValidateClaimTest, AssertionUriIsNotString) {
     }],
     "redacted_assertions": ["self#jumbf=c2pa.some_assertion"]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   EXPECT_CALL(mock_cose_verifier, Verify)
       .WillOnce(Return(CoseVerificationResult()));
@@ -461,11 +446,10 @@ TEST(ValidateClaimTest, HashedUriMissingRequiredFieldInCreated) {
     }],
     "redacted_assertions": ["self#jumbf=c2pa.some_assertion"]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   EXPECT_CALL(mock_cose_verifier, Verify)
       .WillOnce(Return(CoseVerificationResult()));
@@ -492,11 +476,10 @@ TEST(ValidateClaimTest, HashedUriMissingRequiredFieldInGathered) {
     }],
     "redacted_assertions": ["self#jumbf=c2pa.some_assertion"]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   EXPECT_CALL(mock_cose_verifier, Verify)
       .WillOnce(Return(CoseVerificationResult()));
@@ -520,11 +503,10 @@ TEST(ValidateClaimTest, HashedUriMissingRequiredFieldInRedacted) {
     }],
     "redacted_assertions": [12]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   EXPECT_CALL(mock_cose_verifier, Verify)
       .WillOnce(Return(CoseVerificationResult()));
@@ -563,12 +545,11 @@ TEST(ValidateClaimTest, ClaimV1ProvidedWithClaimV2Label) {
       {"url": "self#jumbf=c2pa.some_gathered_assertion", "hash": "b64'aGVsbG8'"}
     ]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(claim_json)),
-              IsOk());  // Uses c2pa.claim.v2 label.
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(
+      CreateClaimBoxFromJson(claim_json)));  // Uses c2pa.claim.v2 label.
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
 
   SignatureInfo signature_info;
@@ -611,11 +592,10 @@ TEST(ValidateClaimTest, ClaimV1Unsupported) {
     ],
     "redacted_assertions": ["self#jumbf=c2pa.some_redacted_assertion"]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateOldClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateOldClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   TestValidationTracker t;
   ClaimValidatorImpl validator(&mock_cose_verifier);
@@ -652,11 +632,10 @@ TEST(ValidateClaimTest, ClaimV2HasNoSignature) {
     }],
     "redacted_assertions": ["self#jumbf=c2pa.some_redacted_assertion"]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   EXPECT_CALL(mock_cose_verifier, Verify)
       .WillOnce(Return(CoseVerificationResult()));
@@ -698,11 +677,10 @@ TEST(ValidateClaimTest, ClaimV2HasNoInstanceId) {
     }],
     "redacted_assertions": ["self#jumbf=c2pa.some_redacted_assertion"]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   SignatureInfo signature_info;
   signature_info.set_issuer("fake_issuer");
@@ -760,11 +738,10 @@ TEST(ValidateClaimTest, ClaimV2HasNoGeneratorInfo) {
     }],
     "redacted_assertions": ["self#jumbf=c2pa.some_redacted_assertion"]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   SignatureInfo signature_info;
   signature_info.set_issuer("fake_issuer");
@@ -826,11 +803,10 @@ TEST(ValidateClaimTest, ClaimV2ProvidedInLegacyBox) {
     }],
     "redacted_assertions": ["self#jumbf=c2pa.some_redacted_assertion"]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateOldClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateOldClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   TestValidationTracker t;
   ClaimValidatorImpl validator(&mock_cose_verifier);
@@ -870,11 +846,10 @@ TEST(ValidateClaimTest, ClaimV2WithDcFormat) {
     }],
     "redacted_assertions": ["self#jumbf=c2pa.some_redacted_assertion"]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   SignatureInfo signature_info;
   signature_info.set_issuer("fake_issuer");
@@ -922,11 +897,10 @@ TEST(ValidateClaimTest, ClaimV2LegacyAssertionsIgnored) {
     }],
     "redacted_assertions": ["self#jumbf=c2pa.some_redacted_assertion"]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   SignatureInfo signature_info;
   signature_info.set_issuer("fake_issuer");
@@ -968,11 +942,10 @@ TEST(ValidateClaimTest, ClaimV2MissingSignature) {
     }],
     "redacted_assertions": ["self#jumbf=c2pa.some_redacted_assertion"]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   SignatureInfo signature_info;
   signature_info.set_issuer("fake_issuer");
@@ -1012,11 +985,10 @@ TEST(ValidateClaimTest, ClaimV2MissingCreatedAssertions) {
     }],
     "redacted_assertions": ["self#jumbf=c2pa.some_redacted_assertion"]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   SignatureInfo signature_info;
   signature_info.set_issuer("fake_issuer");
@@ -1060,11 +1032,10 @@ TEST(ValidateClaimTest, ClaimV2Ok) {
     }],
     "redacted_assertions": ["self#jumbf=c2pa.some_redacted_assertion"]
   })json";
-  ASSERT_THAT(manifest.AddChild(CreateClaimBoxFromJson(claim_json)), IsOk());
-  ASSERT_THAT(
-      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")),
-      IsOk());
-  ASSERT_THAT(manifest.AddChild(CreateAssertionStoreBox()), IsOk());
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimBoxFromJson(claim_json)));
+  ABSL_ASSERT_OK(
+      manifest.AddChild(CreateClaimSignatureBox("fake_cose_certificate")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateAssertionStoreBox()));
   MockCoseVerifier mock_cose_verifier;
   SignatureInfo signature_info;
   signature_info.set_issuer("fake_issuer");

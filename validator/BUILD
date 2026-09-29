@@ -129,6 +129,16 @@ cc_library(
 )
 
 cc_library(
+    name = "manifest_consumer",
+    hdrs = ["manifest_consumer.h"],
+    deps = [
+        "//proto:ingredient_validation_result_cc_proto",
+        "//proto:manifest_cc_proto",
+        "@abseil-cpp//absl/status",
+    ],
+)
+
+cc_library(
     name = "validator_options",
     hdrs = ["validator_options.h"],
     deps = [
@@ -146,6 +156,59 @@ cc_test(
     deps = [
         ":validation_result_internal",
         "//proto:manifest_cc_proto",
+        "//proto:validation_result_cc_proto",
+        "//proto:validation_status_cc_proto",
+        "//testing:proto_test_utils",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "ingredient_result_converter",
+    srcs = ["ingredient_result_converter.cc"],
+    hdrs = ["ingredient_result_converter.h"],
+    deps = [
+        ":ingredient_result",
+        ":manifest_consumer",
+        ":result",
+        "//proto:assertion_cc_proto",
+        "//proto:generator_info_cc_proto",
+        "//proto:hashed_uri_cc_proto",
+        "//proto:ingredient_assertion_cc_proto",
+        "//proto:ingredient_validation_result_cc_proto",
+        "//proto:manifest_cc_proto",
+        "//proto:signature_info_cc_proto",
+        "//proto:validation_result_cc_proto",
+        "//proto:validation_status_cc_proto",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/container:flat_hash_set",
+        "@abseil-cpp//absl/hash",
+        "@abseil-cpp//absl/status:status_macros",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@protobuf//:protobuf_lite",
+    ],
+)
+
+cc_test(
+    name = "ingredient_result_converter_test",
+    srcs = ["ingredient_result_converter_test.cc"],
+    deps = [
+        ":ingredient_result",
+        ":ingredient_result_converter",
+        ":manifest_consumer",
+        ":result",
+        "//proto:actions_assertion_cc_proto",
+        "//proto:assertion_cc_proto",
+        "//proto:generator_info_cc_proto",
+        "//proto:hashed_uri_cc_proto",
+        "//proto:ingredient_assertion_cc_proto",
+        "//proto:ingredient_validation_result_cc_proto",
+        "//proto:manifest_cc_proto",
+        "//proto:signature_info_cc_proto",
         "//proto:validation_result_cc_proto",
         "//proto:validation_status_cc_proto",
         "//testing:proto_test_utils",
@@ -314,4 +377,10 @@ cc_library(
         "@abseil-cpp//absl/strings:string_view",
         "@riegeli//riegeli/bytes:reader",
     ],
+)
+
+cc_library(
+    name = "ingredient_result",
+    hdrs = ["ingredient_result.h"],
+    deps = ["//proto:ingredient_validation_result_cc_proto"],
 )

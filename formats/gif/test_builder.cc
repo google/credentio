@@ -76,6 +76,9 @@ void TestGifBuilder::AddImageDescriptor(bool has_color_table) {
     };
     gif_data_ += std::string(color_table.begin(), color_table.end());
   }
+
+  gif_data_ += 2;  // LZW minimum code size
+  gif_data_ += EncodeDataToBlocks("image_data", /*add_termination_block=*/true);
 }
 
 void TestGifBuilder::AddBlock(uint8_t introducer, std::optional<uint8_t> type,

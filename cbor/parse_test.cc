@@ -44,20 +44,6 @@ using ::testing::HasSubstr;
 using ::testing::IsFalse;
 using ::testing::IsTrue;
 
-#ifndef ASSERT_OK_AND_ASSIGN
-#define ASSERT_OK_AND_ASSIGN_CONCAT2(x, y) x##y
-#define ASSERT_OK_AND_ASSIGN_CONCAT(x, y) ASSERT_OK_AND_ASSIGN_CONCAT2(x, y)
-
-#define ASSERT_OK_AND_ASSIGN(lhs, rexpr) \
-  ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, __COUNTER__)
-
-#define ASSERT_OK_AND_ASSIGN_IMPL(lhs, rexpr, id)             \
-  auto ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id) = (rexpr); \
-  ASSERT_THAT(ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id),    \
-              ::absl_testing::IsOk());                        \
-  lhs = std::move(*ASSERT_OK_AND_ASSIGN_CONCAT(status_or_, id))
-#endif
-
 TEST(ParseTest, Okay) {
   auto cbor = FromJson(R"json({
       "str": "Google",
@@ -175,11 +161,10 @@ TEST(ParseTest, SemanticTag) {
   auto value = cbor::Parse(bytes_view);
   ASSERT_TRUE(value.ok());
   auto result = std::move(value).value();
-  auto map_or = result->AsMap();
-  ASSERT_TRUE(map_or.ok());
-  auto map = std::move(map_or).value();
-  EXPECT_THAT(map.GetString("when"), IsOkAndHolds("2026-05-19T00:00:00Z"));
-  EXPECT_THAT(map.GetUint64("epoch"), IsOkAndHolds(1684454400));
+  absl::StatusOr<cbor::MapView> map = result->AsMap();
+  ABSL_ASSERT_OK(map);
+  EXPECT_THAT(map->GetString("when"), IsOkAndHolds("2026-05-19T00:00:00Z"));
+  EXPECT_THAT(map->GetUint64("epoch"), IsOkAndHolds(1684454400));
 }
 
 TEST(ParseTest, OptionalString) {
@@ -398,10 +383,13 @@ TEST(ParseTest, ErrorFailedToParse) {
 
 TEST(ParseTest, TrailingBytesIgnored) {
   auto cbor = FromJson(R"json({"vendor": "Google", "schema": 0})json");
-  ASSERT_OK_AND_ASSIGN(auto result, cbor::Parse(cbor + "trailing bytes"));
-  ASSERT_OK_AND_ASSIGN(auto result_map, result->AsMap());
-  EXPECT_THAT(result_map.GetString("vendor"), IsOkAndHolds("Google"));
-  EXPECT_THAT(result_map.GetUint64("schema"), IsOkAndHolds(0));
+  absl::StatusOr<std::unique_ptr<cbor::ParseResult>> result =
+      cbor::Parse(cbor + "trailing bytes");
+  ABSL_ASSERT_OK(result);
+  absl::StatusOr<cbor::MapView> result_map = (*result)->AsMap();
+  ABSL_ASSERT_OK(result_map);
+  EXPECT_THAT(result_map->GetString("vendor"), IsOkAndHolds("Google"));
+  EXPECT_THAT(result_map->GetUint64("schema"), IsOkAndHolds(0));
 }
 
 void CheckMap(const cbor::MapView& map, absl::string_view str_key,

@@ -14,19 +14,22 @@
 #
 
 module(
-    name = "c2pa",
+    name = "credentio",
     version = "0.1.0",
 )
 
+# apple_support must come before rules_cc so that its Apple C++ toolchain takes
+# precedence on macOS.
+bazel_dep(name = "apple_support", version = "2.9.1")
 bazel_dep(name = "abseil-cpp", version = "20260526.0")
 bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
-bazel_dep(name = "protobuf", version = "34.1")
-bazel_dep(name = "rules_cc", version = "0.2.17")
+bazel_dep(name = "protobuf", version = "36.2")
+bazel_dep(name = "rules_cc", version = "0.2.25")
 bazel_dep(name = "rules_foreign_cc", version = "0.15.1")
 bazel_dep(name = "riegeli", version = "0.0.0-20250822-9f2744d")
 bazel_dep(name = "nlohmann_json", version = "3.12.0.bcr.1")
-bazel_dep(name = "boringssl", version = "0.20260413.0")
-bazel_dep(name = "tink_cc", version = "2.7.0")
+bazel_dep(name = "boringssl", version = "0.20260813.0")
+bazel_dep(name = "tink_cc", version = "2.9.1")
 bazel_dep(name = "re2", version = "2025-11-05.bcr.1")
 
 # Add rules_android and its dependencies
@@ -51,18 +54,24 @@ use_repo(android_sdk_repository_extension, "androidsdk")
 
 register_toolchains("@androidsdk//:sdk-toolchain", "@androidsdk//:all")
 
-http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+# libcppbor has no Bazel module or release archive, so it is fetched directly
+# from AOSP. It is pinned to a commit and fetched over git rather than via the
+# gitiles "+archive" endpoint: that endpoint builds tarballs on demand (it
+# returns 503 under load) and its output is not byte-reproducible, so it can
+# neither be verified with a sha256 nor cached by Bazel.
+git_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")
 
-http_archive(
+git_repository(
     name = "libcppbor",
     build_file = "@//:external/libcppbor.BUILD",
-    urls = ["https://android.googlesource.com/platform/system/libcppbor/+archive/refs/heads/main.tar.gz"],
+    commit = "ef9626806649d45cd1b5dd692695eae82aff5542",
+    remote = "https://android.googlesource.com/platform/system/libcppbor",
 )
 
 archive_override(
     module_name = "boringssl",
     patch_strip = 1,
     patches = ["@//:external/boringssl_pki_visibility.patch"],
-    strip_prefix = "boringssl-0.20260413.0",
-    urls = ["https://github.com/google/boringssl/archive/0.20260413.0.tar.gz"],
+    strip_prefix = "boringssl-0.20260813.0",
+    urls = ["https://github.com/google/boringssl/archive/0.20260813.0.tar.gz"],
 )

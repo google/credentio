@@ -26,6 +26,7 @@
 #include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
@@ -57,6 +58,7 @@
 #include "proto/validation_status.pb.h"
 #include "tsp/timestamp_verifier.h"
 #include "utils/crjson_utils.h"
+#include "validator/result.h"
 
 namespace credentio {
 
@@ -90,24 +92,17 @@ struct ParsedCbor {
 };
 
 absl::StatusOr<ParsedCbor<cbor::MapView>> ParseCborMap(absl::string_view cbor) {
-  auto parse_result = cbor::Parse(cbor);
-  if (!parse_result.ok()) {
-    return parse_result.status();
-  }
-  auto cbor_map = (*parse_result)->AsMap();
-  if (!cbor_map.ok()) {
-    return cbor_map.status();
-  }
-  return ParsedCbor<cbor::MapView>{std::move(*parse_result), *cbor_map};
+  ABSL_ASSIGN_OR_RETURN(std::unique_ptr<cbor::ParseResult> parse_result,
+                        cbor::Parse(cbor));
+  ABSL_ASSIGN_OR_RETURN(cbor::MapView cbor_map, parse_result->AsMap());
+  return ParsedCbor<cbor::MapView>{std::move(parse_result), cbor_map};
 }
 
 absl::StatusOr<ParsedCbor<cbor::MapView>> GetCborMap(
     const jumbf::SuperBox& box) {
-  auto cbor_box = EnsureAndGetSingleBox<jumbf::CborBox>(box);
-  if (!cbor_box.ok()) {
-    return cbor_box.status();
-  }
-  return ParseCborMap(cbor_box->payload);
+  ABSL_ASSIGN_OR_RETURN(const jumbf::CborBox& cbor_box,
+                        EnsureAndGetSingleBox<jumbf::CborBox>(box));
+  return ParseCborMap(cbor_box.payload);
 }
 
 enum class ManifestType {
@@ -735,11 +730,9 @@ absl::StatusOr<Json> ConvertManifestStoreToCrJsonInternal(
     }
   }
 
-  auto manifest_store_box =
-      jumbf::ConsumeSuperBox(&raw_manifest_store, /*recursion_limit=*/-1);
-  if (!manifest_store_box.ok()) {
-    return manifest_store_box.status();
-  }
+  ABSL_ASSIGN_OR_RETURN(
+      jumbf::SuperBox manifest_store_box,
+      jumbf::ConsumeSuperBox(&raw_manifest_store, /*recursion_limit=*/-1));
 
   // Build the crJSON.
   Json crjson = Json::object();
@@ -751,8 +744,8 @@ absl::StatusOr<Json> ConvertManifestStoreToCrJsonInternal(
   // Add the manifests.
   crjson["manifests"] = Json::array();
   bool is_active_manifest = true;
-  for (auto it = manifest_store_box->contents.rbegin();
-       it != manifest_store_box->contents.rend(); ++it) {
+  for (auto it = manifest_store_box.contents.rbegin();
+       it != manifest_store_box.contents.rend(); ++it) {
     const jumbf::ContentBox& content_box = *it;
     if (!content_box.Holds<jumbf::SuperBox>()) {
       crjson["_error"] = "Manifest store contains non-SuperBox content";
@@ -797,17 +790,17 @@ absl::StatusOr<Json> ConvertToCrJsonWithoutValidationResults(
 }
 
 absl::StatusOr<Json> ConvertToCrJson(
-    absl::string_view raw_manifest_store,
-    const ValidationResultProto& validation_result) {
-  return ConvertManifestStoreToCrJsonInternal(raw_manifest_store,
-                                              &validation_result, nullptr);
+    const ValidationResult& validation_result) {
+  return ConvertManifestStoreToCrJsonInternal(
+      validation_result.manifest_store_bytes(), &validation_result.proto(),
+      nullptr);
 }
 
 absl::StatusOr<Json> ConvertToCrJson(
-    absl::string_view raw_manifest_store,
     const IngredientValidationResultProto& ingredient_validation_result) {
-  return ConvertManifestStoreToCrJsonInternal(raw_manifest_store, nullptr,
-                                              &ingredient_validation_result);
+  return ConvertManifestStoreToCrJsonInternal(
+      ingredient_validation_result.manifest_store_bytes(), nullptr,
+      &ingredient_validation_result);
 }
 
 }  // namespace credentio
