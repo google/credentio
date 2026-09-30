@@ -41,6 +41,12 @@ class ZipWriter {
   // asset. The riegeli::Reader and riegeli::Writer cannot be pointed to the
   // same underlying data. The request must not include `hard_binding`.
   // Fails if C2PA metadata already exists.
+  //
+  // `destination` must support read mode and random access (e.g.
+  // `riegeli::StringWriter`, or `riegeli::CFileWriter` opened with
+  // `set_read(true)`), because the embedded manifest store is finalized by
+  // reading back and patching the written asset. Otherwise, returns
+  // `InvalidArgumentError` without writing to `destination`.
   absl::Status Write(GenerateManifestStoreRequest& request,
                      riegeli::Reader* absl_nonnull source,
                      riegeli::Writer* absl_nonnull destination);

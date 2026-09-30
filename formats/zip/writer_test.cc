@@ -23,6 +23,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "formats/byte_range.h"
 #include "formats/zip/extractor.h"
 #include "generator/generator.h"
@@ -31,6 +32,8 @@
 #include "proto/generator.pb.h"
 #include "proto/manifest.pb.h"
 #include "proto/validation_status.pb.h"
+#include "riegeli/bytes/cfile_reader.h"
+#include "riegeli/bytes/cfile_writer.h"
 #include "riegeli/bytes/string_reader.h"
 #include "riegeli/bytes/string_writer.h"
 #include "testing/nonprod_generator.h"
@@ -125,6 +128,36 @@ TEST_F(ZipWriterTest, WriteWithHardBindingFails) {
   EXPECT_THAT(writer_->Write(request, &source, &destination),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("must not include `hard_binding`")));
+}
+
+TEST_F(ZipWriterTest, WriteToDestinationWithoutReadModeFails) {
+  GenerateManifestStoreRequest request;
+  request.mutable_actions()
+      ->mutable_created()
+      ->mutable_action_metadata()
+      ->set_description("test only");
+
+  auto source = credentio_testing::GetFileReader(
+      "credentio/formats/zip/testing/"
+      "no_c2pa_032_asset.pptx");
+  ABSL_ASSERT_OK(source);
+
+  // By default, `riegeli::CFileWriter` opens the file write-only.
+  const std::string output_path =
+      absl::StrCat(testing::TempDir(), "/write_only_output.pptx");
+  riegeli::CFileWriter destination(output_path);
+  ABSL_ASSERT_OK(destination.status());
+  ASSERT_FALSE(destination.SupportsReadMode());
+
+  EXPECT_THAT(writer_->Write(request, source->get(), &destination),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("supports read mode")));
+  ASSERT_TRUE(destination.Close());
+
+  // Nothing is written to the rejected destination.
+  riegeli::CFileReader output(output_path);
+  ABSL_ASSERT_OK(output.status());
+  EXPECT_THAT(output.Size(), Optional(0));
 }
 
 }  // namespace

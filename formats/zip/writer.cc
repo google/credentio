@@ -43,6 +43,17 @@ absl::Status ZipWriter::Write(GenerateManifestStoreRequest& request,
         "request must not include `hard_binding` (binding is computed by "
         "ZipWriter)");
   }
+  // Phase 2 below reads back and patches `destination`. Check this before
+  // writing anything, so that an unsuitable `destination` is left untouched.
+  if (!destination->SupportsReadMode()) {
+    return absl::InvalidArgumentError(
+        "ZipWriter::Write requires a riegeli::Writer that supports read mode.");
+  }
+  if (!destination->SupportsRandomAccess()) {
+    return absl::InvalidArgumentError(
+        "ZipWriter::Write requires a riegeli::Writer that supports random "
+        "access.");
+  }
 
   ABSL_ASSIGN_OR_RETURN(auto reader, ZipReader::Create(source));
 
@@ -83,10 +94,6 @@ absl::Status ZipWriter::Write(GenerateManifestStoreRequest& request,
 
   // Phase 2: Compute final hard binding based on the updated content, finalize
   // the manifest store, and embed the final manifest store in the asset.
-  if (!destination->SupportsReadMode()) {
-    return absl::InvalidArgumentError(
-        "ZipWriter::Write requires a riegeli::Writer that supports read mode.");
-  }
   riegeli::Reader* phase2_reader = destination->ReadMode(0);
   if (phase2_reader == nullptr) {
     return absl::InternalError("failed to switch to read mode");

@@ -162,7 +162,10 @@ absl::Status WriteAssetFile(LocalKeyCryptoWriteHandlerOptions crypto_options,
     return source.status();
   }
 
-  riegeli::CFileWriter<> destination(output_path);
+  // Some writers (e.g. `ZipWriter`) read back the destination, so it must be
+  // opened for reading as well.
+  riegeli::CFileWriter<> destination(
+      output_path, riegeli::CFileWriterBase::Options().set_read(true));
   if (!destination.ok()) {
     return destination.status();
   }
