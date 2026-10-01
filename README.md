@@ -14,28 +14,28 @@ signed C2PA manifest store) for the following container formats:
 
 <!-- mdformat off(no multiline table cells) -->
 
-Format                       | Extensions                          | Validation | Generation
-:--------------------------- | :---------------------------------- | :--------- | :---------
-JPEG                         | `.jpg`, `.jpeg`                     | Yes        | [Yes](formats/jpeg/writer.h)
-PNG                          | `.png`                              | Yes        | [Yes](formats/png/writer.h)
-MP4                          | `.mp4`                              | Yes        | [Yes](formats/bmff/writer.h)
-fMP4 (fragmented MP4)        |                                     | No         | No
-RIFF (e.g., WebP, WAV, AVI)  | `.webp`, `.wav`, `.avi`             | Yes        | [Yes](formats/riff/writer.h)
-TIFF (e.g., TIFF, DNG)       | `.tif`, `.tiff`, `.dng`             | Yes        | [Yes](formats/tiff/writer.h)
-AVIF                         | `.avif`                             | Yes        | [Yes](formats/bmff/writer.h)
-M4A                          | `.m4a`                              | Yes        | [Yes](formats/bmff/writer.h)
-HEIF, HEIC                   | `.heif`, `.heic`                    | Yes        | [Yes](formats/bmff/writer.h)
-MOV                          | `.mov`                              | Yes        | [Yes](formats/bmff/writer.h)
-GIF                          | `.gif`                              | Yes        | [Yes](formats/gif/writer.h)
-MP3                          | `.mp3`                              | Yes        | [Yes](formats/id3/writer.h)
-FLAC                         | `.flac`                             | Yes        | [Yes](formats/id3/writer.h)
-PDF                          | `.pdf`                              | Yes        | [Yes](formats/pdf/writer.h)
-SVG                          |                                     | No         | No
-OGG Vorbis                   |                                     | No         | No
-Text                         |                                     | No         | No
-Live stream video            |                                     | No         | No
-ZIP (e.g., DOCX, PPTX, XLSX) | `.zip`, `.docx`, `.pptx`, `.xlsx`   | Yes        | [Yes](formats/zip/writer.h)
-Fonts                        |                                     | No         | No
+Format                      | Extensions                | Validation | Generation
+:-------------------------- | :------------------------ | :--------- | :---------
+JPEG                        | `.jpg`, `.jpeg`           | Yes        | [Yes](formats/jpeg/writer.h)
+PNG                         | `.png`                    | Yes        | [Yes](formats/png/writer.h)
+MP4                         | `.mp4`                    | Yes        | [Yes](formats/bmff/writer.h)
+fMP4 (fragmented MP4)       |                           | No         | No
+RIFF (e.g., WebP, WAV, AVI) | `.webp`, `.wav`, `.avi`   | Yes        | [Yes](formats/riff/writer.h)
+TIFF (e.g., TIFF, DNG)      | `.tif`, `.tiff`, `.dng`   | Yes        | [Yes](formats/tiff/writer.h)
+AVIF                        | `.avif`                   | Yes        | [Yes](formats/bmff/writer.h)
+M4A                         | `.m4a`                    | Yes        | [Yes](formats/bmff/writer.h)
+HEIF, HEIC                  | `.heif`, `.heic`          | Yes        | [Yes](formats/bmff/writer.h)
+MOV                         | `.mov`                    | Yes        | [Yes](formats/bmff/writer.h)
+GIF                         | `.gif`                    | Yes        | [Yes](formats/gif/writer.h)
+MP3                         | `.mp3`                    | Yes        | [Yes](formats/id3/writer.h)
+FLAC                        | `.flac`                   | Yes        | [Yes](formats/id3/writer.h)
+PDF                         | `.pdf`                    | Yes        | [Yes](formats/pdf/writer.h)
+SVG                         |                           | No         | No
+OGG Vorbis                  |                           | No         | No
+Text                        |                           | No         | No
+Live stream video           |                           | No         | No
+ZIP-based containers        | `.docx`, `.pptx`, `.xlsx` | Yes        | [Yes](formats/zip/writer.h)
+Fonts                       |                           | No         | No
 
 <!-- mdformat on -->
 

@@ -75,8 +75,8 @@ TEST(IngredientResultConverterTest, ConvertBasic) {
     }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT((*result)->proto(), EqualsProto(R"pb(
@@ -99,8 +99,8 @@ TEST(IngredientResultConverterTest, ConvertLoggingMetadata) {
     }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT((*result)->proto(), EqualsProto(R"pb(
@@ -118,8 +118,8 @@ TEST(IngredientResultConverterTest, ConvertLegacyActiveManifest) {
     active_manifest { label: "legacy_label" }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT((*result)->proto(), EqualsProto(R"pb(
@@ -154,8 +154,8 @@ TEST(IngredientResultConverterTest, ConvertIngredientDeltas) {
     }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT(
@@ -194,8 +194,8 @@ TEST(IngredientResultConverterTest, ConvertIngredientDeltasHardBinding) {
     }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT(
@@ -226,8 +226,8 @@ TEST(IngredientResultConverterTest, ConvertLegacyIngredientDeltas) {
     ingredient_manifests { label: "legacy_ingredient" }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT(
@@ -252,8 +252,8 @@ TEST(IngredientResultConverterTest, ConvertUnreferencedLegacyIngredient) {
     ingredient_manifests { label: "legacy_ingredient" }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT((*result)->proto(), EqualsProto(R"pb(
@@ -282,8 +282,8 @@ TEST(IngredientResultConverterTest,
     }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT((*result)->proto(), EqualsProto(R"pb(
@@ -336,8 +336,8 @@ TEST(IngredientResultConverterTest,
     }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT(
@@ -396,8 +396,8 @@ TEST(IngredientResultConverterTest, ConvertChainedIngredientManifests) {
     }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT(
@@ -442,8 +442,8 @@ TEST(IngredientResultConverterTest, ConvertIngredientDeltasStatusVarieties) {
     }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT(
@@ -467,8 +467,8 @@ TEST(IngredientResultConverterTest, ConvertUnreferencedStandardIngredient) {
     ingredient_manifests { label: "urn:c2pa:unreferenced" }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT((*result)->proto(), EqualsProto(R"pb(
@@ -496,8 +496,8 @@ TEST(IngredientResultConverterTest,
     }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT(
@@ -535,8 +535,8 @@ TEST(IngredientResultConverterTest, ConvertMultipleLegacyIngredientManifests) {
     ingredient_manifests { label: "legacy_label" }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT(
@@ -568,7 +568,7 @@ TEST(IngredientResultConverterTest, ConvertCopiesSpecVersion) {
       ->set_code("code");
 
   auto result = IngredientResultConverter().Convert(
-      ValidationResult(std::move(validation_result)));
+      ValidationResult(std::move(validation_result), ""));
   ABSL_ASSERT_OK(result);
   EXPECT_EQ((*result)->proto().ingredient_validation_results().spec_version(),
             "2.2.0");
@@ -583,7 +583,7 @@ TEST(IngredientResultConverterTest, ConvertCopiesTrustListUri) {
       ->set_code("code");
 
   auto result = IngredientResultConverter().Convert(
-      ValidationResult(std::move(validation_result)));
+      ValidationResult(std::move(validation_result), ""));
   ABSL_ASSERT_OK(result);
   EXPECT_EQ((*result)->proto().ingredient_validation_results().trust_list_uri(),
             "urn:test");
@@ -637,7 +637,7 @@ TEST(IngredientResultConverterTest, ConvertNotifiesTheConsumerOfEveryManifest) {
   // The converter owns the consumer, so it has to outlive the expectations.
   IngredientResultConverter converter(std::move(consumer));
 
-  auto result = converter.Convert(ValidationResult(std::move(input)));
+  auto result = converter.Convert(ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_THAT(
@@ -664,8 +664,8 @@ TEST(IngredientResultConverterTest,
     }
   )pb");
 
-  auto result =
-      IngredientResultConverter().Convert(ValidationResult(std::move(input)));
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
   EXPECT_FALSE((*result)->proto().has_digital_source_type());
@@ -684,7 +684,7 @@ TEST(IngredientResultConverterTest, ConvertPropagatesConsumerError) {
   )pb");
 
   EXPECT_THAT(IngredientResultConverter(std::make_unique<FailingConsumer>())
-                  .Convert(ValidationResult(std::move(input))),
+                  .Convert(ValidationResult(std::move(input), "")),
               StatusIs(absl::StatusCode::kInternal));
 }
 

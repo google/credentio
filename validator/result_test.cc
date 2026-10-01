@@ -36,7 +36,7 @@ using ::testing::Pointee;
 TEST(ValidationResultTest, ToProto) {
   auto proto = std::make_unique<ValidationResultProto>();
   proto->mutable_active_manifest()->set_label("test");
-  ValidationResult result(std::move(proto));
+  ValidationResult result(std::move(proto), "");
   ValidationResultProto expected;
   expected.mutable_active_manifest()->set_label("test");
   EXPECT_THAT(result.proto(), EqualsProto(expected));

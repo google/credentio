@@ -23,9 +23,18 @@ export KOKORO_ARTIFACTS_DIR="${KOKORO_ARTIFACTS_DIR:-/tmpfs/src}"
 export RUN_INSTRUMENTATION_TESTS="${RUN_INSTRUMENTATION_TESTS:-1}"
 cd "${KOKORO_ARTIFACTS_DIR}/git/staging"
 
+# Use the Bazel caches pre-warmed in the container image, if any.
+bazel_flags=()
+if [[ -n "${BAZEL_REPOSITORY_CACHE:-}" ]]; then
+  bazel_flags+=("--repository_cache=${BAZEL_REPOSITORY_CACHE}")
+fi
+if [[ -n "${BAZEL_DISK_CACHE:-}" ]]; then
+  bazel_flags+=("--disk_cache=${BAZEL_DISK_CACHE}")
+fi
+
 # Run Bazel build and test all targets
-bazel build ...
-bazel test ...
+bazel build "${bazel_flags[@]}" ...
+bazel test "${bazel_flags[@]}" ...
 
 function create_and_start_emulator() {
   local emulator_name=c2pa_emulator

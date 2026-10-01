@@ -32,13 +32,13 @@ namespace credentio {
 // For now, this is just a wrapper for `ValidationResultProto`.
 class ValidationResult {
  public:
-  explicit ValidationResult(std::unique_ptr<ValidationResultProto> proto,
-                            std::string manifest_store_bytes = "")
+  ValidationResult(std::unique_ptr<ValidationResultProto> proto,
+                   std::string manifest_store_bytes)
       : proto_(std::move(proto)),
         manifest_store_bytes_(std::move(manifest_store_bytes)) {}
 
-  explicit ValidationResult(ValidationResultProto&& proto,
-                            std::string manifest_store_bytes = "")
+  ValidationResult(ValidationResultProto&& proto,
+                   std::string manifest_store_bytes)
       : proto_(std::make_unique<ValidationResultProto>(std::move(proto))),
         manifest_store_bytes_(std::move(manifest_store_bytes)) {}
 

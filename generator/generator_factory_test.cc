@@ -91,7 +91,8 @@ TEST(GeneratorFactoryTest, ValidateOptionsRejectsNullTemplateClaimSigner) {
                        HasSubstr("template_claim_signer is required")));
 }
 
-TEST(GeneratorFactoryTest, ValidateOptionsRejectsNullUuidGenerator) {
+TEST(GeneratorFactoryTest, ValidateOptionsRejectsNullUuidGenerator)
+__attribute__((no_sanitize("nullability"))) {
   FakeClaimSigner signing_signer;
   FakeClaimSigner template_signer;
   GeneratorOptions options;
@@ -104,7 +105,8 @@ TEST(GeneratorFactoryTest, ValidateOptionsRejectsNullUuidGenerator) {
                        HasSubstr("uuid_generator is required")));
 }
 
-TEST(GeneratorFactoryTest, ValidateOptionsRejectsNullHashFactory) {
+TEST(GeneratorFactoryTest, ValidateOptionsRejectsNullHashFactory)
+__attribute__((no_sanitize("nullability"))) {
   FakeClaimSigner signing_signer;
   FakeClaimSigner template_signer;
   GeneratorOptions options;
