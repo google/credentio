@@ -27,18 +27,22 @@
 #include "absl/strings/cord.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "assertion/assertion_cbor_encoder.h"
 #include "assertion/assertion_referencer.h"
 #include "async/async_context.h"
 #include "claim/signer.h"
 #include "constants/labels.h"
 #include "jumbf/box_builder.h"
 #include "jumbf/constants.h"
+#include "jumbf/encode_params.h"
+#include "jumbf/utils.h"
 #include "proto/actions_assertion.pb.h"
 #include "proto/assertion.pb.h"
 #include "proto/generator_info.pb.h"
 #include "proto/hashed_uri.pb.h"
 #include "proto/manifest.pb.h"
 #include "proto/multi_asset_hash_assertion.pb.h"
+#include "salt/salt_generator.h"
 #include "uuid/uuid.h"
 
 namespace credentio {
@@ -60,6 +64,39 @@ absl::StatusOr<jumbf::BuiltSuperBox> SerializeCborSuperBox(
   jumbf::SuperBoxBuilder builder(uuid, {.label = absl::Cord(label)});
   ABSL_RETURN_IF_ERROR(
       builder.AddContent(jumbf::kCborBoxType, std::move(cbor_content)));
+  return std::move(builder).Finalize();
+}
+
+// Returns description box options for an assertion superbox labeled `label`.
+// If `salt_generator` produces a non-empty salt, the salt is embedded as a C2PA
+// salt box ('c2sh') in the description box private content, per C2PA
+// specification v2.2 sections 8.4.2.3 and 11.1.4.1.2.
+absl::StatusOr<jumbf::DescriptionBoxOptions> MakeSaltedDescriptionBoxOptions(
+    absl::string_view label, const SaltGenerator& salt_generator) {
+  jumbf::DescriptionBoxOptions options = {.label = absl::Cord(label)};
+  ABSL_ASSIGN_OR_RETURN(std::string salt, salt_generator.Generate());
+  if (salt.empty()) {
+    return options;
+  }
+  ABSL_ASSIGN_OR_RETURN(options.private_content,
+                        jumbf::CreateC2paSaltBox(salt));
+  return options;
+}
+
+// Encodes `assertion` to CBOR with `encoder` and wraps it in a CBOR content
+// type JUMBF superbox labeled with the assertion label and salted with
+// `salt_generator`.
+absl::StatusOr<jumbf::BuiltSuperBox> SerializeAssertionSuperBox(
+    const AssertionCborEncoder& encoder, const Assertion& assertion,
+    const SaltGenerator& salt_generator) {
+  ABSL_ASSIGN_OR_RETURN(absl::Cord cbor, encoder.ToCbor(assertion));
+  ABSL_ASSIGN_OR_RETURN(
+      jumbf::DescriptionBoxOptions description_options,
+      MakeSaltedDescriptionBoxOptions(assertion.label(), salt_generator));
+  jumbf::SuperBoxBuilder builder(jumbf::kCborBoxTypeUuid,
+                                 std::move(description_options));
+  ABSL_RETURN_IF_ERROR(
+      builder.AddContent(jumbf::kCborBoxType, std::move(cbor)));
   return std::move(builder).Finalize();
 }
 
@@ -118,7 +155,8 @@ absl::Status ManifestBoxEncoder::AddAssertion(Assertion& assertion) {
   }
 
   ABSL_ASSIGN_OR_RETURN(jumbf::BuiltSuperBox assertion_box,
-                        assertion_encoder_.ToJumbf(assertion));
+                        SerializeAssertionSuperBox(assertion_cbor_encoder_,
+                                                   assertion, salt_generator_));
   ABSL_ASSIGN_OR_RETURN(HashedUri assertion_hashed_uri,
                         assertion_reference_.Generate(assertion_box));
   assertion_url_to_index_[assertion_hashed_uri.url()] =
@@ -160,9 +198,11 @@ absl::Status ManifestBoxEncoder::AddGatheredAssertion(
     return absl::InvalidArgumentError(
         "Gathered assertion content type must be JSON.");
   }
-  jumbf::SuperBoxBuilder builder(
-      jumbf::kJsonBoxTypeUuid,
-      {.label = absl::Cord(gathered_assertion.label())});
+  ABSL_ASSIGN_OR_RETURN(jumbf::DescriptionBoxOptions description_options,
+                        MakeSaltedDescriptionBoxOptions(
+                            gathered_assertion.label(), salt_generator_));
+  jumbf::SuperBoxBuilder builder(jumbf::kJsonBoxTypeUuid,
+                                 std::move(description_options));
   ABSL_RETURN_IF_ERROR(builder.AddContent(
       jumbf::kJsonBoxType, absl::Cord(gathered_assertion.data())));
   ABSL_ASSIGN_OR_RETURN(jumbf::BuiltSuperBox assertion_box,

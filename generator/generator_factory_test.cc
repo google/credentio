@@ -22,6 +22,7 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/notification.h"
 #include "async/async_context.h"
@@ -36,11 +37,14 @@
 #include "gtest/gtest.h"
 #include "proto/generator.pb.h"
 #include "proto/generator_info.pb.h"
+#include "salt/salt_generator.h"
+#include "testing/proto_test_utils.h"
 
 namespace credentio {
 namespace {
 
 using ::absl_testing::StatusIs;
+using ::credentio_testing::ParseTextProtoOrDie;
 using ::testing::HasSubstr;
 using ::testing::NotNull;
 
@@ -67,6 +71,19 @@ class TrackingManifestBoxAssembler : public ManifestBoxAssembler {
  private:
   std::string name_;
   int* call_count_;
+};
+
+class CountingSaltGenerator : public SaltGenerator {
+ public:
+  absl::StatusOr<std::string> Generate() const override {
+    ++call_count_;
+    return "0123456789abcdef";
+  }
+
+  int call_count() const { return call_count_; }
+
+ private:
+  mutable int call_count_ = 0;
 };
 
 TEST(GeneratorFactoryTest, ValidateOptionsRejectsNullSigningClaimSigner) {
@@ -117,6 +134,20 @@ __attribute__((no_sanitize("nullability"))) {
   EXPECT_THAT(CreateGenerator(std::move(options)),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("hash_factory is required")));
+}
+
+TEST(GeneratorFactoryTest, ValidateOptionsRejectsNullSaltGenerator)
+__attribute__((no_sanitize("nullability"))) {
+  FakeClaimSigner signing_signer;
+  FakeClaimSigner template_signer;
+  GeneratorOptions options;
+  options.signing_claim_signer = &signing_signer;
+  options.template_claim_signer = &template_signer;
+  options.salt_generator = nullptr;
+
+  EXPECT_THAT(CreateGenerator(std::move(options)),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("salt_generator is required")));
 }
 
 TEST(GeneratorFactoryTest, ValidateOptionsRejectsNullManifestAssemblerFactory) {
@@ -217,6 +248,55 @@ TEST(GeneratorFactoryTest, DualModeGeneratorDelegation) {
   fin_done.WaitForNotification();
   EXPECT_THAT(fin_status, StatusIs(absl::StatusCode::kInvalidArgument,
                                    HasSubstr("generator_context")));
+}
+
+TEST(GeneratorFactoryTest, SaltGeneratorUsedBySigningAndTemplateGenerators) {
+  FakeClaimSigner signing_signer;
+  FakeClaimSigner template_signer;
+  CountingSaltGenerator salt_generator;
+  GeneratorOptions options;
+  options.generator_info.set_name("TestGenerator");
+  options.generator_info.set_spec_version("2.2.0");
+  options.signing_claim_signer = &signing_signer;
+  options.template_claim_signer = &template_signer;
+  options.salt_generator = &salt_generator;
+  absl::StatusOr<std::unique_ptr<ManifestStoreGenerator>> generator =
+      CreateGenerator(std::move(options));
+  ABSL_ASSERT_OK(generator);
+  GenerateManifestStoreRequest request = ParseTextProtoOrDie(R"pb(
+    hard_binding {
+      box_hash {
+        alg: "sha256"
+        boxes { names: "some name" hash: "some hash" }
+      }
+    }
+    actions {
+      created {
+        digital_source_type: "https://cv.iptc.org/newscodes/digitalsourcetype/computationalCapture"
+      }
+    }
+  )pb");
+
+  absl::Notification gen_done;
+  (*generator)
+      ->GenerateManifestStore(
+          request, AsyncContext(),
+          [&](absl::StatusOr<GenerateManifestStoreResponse> res) {
+            gen_done.Notify();
+          });
+  gen_done.WaitForNotification();
+  // One salt each for the hard binding and actions assertions.
+  EXPECT_EQ(salt_generator.call_count(), 2);
+
+  absl::Notification template_done;
+  (*generator)
+      ->GenerateManifestStoreTemplate(
+          request, AsyncContext(),
+          [&](absl::StatusOr<ManifestStoreTemplate> res) {
+            template_done.Notify();
+          });
+  template_done.WaitForNotification();
+  EXPECT_EQ(salt_generator.call_count(), 4);
 }
 
 }  // namespace

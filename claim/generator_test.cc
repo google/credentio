@@ -15,6 +15,7 @@
 
 #include "claim/generator.h"
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <utility>
@@ -26,7 +27,7 @@
 #include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/notification.h"
-#include "assertion/assertion_encoder.h"
+#include "assertion/assertion_cbor_encoder.h"
 #include "async/async_context.h"
 #include "claim/claim_cbor_encoder.h"
 #include "claim/local_signer.h"
@@ -49,6 +50,8 @@
 #include "proto/manifest.pb.h"
 #include "proto/signature_info.pb.h"
 #include "proto/validation_result.pb.h"
+#include "proto/validation_status.pb.h"
+#include "salt/salt_generator.h"
 #include "testing/create_test_crypto_write_handler.h"
 #include "testing/manifest_store_test_utils.h"
 #include "testing/proto_test_utils.h"
@@ -63,6 +66,7 @@ using ::credentio_testing::EqualsProto;
 using ::credentio_testing::ParseTextProtoOrDie;
 using ::credentio_testing::PartiallyEqualsProto;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::Pointee;
 using ::testing::Pointwise;
 
@@ -87,6 +91,16 @@ constexpr Uuid kUuid =
 class FakeUuidGenerator : public UuidGenerator {
  public:
   Uuid Generate() const override { return kUuid; }
+};
+
+class FakeSaltGenerator : public SaltGenerator {
+ public:
+  explicit FakeSaltGenerator(std::string salt) : salt_(std::move(salt)) {}
+
+  absl::StatusOr<std::string> Generate() const override { return salt_; }
+
+ private:
+  std::string salt_;
 };
 
 class ManifestAssemblerTest : public testing::Test {
@@ -573,9 +587,10 @@ class ManifestEncoderTest : public testing::Test {
         CreateManifestEncoder({
             .generator_info = generator_info_,
             .claim_signer = claim_signer_.get(),
-            .assertion_cbor_encoder = &GetAssertionEncoder(),
+            .assertion_cbor_encoder = &GetAssertionCborEncoder(),
             .claim_cbor_encoder = &GetClaimCborEncoder(),
             .hash_factory = &hash_factory_,
+            .salt_generator = &SaltGenerator::NoOp(),
         });
     ABSL_CHECK_OK(manifest_encoder);
     manifest_encoder_ = std::move(*manifest_encoder);
@@ -858,6 +873,59 @@ TEST_F(ManifestEncoderTest, EncodeManifestWithAllActionsIncluded) {
   EXPECT_THAT(ValidateManifestStore(result_manifest_store_bytes.Flatten()),
               IsOkAndHolds(Pointee(EqualsProtoIgnoringTimestampAndOrdering(
                   expected_validated_result))));
+}
+
+TEST_F(ManifestEncoderTest, EncodeManifestWithSaltGenerator) {
+  constexpr absl::string_view kSalt = "generator_salt16";
+  FakeSaltGenerator salt_generator{std::string(kSalt)};
+  absl::StatusOr<std::unique_ptr<ManifestEncoder>> manifest_encoder =
+      CreateManifestEncoder({
+          .generator_info = generator_info_,
+          .claim_signer = claim_signer_.get(),
+          .assertion_cbor_encoder = &GetAssertionCborEncoder(),
+          .claim_cbor_encoder = &GetClaimCborEncoder(),
+          .hash_factory = &hash_factory_,
+          .salt_generator = &salt_generator,
+      });
+  ABSL_ASSERT_OK(manifest_encoder);
+  ManifestBox manifest_box = {
+      .label = "urn:c2pa:03020100-0504-0706-0908-0f0e0d0c0b0a",
+      .instance_id = "12345678-1234-1234-1234-123456789012",
+      .hard_binding_assertion = ParseTextProtoOrDie(R"pb(
+        label: "c2pa.hash.bmff.v3"
+        bmff_based_hash { exclusions { xpath: "" } }
+      )pb"),
+      .actions_assertion = ParseTextProtoOrDie(R"pb(
+        label: "c2pa.actions.v2"
+        actions {
+          actions {
+            action: "c2pa.created"
+            digital_source_type: "https://cv.iptc.org/newscodes/digitalsourcetype/computationalCapture"
+          }
+        }
+      )pb"),
+      .ingredient_assertions = {},
+      .manifest_store_builder = ManifestStoreBuilder(&hash_factory_),
+  };
+
+  absl::StatusOr<jumbf::BuiltSuperBox> built_manifest_store_box =
+      Encode(**manifest_encoder, manifest_box);
+  ABSL_ASSERT_OK(built_manifest_store_box);
+  std::string manifest_store_bytes(
+      std::move(*built_manifest_store_box).AsCord());
+
+  // The hard binding and actions assertions are each salted once.
+  int salt_count = 0;
+  for (size_t pos = manifest_store_bytes.find(kSalt); pos != std::string::npos;
+       pos = manifest_store_bytes.find(kSalt, pos + kSalt.size())) {
+    ++salt_count;
+  }
+  EXPECT_EQ(salt_count, 2);
+  absl::StatusOr<std::unique_ptr<PartialValidationResultProto>> validated =
+      ValidateManifestStore(manifest_store_bytes);
+  ABSL_ASSERT_OK(validated);
+  EXPECT_THAT((*validated)->active_manifest().validation().failures(),
+              IsEmpty());
 }
 
 }  // namespace

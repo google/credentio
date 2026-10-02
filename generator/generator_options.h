@@ -17,7 +17,7 @@
 #define THIRD_PARTY_CREDENTIO_GENERATOR_GENERATOR_OPTIONS_H_
 
 #include "absl/base/nullability.h"
-#include "assertion/assertion_encoder.h"
+#include "assertion/assertion_cbor_encoder.h"
 #include "claim/claim_cbor_encoder.h"
 #include "claim/generator.h"
 #include "claim/signer.h"
@@ -26,6 +26,8 @@
 #include "crypto/hash.h"
 #include "generator/manifest_store_transformer.h"
 #include "proto/generator_info.pb.h"
+#include "salt/random_salt_generator.h"
+#include "salt/salt_generator.h"
 #include "uuid/uuid.h"
 
 namespace credentio {
@@ -43,7 +45,7 @@ struct GeneratorOptions {
   // Optional. If provided, must outlive the created generator.
   const HasherFactory* absl_nonnull hash_factory = &DefaultHasherFactory();
   // Optional. If provided, must outlive the created generator.
-  const AssertionEncoder* assertion_cbor_encoder = nullptr;
+  const AssertionCborEncoder* assertion_cbor_encoder = nullptr;
   // Optional. If provided, must outlive the created generator.
   const ClaimCborEncoder* claim_cbor_encoder = nullptr;
   // Optional. If provided, must outlive the created generator.
@@ -52,6 +54,10 @@ struct GeneratorOptions {
   ManifestAssemblerFactory manifest_assembler_factory = CreateManifestAssembler;
   // The C2PA specification version the generated manifests conform to.
   SpecVersion spec_version = SpecVersion::kC2pa_2_2;
+  // Optional. Salts every assertion; use `SaltGenerator::NoOp()` to disable
+  // salting. If provided, must outlive the created generator.
+  const SaltGenerator* absl_nonnull salt_generator =
+      &RandomSaltGenerator::Default();
 };
 
 }  // namespace credentio

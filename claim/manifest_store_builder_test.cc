@@ -28,7 +28,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
-#include "assertion/assertion_encoder.h"
+#include "assertion/assertion_cbor_encoder.h"
 #include "constants/labels.h"
 #include "crypto/algorithms.h"
 #include "crypto/default/hasher.h"
@@ -103,7 +103,7 @@ class ManifestStoreBuilderTest : public ::testing::Test {
   ManifestStoreBuilderTest() : hasher_factory_(), builder_(&hasher_factory_) {};
   FakeHasherFactory hasher_factory_;
   ManifestStoreBuilder builder_;
-  StandardAssertionEncoder cbor_encoder_;
+  StandardAssertionCborEncoder cbor_encoder_;
 };
 
 TEST_F(ManifestStoreBuilderTest, AddActiveManifest) {

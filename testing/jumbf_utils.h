@@ -22,7 +22,7 @@
 
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
-#include "assertion/assertion_encoder.h"
+#include "assertion/assertion_cbor_encoder.h"
 #include "jumbf/box.h"
 #include "proto/assertion.pb.h"
 
@@ -61,7 +61,7 @@ std::string EncodeClaimSignatureBox(absl::string_view cbor);
 
 // Returns a serialized assertion JUMBF box.
 std::string EncodeAssertionBoxOrDie(const Assertion& assertion,
-                                    const AssertionEncoder& encoder);
+                                    const AssertionCborEncoder& encoder);
 
 // Returns the hash of the given box per
 // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_hashed_uris.

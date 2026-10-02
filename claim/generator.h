@@ -21,7 +21,7 @@
 #include "absl/base/nullability.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/statusor.h"
-#include "assertion/assertion_encoder.h"
+#include "assertion/assertion_cbor_encoder.h"
 #include "async/async_context.h"
 #include "claim/claim_cbor_encoder.h"
 #include "claim/manifest_box.h"
@@ -33,6 +33,7 @@
 #include "proto/generator.pb.h"
 #include "proto/generator_info.pb.h"
 #include "proto/manifest.pb.h"
+#include "salt/salt_generator.h"
 #include "uuid/uuid.h"
 
 namespace credentio {
@@ -74,11 +75,14 @@ struct CreateManifestEncoderOptions {
   // Required.
   ClaimSigner* absl_nonnull claim_signer;
   // Required.
-  const AssertionEncoder* absl_nonnull assertion_cbor_encoder;
+  const AssertionCborEncoder* absl_nonnull assertion_cbor_encoder;
   // Required.
   const ClaimCborEncoder* absl_nonnull claim_cbor_encoder;
   // Required.
   const HasherFactory* absl_nonnull hash_factory;
+  // Required. Salts every assertion; use `SaltGenerator::NoOp()` to disable
+  // salting. Must outlive the created encoder.
+  const SaltGenerator* absl_nonnull salt_generator;
 };
 
 absl::StatusOr<std::unique_ptr<ManifestEncoder>> CreateManifestEncoder(

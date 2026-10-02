@@ -13,34 +13,31 @@
 // limitations under the License.
 //
 
-#ifndef THIRD_PARTY_CREDENTIO_ASSERTION_ASSERTION_ENCODER_H_
-#define THIRD_PARTY_CREDENTIO_ASSERTION_ASSERTION_ENCODER_H_
+#ifndef THIRD_PARTY_CREDENTIO_ASSERTION_ASSERTION_CBOR_ENCODER_H_
+#define THIRD_PARTY_CREDENTIO_ASSERTION_ASSERTION_CBOR_ENCODER_H_
 
 #include "absl/status/statusor.h"
 #include "absl/strings/cord.h"
 #include "cbor/options.h"
-#include "jumbf/box_builder.h"
 #include "proto/assertion.pb.h"
 
 namespace credentio {
 
-// An encoder to serialize an Assertion's metadata to the CBOR or JUMBF format.
-class AssertionEncoder {
+// An encoder to serialize an Assertion's metadata to the CBOR format.
+class AssertionCborEncoder {
  public:
-  virtual ~AssertionEncoder() = default;
+  virtual ~AssertionCborEncoder() = default;
 
   virtual absl::StatusOr<absl::Cord> ToCbor(
       const Assertion& assertion) const = 0;
-
-  virtual absl::StatusOr<jumbf::BuiltSuperBox> ToJumbf(
-      const Assertion& assertion) const;
 };
 
-class StandardAssertionEncoder : public AssertionEncoder {
+class StandardAssertionCborEncoder : public AssertionCborEncoder {
  public:
-  explicit StandardAssertionEncoder(bool skip_validity_checks_for_test = false)
+  explicit StandardAssertionCborEncoder(
+      bool skip_validity_checks_for_test = false)
       : options_({.skip_validation = skip_validity_checks_for_test}) {}
-  ~StandardAssertionEncoder() override = default;
+  ~StandardAssertionCborEncoder() override = default;
 
   absl::StatusOr<absl::Cord> ToCbor(const Assertion& assertion) const override;
 
@@ -48,9 +45,9 @@ class StandardAssertionEncoder : public AssertionEncoder {
   cbor::FromProtoOptions options_;
 };
 
-// Returns a singleton StandardAssertionEncoder.
-const AssertionEncoder& GetAssertionEncoder();
+// Returns a singleton StandardAssertionCborEncoder.
+const AssertionCborEncoder& GetAssertionCborEncoder();
 
 }  // namespace credentio
 
-#endif  // THIRD_PARTY_CREDENTIO_ASSERTION_ASSERTION_ENCODER_H_
+#endif  // THIRD_PARTY_CREDENTIO_ASSERTION_ASSERTION_CBOR_ENCODER_H_

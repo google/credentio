@@ -15,6 +15,7 @@
 
 #include "claim/manifest_box_encoder.h"
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <utility>
@@ -28,7 +29,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/notification.h"
-#include "assertion/assertion_encoder.h"
+#include "assertion/assertion_cbor_encoder.h"
 #include "assertion/assertion_referencer.h"
 #include "async/async_context.h"
 #include "claim/claim_cbor_encoder.h"
@@ -57,6 +58,7 @@
 #include "proto/signature_info.pb.h"
 #include "proto/validation_result.pb.h"
 #include "proto/validation_status.pb.h"
+#include "salt/salt_generator.h"
 #include "testing/create_test_crypto_write_handler.h"
 #include "testing/local_key_crypto_write_handler.h"
 #include "testing/manifest_store_test_utils.h"
@@ -70,6 +72,7 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::credentio_testing::ParseTextProtoOrDie;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::Pointee;
 
 constexpr auto kUuid =
@@ -140,6 +143,17 @@ class FakeUuidGenerator : public UuidGenerator {
   Uuid Generate() const override { return kUuid; }
 };
 
+class FakeSaltGenerator : public SaltGenerator {
+ public:
+  explicit FakeSaltGenerator(absl::StatusOr<std::string> salt)
+      : salt_(std::move(salt)) {}
+
+  absl::StatusOr<std::string> Generate() const override { return salt_; }
+
+ private:
+  absl::StatusOr<std::string> salt_;
+};
+
 class FakeHasherFactory : public HasherFactory {
  public:
   absl::StatusOr<std::unique_ptr<Hasher>> Create() const override {
@@ -161,7 +175,7 @@ class ManifestBoxEncoderTest : public testing::Test {
   std::unique_ptr<CryptoWriteHandler> crypto_writer_;
   GeneratorInfo generator_info_;
   FakeHasherFactory hasher_factory_;
-  StandardAssertionEncoder assertion_cbor_encoder_;
+  StandardAssertionCborEncoder assertion_cbor_encoder_;
   const ClaimCborEncoder& claim_cbor_encoder_;
 
   ManifestBox CreateMinimalManifestBox() {
@@ -274,7 +288,7 @@ TEST_F(ManifestBoxEncoderTest, GetEncodedManifest) {
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
   absl::StatusOr<jumbf::BuiltSuperBox> built_manifest_store_box =
       Encode(manifest_box_encoder);
   ABSL_ASSERT_OK(built_manifest_store_box);
@@ -298,7 +312,7 @@ TEST_F(ManifestBoxEncoderTest, TimeStampingModeUnspecified) {
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
   GenerateManifestStoreOptions options;
   options.set_time_stamping_mode(
       GenerateManifestStoreOptions::TIME_STAMPING_MODE_UNSPECIFIED);
@@ -316,7 +330,7 @@ TEST_F(ManifestBoxEncoderTest, TimeStampingModeOptional) {
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
   GenerateManifestStoreOptions options;
   options.set_time_stamping_mode(
       GenerateManifestStoreOptions::TIME_STAMPING_OPTIONAL);
@@ -334,7 +348,7 @@ TEST_F(ManifestBoxEncoderTest, TimeStampingModeRequiredSuccess) {
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
   GenerateManifestStoreOptions options;
   options.set_time_stamping_mode(
       GenerateManifestStoreOptions::TIME_STAMPING_REQUIRED);
@@ -351,7 +365,7 @@ TEST_F(ManifestBoxEncoderTest, TimeStampingModeRequiredFailure) {
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
   GenerateManifestStoreOptions options;
   options.set_time_stamping_mode(
       GenerateManifestStoreOptions::TIME_STAMPING_REQUIRED);
@@ -372,7 +386,7 @@ TEST_F(ManifestBoxEncoderTest, TimeStampingModeOmittedWithPadding) {
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
   GenerateManifestStoreOptions options;
   options.set_time_stamping_mode(
       GenerateManifestStoreOptions::TIME_STAMPING_OMITTED_WITH_PADDING);
@@ -406,7 +420,7 @@ TEST_F(ManifestBoxEncoderTest,
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
   EXPECT_THAT(Encode(manifest_box_encoder),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("Opened action must have exactly one "
@@ -472,7 +486,7 @@ TEST_F(ManifestBoxEncoderTest,
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
   EXPECT_THAT(Encode(manifest_box_encoder),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("Opened action must have exactly one "
@@ -660,7 +674,7 @@ TEST_F(ManifestBoxEncoderTest, EncodedManifestWithCreatedActionIngredient) {
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
   absl::StatusOr<jumbf::BuiltSuperBox> built_manifest_store_box =
       Encode(manifest_box_encoder);
   ABSL_ASSERT_OK(built_manifest_store_box);
@@ -915,7 +929,7 @@ TEST_F(ManifestBoxEncoderTest, EncodeManifestWithPlacedActionIngredients) {
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
   absl::StatusOr<jumbf::BuiltSuperBox> built_manifest_store_box =
       Encode(manifest_box_encoder);
   ABSL_ASSERT_OK(built_manifest_store_box);
@@ -1080,7 +1094,7 @@ TEST_F(ManifestBoxEncoderTest, EncodeManifestWithOpenedAction) {
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
   absl::StatusOr<jumbf::BuiltSuperBox> built_manifest_store_box =
       Encode(manifest_box_encoder);
   ABSL_ASSERT_OK(built_manifest_store_box);
@@ -1349,7 +1363,7 @@ TEST_F(ManifestBoxEncoderTest, EncodeManifestWithC2paOpenedAction) {
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
   absl::StatusOr<jumbf::BuiltSuperBox> built_manifest_store_box =
       Encode(manifest_box_encoder);
   ABSL_ASSERT_OK(built_manifest_store_box);
@@ -1643,7 +1657,7 @@ TEST_F(ManifestBoxEncoderTest, EncodeManifestWithRedactions) {
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
   absl::StatusOr<jumbf::BuiltSuperBox> built_manifest_store_box =
       Encode(manifest_box_encoder);
   ABSL_ASSERT_OK(built_manifest_store_box);
@@ -1850,7 +1864,7 @@ TEST_F(ManifestBoxEncoderTest, EncodesPartHashAssertionsWithRelativePath) {
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
   absl::StatusOr<jumbf::BuiltSuperBox> built_manifest_store_box =
       Encode(manifest_box_encoder);
   ABSL_ASSERT_OK(built_manifest_store_box);
@@ -1900,7 +1914,7 @@ TEST_F(ManifestBoxEncoderTest, EncodeManifestWithGatheredAssertions) {
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
 
   absl::StatusOr<jumbf::BuiltSuperBox> built_manifest_store_box =
       Encode(manifest_box_encoder);
@@ -1969,11 +1983,88 @@ TEST_F(ManifestBoxEncoderTest,
   ManifestBoxEncoder manifest_box_encoder(
       &assertion_reference, &generator_info_, &claim_signer,
       &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
-      hasher_factory_.algorithm());
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
 
   EXPECT_THAT(Encode(manifest_box_encoder),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("content type must be JSON")));
+}
+
+// Returns the number of non-overlapping occurrences of `needle` in `haystack`.
+int CountOccurrences(absl::string_view haystack, absl::string_view needle) {
+  int count = 0;
+  for (size_t pos = haystack.find(needle); pos != absl::string_view::npos;
+       pos = haystack.find(needle, pos + needle.size())) {
+    ++count;
+  }
+  return count;
+}
+
+TEST_F(ManifestBoxEncoderTest, SaltsAllAssertionsWithSaltGenerator) {
+  constexpr absl::string_view kSalt = "0123456789abcdef";
+  FakeSaltGenerator salt_generator{std::string(kSalt)};
+  GatheredAssertion gathered;
+  gathered.set_label("com.example.gathered");
+  gathered.set_data("{}");
+  gathered.set_content_type(GatheredAssertion::CONTENT_TYPE_JSON);
+  ManifestBox manifest_box = CreateMinimalManifestBox();
+  manifest_box.gathered_assertions = {gathered};
+  AssertionReferencer assertion_reference(&hasher_factory_);
+  LocalClaimSigner claim_signer(crypto_writer_.get(), &hasher_factory_);
+  ManifestBoxEncoder manifest_box_encoder(
+      &assertion_reference, &generator_info_, &claim_signer,
+      &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
+      hasher_factory_.algorithm(), &salt_generator);
+
+  absl::StatusOr<jumbf::BuiltSuperBox> built_manifest_store_box =
+      Encode(manifest_box_encoder);
+  ABSL_ASSERT_OK(built_manifest_store_box);
+  std::string manifest_store_bytes(
+      std::move(*built_manifest_store_box).AsCord());
+
+  // Hard binding, actions and gathered assertions each get one C2PA salt box
+  // ('c2sh') containing the salt.
+  EXPECT_EQ(CountOccurrences(manifest_store_bytes, "c2sh"), 3);
+  EXPECT_EQ(CountOccurrences(manifest_store_bytes, kSalt), 3);
+  // Salted assertions must still validate.
+  absl::StatusOr<std::unique_ptr<PartialValidationResultProto>> validated =
+      ValidateManifestStore(manifest_store_bytes);
+  ABSL_ASSERT_OK(validated);
+  EXPECT_THAT((*validated)->active_manifest().validation().failures(),
+              IsEmpty());
+}
+
+TEST_F(ManifestBoxEncoderTest, DoesNotSaltAssertionsWithNoOpSaltGenerator) {
+  ManifestBox manifest_box = CreateMinimalManifestBox();
+  AssertionReferencer assertion_reference(&hasher_factory_);
+  LocalClaimSigner claim_signer(crypto_writer_.get(), &hasher_factory_);
+  ManifestBoxEncoder manifest_box_encoder(
+      &assertion_reference, &generator_info_, &claim_signer,
+      &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
+
+  absl::StatusOr<jumbf::BuiltSuperBox> built_manifest_store_box =
+      Encode(manifest_box_encoder);
+  ABSL_ASSERT_OK(built_manifest_store_box);
+  std::string manifest_store_bytes(
+      std::move(*built_manifest_store_box).AsCord());
+
+  // No C2PA salt box ('c2sh') is written.
+  EXPECT_EQ(CountOccurrences(manifest_store_bytes, "c2sh"), 0);
+}
+
+TEST_F(ManifestBoxEncoderTest, ReturnsErrorWhenSaltGenerationFails) {
+  FakeSaltGenerator salt_generator{absl::InternalError("salt failure")};
+  ManifestBox manifest_box = CreateMinimalManifestBox();
+  AssertionReferencer assertion_reference(&hasher_factory_);
+  LocalClaimSigner claim_signer(crypto_writer_.get(), &hasher_factory_);
+  ManifestBoxEncoder manifest_box_encoder(
+      &assertion_reference, &generator_info_, &claim_signer,
+      &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
+      hasher_factory_.algorithm(), &salt_generator);
+
+  EXPECT_THAT(Encode(manifest_box_encoder),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("salt failure")));
 }
 
 }  // namespace

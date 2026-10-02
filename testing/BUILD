@@ -242,7 +242,7 @@ cc_library(
     srcs = ["jumbf_utils.cc"],
     hdrs = ["jumbf_utils.h"],
     deps = [
-        "//assertion:assertion_encoder",
+        "//assertion:assertion_cbor_encoder",
         "//constants:labels",
         "//crypto:hash",
         "//crypto/default:hasher",

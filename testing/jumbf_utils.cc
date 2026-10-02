@@ -28,7 +28,7 @@
 #include "absl/status/status_matchers.h"  // IWYU pragma: keep
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
-#include "assertion/assertion_encoder.h"
+#include "assertion/assertion_cbor_encoder.h"
 #include "constants/labels.h"
 #include "crypto/default/hasher.h"
 #include "crypto/hash.h"
@@ -126,7 +126,7 @@ std::string EncodeClaimSignatureBox(absl::string_view cbor) {
 }
 
 std::string EncodeAssertionBoxOrDie(const Assertion& assertion,
-                                    const AssertionEncoder& encoder) {
+                                    const AssertionCborEncoder& encoder) {
   auto assertion_cbor = encoder.ToCbor(assertion);
   ABSL_CHECK_OK(assertion_cbor);
   std::string assertion_cbor_box =

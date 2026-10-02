@@ -13,11 +13,42 @@
 # limitations under the License.
 #
 
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 
 package(default_visibility = ["//visibility:public"])
 
 cc_library(
     name = "salt_generator",
+    srcs = ["salt_generator.cc"],
     hdrs = ["salt_generator.h"],
+    deps = [
+        "@abseil-cpp//absl/base:no_destructor",
+        "@abseil-cpp//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "random_salt_generator",
+    srcs = ["random_salt_generator.cc"],
+    hdrs = ["random_salt_generator.h"],
+    deps = [
+        ":salt_generator",
+        "@abseil-cpp//absl/base:no_destructor",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@boringssl//:crypto",
+    ],
+)
+
+cc_test(
+    name = "random_salt_generator_test",
+    srcs = ["random_salt_generator_test.cc"],
+    deps = [
+        ":random_salt_generator",
+        ":salt_generator",
+        "@abseil-cpp//absl/container:flat_hash_set",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
 )

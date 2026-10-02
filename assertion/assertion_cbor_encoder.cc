@@ -13,19 +13,14 @@
 // limitations under the License.
 //
 
-#include "assertion/assertion_encoder.h"
-
-#include <utility>
+#include "assertion/assertion_cbor_encoder.h"
 
 #include "absl/base/no_destructor.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/cord.h"
-#include "absl/strings/string_view.h"
 #include "cbor/options.h"
-#include "jumbf/box_builder.h"
-#include "jumbf/constants.h"
 #include "proto/actions_assertion.cbor.h"
 #include "proto/actions_assertion.pb.h"
 #include "proto/assertion.pb.h"
@@ -54,7 +49,7 @@ absl::StatusOr<absl::Cord> EncodeProtoToCbor(
 
 }  // namespace
 
-absl::StatusOr<absl::Cord> StandardAssertionEncoder::ToCbor(
+absl::StatusOr<absl::Cord> StandardAssertionCborEncoder::ToCbor(
     const Assertion& assertion) const {
   if (assertion.has_actions()) {
     return EncodeProtoToCbor(assertion.actions(), options_);
@@ -80,18 +75,8 @@ absl::StatusOr<absl::Cord> StandardAssertionEncoder::ToCbor(
   return absl::InvalidArgumentError("Assertion not supported.");
 }
 
-absl::StatusOr<jumbf::BuiltSuperBox> AssertionEncoder::ToJumbf(
-    const Assertion& assertion) const {
-  ABSL_ASSIGN_OR_RETURN(absl::Cord cbor_data, ToCbor(assertion));
-  jumbf::SuperBoxBuilder assertion_builder(
-      jumbf::kCborBoxTypeUuid, {.label = absl::Cord(assertion.label())});
-  ABSL_RETURN_IF_ERROR(
-      assertion_builder.AddContent(jumbf::kCborBoxType, std::move(cbor_data)));
-  return std::move(assertion_builder).Finalize();  // NOLINT: rvalue method call
-}
-
-const AssertionEncoder& GetAssertionEncoder() {
-  static const absl::NoDestructor<StandardAssertionEncoder> encoder;
+const AssertionCborEncoder& GetAssertionCborEncoder() {
+  static const absl::NoDestructor<StandardAssertionCborEncoder> encoder;
   return *encoder;
 }
 

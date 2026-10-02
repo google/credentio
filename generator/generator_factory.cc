@@ -23,7 +23,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "assertion/assertion_encoder.h"
+#include "assertion/assertion_cbor_encoder.h"
 #include "async/async_context.h"
 #include "claim/claim_cbor_encoder.h"
 #include "claim/generator.h"
@@ -33,6 +33,7 @@
 #include "generator/generator.h"
 #include "generator/generator_impl.h"
 #include "generator/generator_options.h"
+#include "salt/salt_generator.h"
 
 namespace credentio {
 namespace {
@@ -112,11 +113,12 @@ absl::StatusOr<std::unique_ptr<ManifestStoreGenerator>> CreateGenerator(
           .claim_signer = claim_signer,
           .assertion_cbor_encoder = options.assertion_cbor_encoder
                                         ? options.assertion_cbor_encoder
-                                        : &GetAssertionEncoder(),
+                                        : &GetAssertionCborEncoder(),
           .claim_cbor_encoder = options.claim_cbor_encoder
                                     ? options.claim_cbor_encoder
                                     : &GetClaimCborEncoder(),
           .hash_factory = hash_factory,
+          .salt_generator = options.salt_generator,
       }));
   return std::make_unique<ManifestStoreGeneratorImpl>(
       std::move(manifest_assembler), std::move(manifest_encoder),
@@ -133,6 +135,9 @@ absl::Status ValidateOptions(const GeneratorOptions& options) {
   }
   if (options.uuid_generator == nullptr) {
     return absl::InvalidArgumentError("uuid_generator is required");
+  }
+  if (options.salt_generator == nullptr) {
+    return absl::InvalidArgumentError("salt_generator is required");
   }
   if (options.hash_factory == nullptr) {
     return absl::InvalidArgumentError("hash_factory is required");

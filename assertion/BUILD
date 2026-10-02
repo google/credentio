@@ -90,13 +90,11 @@ cc_test(
 )
 
 cc_library(
-    name = "assertion_encoder",
-    srcs = ["assertion_encoder.cc"],
-    hdrs = ["assertion_encoder.h"],
+    name = "assertion_cbor_encoder",
+    srcs = ["assertion_cbor_encoder.cc"],
+    hdrs = ["assertion_cbor_encoder.h"],
     deps = [
         "//cbor",
-        "//jumbf:box_builder",
-        "//jumbf:constants",
         "//proto:actions_assertion_cbor_proto",
         "//proto:actions_assertion_cc_proto",
         "//proto:assertion_cc_proto",
@@ -116,20 +114,16 @@ cc_library(
         "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings:cord",
-        "@abseil-cpp//absl/strings:string_view",
     ],
 )
 
 cc_test(
-    name = "assertion_encoder_test",
-    srcs = ["assertion_encoder_test.cc"],
+    name = "assertion_cbor_encoder_test",
+    srcs = ["assertion_cbor_encoder_test.cc"],
     deps = [
-        ":assertion_encoder",
-        ":assertion_parser",
+        ":assertion_cbor_encoder",
         "//cbor",
         "//cbor:parse",
-        "//jumbf:box",
-        "//jumbf:parse",
         "//proto:actions_assertion_cbor_proto",
         "//proto:actions_assertion_cc_proto",
         "//proto:assertion_cc_proto",
@@ -142,13 +136,8 @@ cc_test(
         "//proto:ingredient_assertion_cbor_proto",
         "//proto:ingredient_assertion_cc_proto",
         "//testing:proto_test_utils",
-        "//testing:test_validation_tracker",
-        "@abseil-cpp//absl/log:check",
         "@abseil-cpp//absl/status",
-        "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:status_matchers",
-        "@abseil-cpp//absl/strings",
-        "@abseil-cpp//absl/strings:string_view",
         "@googletest//:gtest_main",
     ],
 )

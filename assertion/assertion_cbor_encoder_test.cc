@@ -13,27 +13,16 @@
 // limitations under the License.
 //
 
-#include "assertion/assertion_encoder.h"
+#include "assertion/assertion_cbor_encoder.h"
 
-#include <memory>
-#include <optional>
 #include <string>
-#include <utility>
 
-#include "absl/log/check.h"
 #include "absl/status/status.h"
-#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
-#include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
-#include "absl/strings/string_view.h"
-#include "assertion/assertion_parser.h"
 #include "cbor/cbor.h"
 #include "cbor/parse.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "jumbf/box.h"
-#include "jumbf/parse.h"
 #include "proto/actions_assertion.cbor.h"
 #include "proto/actions_assertion.pb.h"
 #include "proto/assertion.pb.h"
@@ -46,7 +35,6 @@
 #include "proto/ingredient_assertion.cbor.h"
 #include "proto/ingredient_assertion.pb.h"
 #include "testing/proto_test_utils.h"
-#include "testing/test_validation_tracker.h"
 
 namespace credentio {
 
@@ -59,18 +47,18 @@ using ::credentio_testing::EqualsProto;
 using ::credentio_testing::ParseTextProtoOrDie;
 using ::testing::HasSubstr;
 
-TEST(AssertionEncoderTest, UnsupportedAssertionToEncode) {
+TEST(AssertionCborEncoderTest, UnsupportedAssertionToEncode) {
   auto assertion = ParseTextProtoOrDie<Assertion>(R"pb(
     label: "unsupported_assertion"
   )pb");
 
-  StandardAssertionEncoder encoder;
+  StandardAssertionCborEncoder encoder;
   EXPECT_THAT(encoder.ToCbor(assertion),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("Assertion not supported.")));
 }
 
-TEST(AssertionEncoderTest, EncodeAction) {
+TEST(AssertionCborEncoderTest, EncodeAction) {
   auto assertion = ParseTextProtoOrDie<Assertion>(R"pb(
     label: "c2pa.actions.v2"
     actions {
@@ -126,7 +114,7 @@ TEST(AssertionEncoderTest, EncodeAction) {
     }
   )pb");
 
-  StandardAssertionEncoder encoder;
+  StandardAssertionCborEncoder encoder;
   auto cbor = encoder.ToCbor(assertion);
   ABSL_ASSERT_OK(cbor);
   std::string cbor_string(*cbor);
@@ -140,7 +128,7 @@ TEST(AssertionEncoderTest, EncodeAction) {
   EXPECT_THAT(result, EqualsProto(assertion.actions()));
 }
 
-TEST(AssertionEncoderTest, EncodeBmffBasedHash) {
+TEST(AssertionCborEncoderTest, EncodeBmffBasedHash) {
   auto assertion = ParseTextProtoOrDie<Assertion>(R"pb(
     label: "c2pa.hash.bmff.v3"
     bmff_based_hash {
@@ -163,7 +151,7 @@ TEST(AssertionEncoderTest, EncodeBmffBasedHash) {
     }
   )pb");
 
-  StandardAssertionEncoder encoder;
+  StandardAssertionCborEncoder encoder;
   auto cbor = encoder.ToCbor(assertion);
   ABSL_ASSERT_OK(cbor);
   std::string cbor_string(*cbor);
@@ -177,7 +165,7 @@ TEST(AssertionEncoderTest, EncodeBmffBasedHash) {
   EXPECT_THAT(result, EqualsProto(assertion.bmff_based_hash()));
 }
 
-TEST(AssertionEncoderTest, EncodeDataHash) {
+TEST(AssertionCborEncoderTest, EncodeDataHash) {
   auto assertion = ParseTextProtoOrDie<Assertion>(R"pb(
     label: "c2pa.hash.data"
     data_hash {
@@ -191,7 +179,7 @@ TEST(AssertionEncoderTest, EncodeDataHash) {
     }
   )pb");
 
-  StandardAssertionEncoder encoder;
+  StandardAssertionCborEncoder encoder;
   auto cbor = encoder.ToCbor(assertion);
   ABSL_ASSERT_OK(cbor);
   std::string cbor_string(*cbor);
@@ -211,7 +199,7 @@ TEST(AssertionEncoderTest, EncodeDataHash) {
   EXPECT_THAT(actual, EqualsProto(expected));
 }
 
-TEST(AssertionEncoderTest, EncodeIngredientAssertion) {
+TEST(AssertionCborEncoderTest, EncodeIngredientAssertion) {
   auto assertion = ParseTextProtoOrDie<Assertion>(R"pb(
     label: "c2pa.ingredient.v3"
     ingredient_v3 {
@@ -289,7 +277,7 @@ TEST(AssertionEncoderTest, EncodeIngredientAssertion) {
     }
   )pb");
 
-  StandardAssertionEncoder encoder;
+  StandardAssertionCborEncoder encoder;
   auto cbor = encoder.ToCbor(assertion);
   ABSL_ASSERT_OK(cbor);
   std::string cbor_string(*cbor);
@@ -303,7 +291,7 @@ TEST(AssertionEncoderTest, EncodeIngredientAssertion) {
   EXPECT_THAT(result, EqualsProto(assertion.ingredient_v3()));
 }
 
-TEST(AssertionEncoderTest, EncodeBoxesHash) {
+TEST(AssertionCborEncoderTest, EncodeBoxesHash) {
   auto assertion = ParseTextProtoOrDie<Assertion>(R"pb(
     label: "c2pa.hash.boxes"
     boxes_hash {
@@ -314,7 +302,7 @@ TEST(AssertionEncoderTest, EncodeBoxesHash) {
     }
   )pb");
 
-  StandardAssertionEncoder encoder;
+  StandardAssertionCborEncoder encoder;
   auto cbor = encoder.ToCbor(assertion);
   ABSL_ASSERT_OK(cbor);
   std::string cbor_string(*cbor);
@@ -328,50 +316,8 @@ TEST(AssertionEncoderTest, EncodeBoxesHash) {
   EXPECT_THAT(result, EqualsProto(assertion.boxes_hash()));
 }
 
-TEST(GetAssertionEncoderTest, ReturnsSameInstance) {
-  EXPECT_EQ(&GetAssertionEncoder(), &GetAssertionEncoder());
-}
-
-absl::StatusOr<Assertion> ParseAssertionBox(absl::string_view assertion_data) {
-  ABSL_ASSIGN_OR_RETURN(auto assertion_box,
-                        jumbf::ConsumeSuperBox(&assertion_data, 9));
-  if (assertion_box.contents.size() != 1) {
-    return absl::InvalidArgumentError(absl::StrCat(
-        "the content size is not 1, but ", assertion_box.contents.size()));
-  }
-  AssertionParser parser;
-  TestValidationTracker validation_tracker;
-  std::optional<Assertion> assertion =
-      parser.ParseCbor(assertion_box.description.label.value_or(""),
-                       assertion_box.contents[0].Get<jumbf::CborBox>().payload,
-                       validation_tracker.tracker());
-  if (!assertion.has_value()) {
-    return absl::InvalidArgumentError(
-        absl::StrJoin(validation_tracker.GetFailures(), ";"));
-  }
-  return assertion.value();
-}
-
-TEST(AssertionEncoderTest, ToJumbf) {
-  StandardAssertionEncoder encoder;
-  auto assertion = ParseTextProtoOrDie<Assertion>(R"pb(
-    label: "c2pa.actions.v2"
-    actions {
-      actions {
-        action: "c2pa.created"
-        software_agent { name: "test generator" }
-        description: "created for testing"
-        digital_source_type: "https://cv.iptc.org/newscodes/digitalsourcetype/computationalCapture"
-      }
-    }
-  )pb");
-  auto assertion_box = encoder.ToJumbf(assertion);
-  ABSL_ASSERT_OK(assertion_box);
-  auto serialized = std::move(*assertion_box).AsCord();
-
-  auto parsed_assertion = ParseAssertionBox(serialized.Flatten());
-  ABSL_ASSERT_OK(parsed_assertion);
-  EXPECT_THAT(*parsed_assertion, EqualsProto(assertion));
+TEST(GetAssertionCborEncoderTest, ReturnsSameInstance) {
+  EXPECT_EQ(&GetAssertionCborEncoder(), &GetAssertionCborEncoder());
 }
 
 }  // namespace

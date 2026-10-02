@@ -27,7 +27,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/cord.h"
-#include "assertion/assertion_encoder.h"
+#include "assertion/assertion_cbor_encoder.h"
 #include "assertion/assertion_referencer.h"
 #include "claim/claim_cbor_encoder.h"
 #include "claim/manifest_box.h"
@@ -40,6 +40,7 @@
 #include "proto/generator_info.pb.h"
 #include "proto/hashed_uri.pb.h"
 #include "proto/multi_asset_hash_assertion.pb.h"
+#include "salt/salt_generator.h"
 
 namespace credentio {
 
@@ -54,9 +55,10 @@ class ManifestBoxEncoder {
       const AssertionReferencer* absl_nonnull assertion_reference,
       const GeneratorInfo* absl_nonnull generator_info,
       const ClaimSigner* absl_nonnull claim_signer,
-      const AssertionEncoder* absl_nonnull assertion_cbor_encoder,
+      const AssertionCborEncoder* absl_nonnull assertion_cbor_encoder,
       const ClaimCborEncoder* absl_nonnull claim_cbor_encoder,
-      ManifestBox* absl_nonnull manifest, HashAlgorithm hash_algorithm)
+      ManifestBox* absl_nonnull manifest, HashAlgorithm hash_algorithm,
+      const SaltGenerator* absl_nonnull salt_generator)
       : assertion_reference_(*ABSL_DIE_IF_NULL(assertion_reference)),
         generator_info_(*ABSL_DIE_IF_NULL(generator_info)),
         claim_signer_(*ABSL_DIE_IF_NULL(claim_signer)),
@@ -64,8 +66,9 @@ class ManifestBoxEncoder {
                           {.label = absl::Cord(manifest->label)}),
         manifest_(*ABSL_DIE_IF_NULL(manifest)),
         hash_algorithm_(hash_algorithm),
-        assertion_encoder_(*ABSL_DIE_IF_NULL(assertion_cbor_encoder)),
-        claim_cbor_encoder_(*ABSL_DIE_IF_NULL(claim_cbor_encoder)) {}
+        assertion_cbor_encoder_(*ABSL_DIE_IF_NULL(assertion_cbor_encoder)),
+        claim_cbor_encoder_(*ABSL_DIE_IF_NULL(claim_cbor_encoder)),
+        salt_generator_(*ABSL_DIE_IF_NULL(salt_generator)) {}
 
   // Encodes the manifest to a JUMBF-type box.
   // Consumes the provided ManifestBox.
@@ -79,7 +82,8 @@ class ManifestBoxEncoder {
 
  private:
   // Encodes the given assertion and adds it to assertion_boxes_,
-  // assertion_hashed_uris_, and assertion_url_to_index_.
+  // assertion_hashed_uris_, and assertion_url_to_index_. The assertion box is
+  // salted with salt_generator_.
   absl::Status AddAssertion(Assertion& assertion);
 
   // Populates hashes for hashed URIs in the given actions assertion, then adds
@@ -126,8 +130,9 @@ class ManifestBoxEncoder {
   // Needed for resolving references between assertions.
   absl::flat_hash_map<std::string, size_t> assertion_url_to_index_;
   HashAlgorithm hash_algorithm_;
-  const AssertionEncoder& assertion_encoder_;
+  const AssertionCborEncoder& assertion_cbor_encoder_;
   const ClaimCborEncoder& claim_cbor_encoder_;
+  const SaltGenerator& salt_generator_;
 };
 }  // namespace credentio
 

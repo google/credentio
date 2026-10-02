@@ -23,7 +23,7 @@
 #include "absl/log/die_if_null.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "assertion/assertion_encoder.h"
+#include "assertion/assertion_cbor_encoder.h"
 #include "assertion/assertion_referencer.h"
 #include "async/async_context.h"
 #include "claim/claim_cbor_encoder.h"
@@ -41,6 +41,7 @@
 #include "proto/generator_info.pb.h"
 #include "proto/hashed_uri.pb.h"
 #include "proto/manifest.pb.h"
+#include "salt/salt_generator.h"
 
 namespace credentio {
 namespace {
@@ -71,13 +72,15 @@ class ManifestEncoderImpl : public ManifestEncoder {
       GeneratorInfo generator_info,
       const HasherFactory* absl_nonnull hash_factory,
       ClaimSigner* absl_nonnull claim_signer,
-      const AssertionEncoder* absl_nonnull assertion_cbor_encoder,
-      const ClaimCborEncoder* absl_nonnull claim_cbor_encoder)
+      const AssertionCborEncoder* absl_nonnull assertion_cbor_encoder,
+      const ClaimCborEncoder* absl_nonnull claim_cbor_encoder,
+      const SaltGenerator* absl_nonnull salt_generator)
       : generator_info_(std::move(generator_info)),
         hash_factory_(*ABSL_DIE_IF_NULL(hash_factory)),
         claim_signer_(*ABSL_DIE_IF_NULL(claim_signer)),
         assertion_cbor_encoder_(*ABSL_DIE_IF_NULL(assertion_cbor_encoder)),
-        claim_cbor_encoder_(*ABSL_DIE_IF_NULL(claim_cbor_encoder)) {}
+        claim_cbor_encoder_(*ABSL_DIE_IF_NULL(claim_cbor_encoder)),
+        salt_generator_(*ABSL_DIE_IF_NULL(salt_generator)) {}
 
   void Encode(ManifestBox* absl_nonnull manifest,
               const GenerateManifestStoreOptions& options, AsyncContext context,
@@ -88,7 +91,7 @@ class ManifestEncoderImpl : public ManifestEncoder {
     auto manifest_box_encoder = std::make_shared<ManifestBoxEncoder>(
         assertion_reference.get(), &generator_info_, &claim_signer_,
         &assertion_cbor_encoder_, &claim_cbor_encoder_, manifest,
-        hash_factory_.algorithm());
+        hash_factory_.algorithm(), &salt_generator_);
     manifest_box_encoder->Encode(
         ToClaimSignerOptions(options, std::move(context)),
         [assertion_reference, manifest_box_encoder, cb = std::move(cb)](
@@ -101,8 +104,9 @@ class ManifestEncoderImpl : public ManifestEncoder {
   GeneratorInfo generator_info_;
   const HasherFactory& hash_factory_;
   ClaimSigner& claim_signer_;
-  const AssertionEncoder& assertion_cbor_encoder_;
+  const AssertionCborEncoder& assertion_cbor_encoder_;
   const ClaimCborEncoder& claim_cbor_encoder_;
+  const SaltGenerator& salt_generator_;
 };
 }  // namespace
 
@@ -116,6 +120,7 @@ absl::StatusOr<std::unique_ptr<ManifestEncoder>> CreateManifestEncoder(
     const CreateManifestEncoderOptions& options) {
   return std::make_unique<ManifestEncoderImpl>(
       options.generator_info, options.hash_factory, options.claim_signer,
-      options.assertion_cbor_encoder, options.claim_cbor_encoder);
+      options.assertion_cbor_encoder, options.claim_cbor_encoder,
+      options.salt_generator);
 }
 }  // namespace credentio

@@ -26,7 +26,7 @@
 #include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/notification.h"
-#include "assertion/assertion_encoder.h"
+#include "assertion/assertion_cbor_encoder.h"
 #include "async/async_context.h"
 #include "claim/claim_cbor_encoder.h"
 #include "claim/generator.h"
@@ -57,6 +57,7 @@
 #include "proto/manifest.pb.h"
 #include "proto/signature_info.pb.h"
 #include "proto/validation_result.pb.h"
+#include "salt/salt_generator.h"
 #include "testing/create_test_crypto_write_handler.h"
 #include "testing/manifest_store_test_utils.h"
 #include "testing/proto_test_utils.h"
@@ -210,9 +211,10 @@ class ManifestStoreGeneratorTest : public testing::Test {
         CreateManifestEncoder({
             .generator_info = generator_info_,
             .claim_signer = claim_signer_.get(),
-            .assertion_cbor_encoder = &GetAssertionEncoder(),
+            .assertion_cbor_encoder = &GetAssertionCborEncoder(),
             .claim_cbor_encoder = &GetClaimCborEncoder(),
             .hash_factory = &hash_factory_,
+            .salt_generator = &SaltGenerator::NoOp(),
         });
     ABSL_CHECK_OK(manifest_encoder);
 

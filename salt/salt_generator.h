@@ -19,10 +19,12 @@
 #include <cstddef>
 #include <string>
 
+#include "absl/status/statusor.h"
+
 namespace credentio {
 
-// Default salt length in bytes (128 bits of entropy) per C2PA specification
-// Section 8.3.1.3 and Section 8.4.2.3.
+// Default salt length in bytes (128 bits of entropy). C2PA specification v2.2
+// Section 8.4.2.3 allows salts of 16 or 32 bytes.
 inline constexpr size_t kDefaultSaltLength = 16;
 
 // Abstract interface for generating assertion salt bytes.
@@ -34,8 +36,13 @@ class SaltGenerator {
  public:
   virtual ~SaltGenerator() = default;
 
-  // Generates random salt bytes of length `kDefaultSaltLength`.
-  virtual std::string Generate() const = 0;
+  // Returns a generator that produces empty salts, i.e. assertions are not
+  // salted.
+  static const SaltGenerator& NoOp();
+
+  // Generates random salt bytes of length `kDefaultSaltLength`. An empty result
+  // means no salt. Returns an error if a salt cannot be generated.
+  virtual absl::StatusOr<std::string> Generate() const = 0;
 };
 
 }  // namespace credentio
