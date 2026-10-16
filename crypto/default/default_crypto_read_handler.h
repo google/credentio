@@ -18,6 +18,7 @@
 
 #include <memory>
 
+#include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
 #include "absl/time/clock_interface.h"
@@ -62,7 +63,7 @@ struct DefaultCryptoReadHandlerOptions {
 
 // Creates an implementation of CryptoReadHandler intended for use in
 // production. It uses Tink, BoringSSL, and SimpleCmsParser.
-absl::StatusOr<std::unique_ptr<CryptoReadHandler>>
+absl::StatusOr<std::unique_ptr<CryptoReadHandler> absl_nonnull>
 CreateDefaultCryptoReadHandler(const DefaultCryptoReadHandlerOptions& options);
 
 }  // namespace credentio

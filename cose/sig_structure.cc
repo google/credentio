@@ -104,7 +104,7 @@ absl::StatusOr<SigningAlgorithm> GetSigningAlgorithm(cbor::MapView headers) {
     case -8:
       return SigningAlgorithm::kEdDsa;
   }
-  return absl::InvalidArgumentError(
+  return absl::UnimplementedError(
       absl::StrCat("unsupported COSE algorithm: ", *alg));
 }
 

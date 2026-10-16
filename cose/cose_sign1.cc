@@ -306,6 +306,12 @@ std::optional<SignatureInfo> CoseSign1Verifier::Verify(
   // STEP 0: Get the certificate chain and parse the certificates.
   auto protected_headers = DecodeProtectedHeader(cose_sign1.protected_header);
   if (!protected_headers.ok()) {
+    if (absl::IsUnimplemented(protected_headers.status())) {
+      RecordStatus(status_set, FailureStatusCode::kAlgorithmUnsupported,
+                   {.url = kClaimSignatureLabel,
+                    .explanation = protected_headers.status().message()});
+      return std::nullopt;
+    }
     return RecordInvalidSigningCredential(
         absl::StrCat("cannot decode protected header: ",
                      protected_headers.status().message()),
@@ -414,7 +420,7 @@ std::optional<SignatureInfo> CoseSign1Verifier::Verify(
   // STEP 4: Verify the signature.
   if (options_.verify_signature) {
     auto signing_algorithm = protected_headers->alg;
-    if (absl::Status status = (*certs)->VerifySignature(
+    if (absl::Status status = (*certs)->VerifyCoseSignature(
             cose_sign1.signature,
             ConstructSigStructure(cose_sign1.protected_header, external_payload,
                                   "Signature1"),

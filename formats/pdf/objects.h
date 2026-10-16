@@ -23,6 +23,7 @@
 #include <ostream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -164,6 +165,10 @@ struct Object {
     friend std::ostream& operator<<(std::ostream& os,
                                     const IndirectReference& r) {
       return os << r.object_number << " " << r.generation_number << " R";
+    }
+    template <typename H>
+    friend H AbslHashValue(H h, const IndirectReference& r) {
+      return H::combine(std::move(h), r.object_number, r.generation_number);
     }
   };
 

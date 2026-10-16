@@ -40,8 +40,10 @@ namespace credentio {
 namespace {
 
 // Matches the cross-reference table offset in the trailer. See ISO 32000-2
-// Section 7.5.5
-static constexpr LazyRE2 kXrefOffsetPattern = {R"(startxref\s(\d+)\s%%EOF)"};
+// Section 7.5.5. Any run of white-space is accepted around the offset: this
+// covers CR LF end-of-line markers (Section 7.2.3), and readers may treat
+// end-of-line markers like other white-space.
+static constexpr LazyRE2 kXrefOffsetPattern = {R"(startxref\s+(\d+)\s+%%EOF)"};
 
 // Matches a single cross-reference entry in the cross-reference table. See ISO
 // 32000-2 Section 7.5.4
@@ -167,6 +169,22 @@ absl::Status ReadXrefTableAndTrailer(
 
   return absl::OkStatus();
 }
+
+// Returns an error if `obj`, read at `offset`, is not the object `ref` that the
+// cross-reference table lists at that offset.
+absl::Status CheckObjectHeader(const IndirectObject& obj,
+                               const Object::IndirectReference& ref,
+                               uint64_t offset) {
+  if (obj.object_number != ref.object_number ||
+      obj.generation_number != ref.generation_number) {
+    return absl::InvalidArgumentError(absl::Substitute(
+        "Object mismatch at offset $0: the cross-reference table expects "
+        "object $1 $2 but found object $3 $4",
+        offset, ref.object_number, ref.generation_number, obj.object_number,
+        obj.generation_number));
+  }
+  return absl::OkStatus();
+}
 }  // namespace
 
 absl::StatusOr<std::unique_ptr<PdfReader>> PdfReader::Create(
@@ -238,6 +256,8 @@ absl::StatusOr<IndirectObject> PdfReader::Next() {
       !status.ok()) {
     return status;
   }
+  ABSL_RETURN_IF_ERROR(
+      CheckObjectHeader(obj, current_it_->first, current_it_->second));
   ++current_it_;
   return obj;
 }
@@ -284,6 +304,7 @@ absl::StatusOr<IndirectObject> PdfReader::GetObject(
       !status.ok()) {
     return status;
   }
+  ABSL_RETURN_IF_ERROR(CheckObjectHeader(obj, ref, offset));
   return obj;
 }
 

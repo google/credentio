@@ -206,7 +206,7 @@ absl::Status X509Certificate::IsValidC2paCertificate(bool is_leaf) const {
   return ComplianceChecker::IsValidC2paCertificate(cert_.get(), is_leaf);
 }
 
-absl::Status X509Certificate::VerifySignature(
+absl::Status X509Certificate::VerifyCoseSignature(
     absl::string_view signature, absl::string_view data,
     SigningAlgorithm algorithm) const {
   static const absl::NoDestructor<absl::Status> registration_status(
@@ -373,8 +373,7 @@ absl::StatusOr<BigInteger> GetPublicExponent(EVP_PKEY& pub_key) {
   return BigInteger(e_bytes);
 }
 
-absl::StatusOr<std::pair<EcdsaParameters, EcdsaParameters>> GetEcdsaParameters(
-    SigningAlgorithm algorithm) {
+absl::StatusOr<EcdsaParameters> GetEcdsaParameters(SigningAlgorithm algorithm) {
   EcdsaParameters::HashType hash_type;
   EcdsaParameters::CurveType curve_type;
   switch (algorithm) {
@@ -394,23 +393,13 @@ absl::StatusOr<std::pair<EcdsaParameters, EcdsaParameters>> GetEcdsaParameters(
       return absl::InvalidArgumentError(
           absl::StrCat("Invalid signing algorithm: ", algorithm));
   }
-  ABSL_ASSIGN_OR_RETURN(
-      EcdsaParameters der_ecdsa_params,
-      EcdsaParameters::Builder()
-          .SetCurveType(curve_type)
-          .SetHashType(hash_type)
-          .SetSignatureEncoding(EcdsaParameters::SignatureEncoding::kDer)
-          .SetVariant(EcdsaParameters::Variant::kNoPrefix)
-          .Build());
-  ABSL_ASSIGN_OR_RETURN(
-      EcdsaParameters ieee_ecdsa_params,
-      EcdsaParameters::Builder()
-          .SetCurveType(curve_type)
-          .SetHashType(hash_type)
-          .SetSignatureEncoding(EcdsaParameters::SignatureEncoding::kIeeeP1363)
-          .SetVariant(EcdsaParameters::Variant::kNoPrefix)
-          .Build());
-  return std::make_pair(ieee_ecdsa_params, der_ecdsa_params);
+  // COSE requires IEEE P1363 encoding.
+  return EcdsaParameters::Builder()
+      .SetCurveType(curve_type)
+      .SetHashType(hash_type)
+      .SetSignatureEncoding(EcdsaParameters::SignatureEncoding::kIeeeP1363)
+      .SetVariant(EcdsaParameters::Variant::kNoPrefix)
+      .Build();
 }
 
 }  // namespace
@@ -443,9 +432,9 @@ X509Certificate::GetPemKeyParams(SigningAlgorithm algorithm) const {
     case SigningAlgorithm::kEs256:
     case SigningAlgorithm::kEs384:
     case SigningAlgorithm::kEs512: {
-      ABSL_ASSIGN_OR_RETURN(auto params, GetEcdsaParameters(algorithm));
-      return std::vector<X509Certificate::TinkKeyParameters>{params.first,
-                                                             params.second};
+      ABSL_ASSIGN_OR_RETURN(EcdsaParameters params,
+                            GetEcdsaParameters(algorithm));
+      return std::vector<X509Certificate::TinkKeyParameters>{params};
     }
     case SigningAlgorithm::kEdDsa: {
       ABSL_ASSIGN_OR_RETURN(

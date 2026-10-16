@@ -191,7 +191,32 @@ TEST_P(PdfWriterInvalidSizeTest, RejectsInvalidManifestStoreSize) {
 }
 
 INSTANTIATE_TEST_SUITE_P(PdfWriterInvalidSizeTests, PdfWriterInvalidSizeTest,
-                         ::testing::Values(-5, 0, 100LL * 1024 * 1024 + 1));
+                         ::testing::Values(-5, 0, 10LL * 1024 * 1024 + 1));
+
+TEST(PdfWriterMaxSizeTest, LargestManifestStoreCanBeReadBack) {
+  constexpr int64_t kMaxManifestStoreSize = 10 * 1024 * 1024;
+  FakeManifestStoreGenerator generator(std::string(kMaxManifestStoreSize, 'x'));
+  PdfWriter writer(&generator);
+  GenerateManifestStoreRequest request;
+  request.mutable_actions()
+      ->mutable_created()
+      ->mutable_action_metadata()
+      ->set_description("test only");
+  riegeli::StringReader source(kTestPdfContent);
+  ABSL_ASSERT_OK(source.status());
+  std::string result;
+  riegeli::StringWriter destination(&result);
+  ABSL_ASSERT_OK(destination.status());
+  ABSL_ASSERT_OK(writer.Write(request, &source, &destination));
+  ASSERT_TRUE(destination.Close());
+
+  // The location covers the whole stream object, not just its data.
+  riegeli::StringReader result_reader(result);
+  EXPECT_THAT(PdfExtractor().ExtractManifestStoreLocation(result_reader, {}),
+              IsOkAndHolds(Optional(
+                  Field(&ByteRange::length,
+                        Gt(static_cast<uint64_t>(kMaxManifestStoreSize))))));
+}
 
 }  // namespace
 }  // namespace credentio

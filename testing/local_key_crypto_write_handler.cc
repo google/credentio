@@ -125,14 +125,17 @@ absl::StatusOr<std::unique_ptr<PublicKeySign>> CreateEs256Signer(
 absl::StatusOr<std::string> CreateTimeStampToken(
     HashAlgorithm hash_algorithm, absl::string_view hashed_message,
     absl::Clock& clock, const PublicKeySign& tsa_signer,
-    absl::string_view tsa_cert_pem) {
+    absl::string_view tsa_cert_pem,
+    std::optional<absl::Time> tsa_signing_time) {
   ABSL_ASSIGN_OR_RETURN(absl::string_view oid,
                         HashAlgorithmOid(hash_algorithm));
   const std::string gen_time =
       absl::FormatTime("%Y%m%d%H%M%SZ", clock.TimeNow(), absl::UTCTimeZone());
   const std::string tst_info = CreateTstInfo(gen_time, hashed_message, oid);
   return CreateTimeStampTokenEcdsa({tst_info}, tsa_signer, tsa_cert_pem,
-                                   /*embed_cert=*/true);
+                                   /*embed_cert=*/true,
+                                   /*signing_certificate_attribute=*/true,
+                                   tsa_signing_time);
 }
 
 }  // namespace
@@ -181,13 +184,14 @@ LocalKeyCryptoWriteHandler::LocalKeyCryptoWriteHandler(
     std::unique_ptr<PublicKeySign> absl_nullable tsa_signer,
     bool is_timestamping_disabled, std::vector<std::string> certificate_chain,
     std::vector<std::string> ocsp_responses, SigningAlgorithm algorithm,
-    std::string tsa_cert_pem)
+    std::string tsa_cert_pem, std::optional<absl::Time> tsa_signing_time)
     : clock_(ABSL_DIE_IF_NULL(clock)),
       signer_(std::move(signer), std::move(certificate_chain),
               std::move(ocsp_responses), clock, algorithm),
       tsa_signer_(std::move(tsa_signer)),
       is_timestamping_disabled_(is_timestamping_disabled),
-      tsa_cert_pem_(std::move(tsa_cert_pem)) {}
+      tsa_cert_pem_(std::move(tsa_cert_pem)),
+      tsa_signing_time_(tsa_signing_time) {}
 
 void LocalKeyCryptoWriteHandler::CreateTimestamp(
     HashAlgorithm hash_algorithm, std::string hashed_message,
@@ -199,7 +203,8 @@ void LocalKeyCryptoWriteHandler::CreateTimestamp(
     return;
   }
   resolver.Return(CreateTimeStampToken(hash_algorithm, hashed_message, *clock_,
-                                       *tsa_signer_, tsa_cert_pem_));
+                                       *tsa_signer_, tsa_cert_pem_,
+                                       tsa_signing_time_));
 }
 
 uint64_t LocalKeyCryptoWriteHandler::max_timestamp_byte_size(
@@ -215,7 +220,7 @@ uint64_t LocalKeyCryptoWriteHandler::max_timestamp_byte_size(
     // unusable, so crash.
     absl::StatusOr<std::string> token = CreateTimeStampToken(
         hash_algorithm, std::string(HashSizeBytes(hash_algorithm), '\0'),
-        *clock_, *tsa_signer_, tsa_cert_pem_);
+        *clock_, *tsa_signer_, tsa_cert_pem_, tsa_signing_time_);
     ABSL_CHECK_OK(token);
     it->second = token->size() + kSizeMargin;
   }

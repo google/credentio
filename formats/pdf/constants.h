@@ -43,6 +43,12 @@ constexpr absl::string_view kPdfEfKey = "EF";
 constexpr absl::string_view kPdfParamsKey = "Params";
 constexpr absl::string_view kPdfModDateKey = "ModDate";
 
+// Page and annotation dictionary constants, see ISO 32000-2 Sections 7.7.3.3
+// and 12.5.6.15.
+constexpr absl::string_view kPdfAnnotsKey = "Annots";
+constexpr absl::string_view kPdfFileAttachmentSubtype = "FileAttachment";
+constexpr absl::string_view kPdfFsKey = "FS";
+
 // C2PA Manifest file spec constants. See
 // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_adding_the_manifest_to_a_pdf.
 constexpr absl::string_view kPdfC2paManifestMimeType = "application/c2pa";

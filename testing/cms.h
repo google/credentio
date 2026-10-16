@@ -17,6 +17,7 @@
 #define THIRD_PARTY_CREDENTIO_TESTING_CMS_H_
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,7 +31,7 @@
 namespace credentio_testing {
 
 struct SignedCmsOptions {
-  absl::Time signing_time = absl::UnixEpoch();
+  std::optional<absl::Time> signing_time = std::nullopt;
   bool include_user_certificate = false;
   absl::Span<const X509* const> ca_certificates = {};
   absl::string_view extra_signed_attributes = "";

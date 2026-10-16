@@ -216,14 +216,6 @@ TEST(X509CertificateTest, GetPemKeyParamsForEcdsaKey) {
   absl::StatusOr<std::vector<X509Certificate::TinkKeyParameters>> params_es256 =
       (*x509)->GetPemKeyParams(SigningAlgorithm::kEs256);
   ABSL_ASSERT_OK(params_es256.status());
-  absl::StatusOr<EcdsaParameters> want_p256_der_ecdsa_params =
-      EcdsaParameters::Builder()
-          .SetCurveType(EcdsaParameters::CurveType::kNistP256)
-          .SetHashType(EcdsaParameters::HashType::kSha256)
-          .SetSignatureEncoding(EcdsaParameters::SignatureEncoding::kDer)
-          .SetVariant(EcdsaParameters::Variant::kNoPrefix)
-          .Build();
-  ABSL_ASSERT_OK(want_p256_der_ecdsa_params.status());
   absl::StatusOr<EcdsaParameters> want_p256_ieee_ecdsa_params =
       EcdsaParameters::Builder()
           .SetCurveType(EcdsaParameters::CurveType::kNistP256)
@@ -232,20 +224,11 @@ TEST(X509CertificateTest, GetPemKeyParamsForEcdsaKey) {
           .SetVariant(EcdsaParameters::Variant::kNoPrefix)
           .Build();
   ABSL_ASSERT_OK(want_p256_ieee_ecdsa_params.status());
-  EXPECT_THAT(*params_es256, ElementsAre(*want_p256_ieee_ecdsa_params,
-                                         *want_p256_der_ecdsa_params));
+  EXPECT_THAT(*params_es256, ElementsAre(*want_p256_ieee_ecdsa_params));
 
   absl::StatusOr<std::vector<X509Certificate::TinkKeyParameters>> params_es384 =
       (*x509)->GetPemKeyParams(SigningAlgorithm::kEs384);
   ABSL_ASSERT_OK(params_es384.status());
-  absl::StatusOr<EcdsaParameters> want_p384_der_ecdsa_params =
-      EcdsaParameters::Builder()
-          .SetCurveType(EcdsaParameters::CurveType::kNistP384)
-          .SetHashType(EcdsaParameters::HashType::kSha384)
-          .SetSignatureEncoding(EcdsaParameters::SignatureEncoding::kDer)
-          .SetVariant(EcdsaParameters::Variant::kNoPrefix)
-          .Build();
-  ABSL_ASSERT_OK(want_p384_der_ecdsa_params.status());
   absl::StatusOr<EcdsaParameters> want_p384_ieee_ecdsa_params =
       EcdsaParameters::Builder()
           .SetCurveType(EcdsaParameters::CurveType::kNistP384)
@@ -254,20 +237,11 @@ TEST(X509CertificateTest, GetPemKeyParamsForEcdsaKey) {
           .SetVariant(EcdsaParameters::Variant::kNoPrefix)
           .Build();
   ABSL_ASSERT_OK(want_p384_ieee_ecdsa_params.status());
-  EXPECT_THAT(*params_es384, ElementsAre(*want_p384_ieee_ecdsa_params,
-                                         *want_p384_der_ecdsa_params));
+  EXPECT_THAT(*params_es384, ElementsAre(*want_p384_ieee_ecdsa_params));
 
   absl::StatusOr<std::vector<X509Certificate::TinkKeyParameters>> params_es521 =
       (*x509)->GetPemKeyParams(SigningAlgorithm::kEs512);
   ABSL_ASSERT_OK(params_es521.status());
-  absl::StatusOr<EcdsaParameters> want_p521_der_ecdsa_params =
-      EcdsaParameters::Builder()
-          .SetCurveType(EcdsaParameters::CurveType::kNistP521)
-          .SetHashType(EcdsaParameters::HashType::kSha512)
-          .SetSignatureEncoding(EcdsaParameters::SignatureEncoding::kDer)
-          .SetVariant(EcdsaParameters::Variant::kNoPrefix)
-          .Build();
-  ABSL_ASSERT_OK(want_p521_der_ecdsa_params.status());
   absl::StatusOr<EcdsaParameters> want_p521_ieee_ecdsa_params =
       EcdsaParameters::Builder()
           .SetCurveType(EcdsaParameters::CurveType::kNistP521)
@@ -276,8 +250,7 @@ TEST(X509CertificateTest, GetPemKeyParamsForEcdsaKey) {
           .SetVariant(EcdsaParameters::Variant::kNoPrefix)
           .Build();
   ABSL_ASSERT_OK(want_p521_ieee_ecdsa_params.status());
-  EXPECT_THAT(*params_es521, ElementsAre(*want_p521_ieee_ecdsa_params,
-                                         *want_p521_der_ecdsa_params));
+  EXPECT_THAT(*params_es521, ElementsAre(*want_p521_ieee_ecdsa_params));
 
   EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kPs256),
               StatusIs(absl::StatusCode::kInvalidArgument,
@@ -309,8 +282,8 @@ TEST(X509CertificateTest, VerifyEdSignedData) {
   auto x509 = X509Certificate::Create(Base64Unescape(kDerEdBase64));
   ABSL_ASSERT_OK(x509.status());
   EXPECT_THAT(
-      (*x509)->VerifySignature(Base64Unescape(kEdSignatureBase64),
-                               "this is a test", SigningAlgorithm::kEdDsa),
+      (*x509)->VerifyCoseSignature(Base64Unescape(kEdSignatureBase64),
+                                   "this is a test", SigningAlgorithm::kEdDsa),
       IsOk());
 }
 
@@ -320,8 +293,8 @@ TEST(X509CertificateTest, VerifySignatureWithRsaKey) {
   // The actual signature and data don't matter for covering the lines in
   // MaybeConvertPssToRsa, as the key conversion happens before signature
   // verification. We expect a failure because the signature is invalid.
-  EXPECT_THAT((*x509)->VerifySignature("fake_signature", "fake_data",
-                                       SigningAlgorithm::kPs256),
+  EXPECT_THAT((*x509)->VerifyCoseSignature("fake_signature", "fake_data",
+                                           SigningAlgorithm::kPs256),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("Tink verification failed")));
 }
@@ -455,7 +428,7 @@ TEST(X509CertificateTest, CertificateWithoutValidPublicKey) {
   ASSERT_NE(x509, nullptr);
   X509Certificate cert(std::move(x509));
   EXPECT_THAT(
-      cert.VerifySignature("sig", "data", SigningAlgorithm::kPs256),
+      cert.VerifyCoseSignature("sig", "data", SigningAlgorithm::kPs256),
       StatusIs(absl::StatusCode::kInvalidArgument,
                HasSubstr("Certificate does not have a valid public key")));
   EXPECT_THAT(

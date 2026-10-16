@@ -202,7 +202,7 @@ TEST(SigStructureTest, ProtectedHeaderUnsupportedAlgorithm) {
   // hex for {1: -100, 33: "abcd"}
   auto cbor = absl::HexStringToBytes("a2013863214461626364");
   EXPECT_THAT(DecodeProtectedHeader(cbor),
-              StatusIs(absl::StatusCode::kInvalidArgument,
+              StatusIs(absl::StatusCode::kUnimplemented,
                        "unsupported COSE algorithm: -100"));
 }
 

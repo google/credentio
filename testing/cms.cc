@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <ctime>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -126,11 +127,9 @@ absl::StatusOr<std::string> CreateSignedCms(
   }
   std::string hash = hasher->Digest();
 
-  std::vector<uint8_t> signing_time_der, issuer_name, serial_number;
+  std::vector<uint8_t> issuer_name, serial_number;
   if (!SerializeCertificateIssuerName(signer_certificate, &issuer_name) ||
-      !SerializeCertificateSerialNumber(signer_certificate, &serial_number) ||
-      !SerializeSigningTime(absl::ToUnixSeconds(options.signing_time),
-                            &signing_time_der)) {
+      !SerializeCertificateSerialNumber(signer_certificate, &serial_number)) {
     return absl::InternalError("Failed to serialize certificate components.");
   }
 
@@ -170,13 +169,18 @@ absl::StatusOr<std::string> CreateSignedCms(
   }
 
   // Signing Time
-  if (CBB_add_asn1(attributes.get(), &att_seq, CBS_ASN1_SEQUENCE) != 1 ||
-      CBB_add_asn1(&att_seq, &oid, CBS_ASN1_OBJECT) != 1 ||
-      !AddOid(&oid, kOidSigningTime) ||
-      CBB_add_asn1(&att_seq, &value_set, CBS_ASN1_SET) != 1 ||
-      CBB_add_bytes(&value_set, signing_time_der.data(),
-                    signing_time_der.size()) != 1) {
-    return absl::InternalError("Failed to add signing time attribute.");
+  if (options.signing_time.has_value()) {
+    std::vector<uint8_t> signing_time_der;
+    if (!SerializeSigningTime(absl::ToUnixSeconds(*options.signing_time),
+                              &signing_time_der) ||
+        CBB_add_asn1(attributes.get(), &att_seq, CBS_ASN1_SEQUENCE) != 1 ||
+        CBB_add_asn1(&att_seq, &oid, CBS_ASN1_OBJECT) != 1 ||
+        !AddOid(&oid, kOidSigningTime) ||
+        CBB_add_asn1(&att_seq, &value_set, CBS_ASN1_SET) != 1 ||
+        CBB_add_bytes(&value_set, signing_time_der.data(),
+                      signing_time_der.size()) != 1) {
+      return absl::InternalError("Failed to add signing time attribute.");
+    }
   }
 
   // SMIME-CAPS
@@ -236,9 +240,11 @@ absl::StatusOr<std::string> CreateSignedCms(
     }
   }
 
+  // Sort signed attributes into canonical DER SET OF order (RFC 5652 §5.4).
   uint8_t* raw_attr_data;
   size_t raw_attr_len;
-  if (CBB_finish(attributes.get(), &raw_attr_data, &raw_attr_len) != 1) {
+  if (CBB_flush_asn1_set_of(attributes.get()) != 1 ||
+      CBB_finish(attributes.get(), &raw_attr_data, &raw_attr_len) != 1) {
     return absl::InternalError("Failed to finish attributes CBB.");
   }
   bssl::UniquePtr<uint8_t> raw_attr_data_uniq(raw_attr_data);

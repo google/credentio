@@ -15,9 +15,12 @@
 
 #ifndef THIRD_PARTY_CREDENTIO_ASYNC_ASYNC_CONTEXT_H_
 #define THIRD_PARTY_CREDENTIO_ASYNC_ASYNC_CONTEXT_H_
+#include <memory>
+#include <type_traits>
 #include <utility>
 
 #include "absl/base/nullability.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -38,6 +41,38 @@ class AsyncContext {
 
   Executor* absl_nullable executor() const { return executor_; }
 
+  // Attaches an extension of type `T` to this context, replacing any existing
+  // extension of the same type. Passing nullptr removes the extension.
+  //
+  // Because `AsyncContext` is threaded through asynchronous calls and captured
+  // into continuations, attached extensions survive executor hops.
+  //
+  // Note: Lookup in `GetExtension<T>()` is keyed by the exact type `T`. When
+  // attaching an implementation of an interface, specify the interface type
+  // explicitly (e.g. `context.SetExtension<MyInterface>(impl)`) so consumers
+  // can retrieve it via `context.GetExtension<MyInterface>()`.
+  template <typename T>
+  void SetExtension(absl_nullable std::shared_ptr<T> extension) {
+    using KeyType = std::remove_cv_t<T>;
+    if (extension == nullptr) {
+      extensions_.erase(ExtensionKey<KeyType>());
+      return;
+    }
+    extensions_[ExtensionKey<KeyType>()] = std::move(extension);
+  }
+
+  // Returns the extension of type `T` attached to this context, or nullptr if
+  // none is present.
+  template <typename T>
+  absl_nullable std::shared_ptr<T> GetExtension() const {
+    using KeyType = std::remove_cv_t<T>;
+    auto it = extensions_.find(ExtensionKey<KeyType>());
+    if (it == extensions_.end()) {
+      return nullptr;
+    }
+    return std::static_pointer_cast<T>(it->second);
+  }
+
   void Cancel() { cancellation_source_.Cancel(); }
 
   CancellationToken GetCancellationToken() const {
@@ -45,8 +80,15 @@ class AsyncContext {
   }
 
  private:
+  template <typename T>
+  static const void* ExtensionKey() {
+    static const char kKey = 0;
+    return &kKey;
+  }
+
   Executor* absl_nullable executor_ = nullptr;
   CancellationSource cancellation_source_;
+  absl::flat_hash_map<const void*, std::shared_ptr<void>> extensions_;
 };
 
 // Helper class to resolve a callback on the given AsyncContext using a

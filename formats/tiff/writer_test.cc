@@ -34,10 +34,14 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "proto/generator.pb.h"
+#include "proto/manifest.pb.h"
+#include "proto/validation_status.pb.h"
 #include "riegeli/bytes/string_reader.h"
 #include "riegeli/bytes/string_writer.h"
 #include "riegeli/endian/endian_writing.h"
 #include "testing/nonprod_generator.h"
+#include "testing/nonprod_validator.h"
+#include "validator/asset_validator.h"
 
 namespace credentio {
 namespace {
@@ -48,6 +52,7 @@ using ::testing::AllOf;
 using ::testing::Field;
 using ::testing::Gt;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::Optional;
 
 std::string CreateMinimalTiff(
@@ -93,10 +98,15 @@ class TiffWriterTest : public ::testing::Test {
     ABSL_CHECK_OK(generator);
     generator_ = *std::move(generator);
     writer_ = std::make_unique<TiffWriter>(generator_.get());
+
+    auto validator = CreateNonProdValidator({});
+    ABSL_CHECK_OK(validator);
+    validator_ = *std::move(validator);
   }
 
   std::unique_ptr<ManifestStoreGenerator> generator_;
   std::unique_ptr<TiffWriter> writer_;
+  std::unique_ptr<AssetValidator> validator_;
 };
 
 TEST_F(TiffWriterTest, WriteMaintainsSortedTags) {
@@ -219,6 +229,56 @@ TEST_F(TiffWriterTest, WriteInPlaceSucceeds) {
   EXPECT_THAT(TiffExtractor().ExtractManifestStoreLocation(result_reader, {}),
               IsOkAndHolds(Optional(AllOf(Field(&ByteRange::offset, Gt(0)),
                                           Field(&ByteRange::length, Gt(0))))));
+}
+
+TEST_F(TiffWriterTest, WriteRelocatesIfdToWordBoundary) {
+  std::string buffer = CreateMinimalTiff();
+  buffer.push_back('x');
+  ASSERT_EQ(buffer.size() % 2, 1);
+
+  GenerateManifestStoreRequest request;
+  request.mutable_actions()
+      ->mutable_created()
+      ->mutable_action_metadata()
+      ->set_description("test only");
+
+  riegeli::StringReader source(buffer);
+  std::string result;
+  riegeli::StringWriter destination(&result);
+  ABSL_ASSERT_OK(writer_->Write(request, &source, &destination));
+  ASSERT_TRUE(source.Close());
+  ASSERT_TRUE(destination.Close());
+
+  EXPECT_EQ(result[buffer.size()], '\0');
+
+  riegeli::StringReader result_reader(result);
+  EXPECT_THAT(TiffExtractor().ExtractManifestStoreLocation(result_reader, {}),
+              IsOkAndHolds(Optional(AllOf(
+                  Field(&ByteRange::offset,
+                        buffer.size() + 1 + ByteSizeOfImageFileDirectory(3)),
+                  Field(&ByteRange::length, Gt(0))))));
+
+  ASSERT_TRUE(result_reader.Seek(0));
+  absl::flat_hash_set<uint32_t> visited_offsets;
+  bool validated = false;
+  ABSL_ASSERT_OK(IterateOverImageFileDirectories(
+      result_reader, /*known_endianness=*/std::nullopt, visited_offsets,
+      [&](const TiffImageFileDirectory& ifd,
+          TiffEndianness endianness) -> absl::StatusOr<bool> {
+        validated = true;
+        EXPECT_EQ(ifd.offset, buffer.size() + 1);
+        EXPECT_EQ(ifd.offset % 2, 0);
+        EXPECT_EQ(ifd.entries.size(), 3);
+        return true;
+      }));
+  EXPECT_TRUE(validated);
+
+  ASSERT_TRUE(result_reader.Seek(0));
+  auto validation_result = validator_->Validate(result_reader, "image/tiff");
+  ABSL_ASSERT_OK(validation_result);
+  EXPECT_THAT(
+      (*validation_result)->proto().active_manifest().validation().failures(),
+      IsEmpty());
 }
 
 }  // namespace

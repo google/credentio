@@ -15,7 +15,9 @@
 
 #include "formats/bmff/offset_adjustment.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,6 +26,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "formats/bmff/box_header.h"
+#include "riegeli/base/types.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
 #include "riegeli/endian/endian_reading.h"
@@ -32,6 +35,11 @@
 namespace credentio {
 
 namespace {
+
+// Caps upfront `.reserve()` at 2,000,000 entries (~8 MB for `stco`, ~16 MB for
+// `co64`/`saio`, and up to ~80 MB for v2 `iloc` items; `iloc` `extent_count` is
+// uint16_t, so at most ~1.6 MB per item).
+constexpr uint64_t kMaxEntryCountToReserve = 2000000;
 
 absl::StatusOr<uint64_t> ReadVariableSize(riegeli::Reader& reader,
                                           uint8_t size) {
@@ -75,6 +83,33 @@ absl::Status WriteVariableSize(uint64_t value, uint8_t size,
   return absl::InvalidArgumentError(absl::StrCat("invalid byte_size: ", size));
 }
 
+// Returns how many of `count` entries can be reserved up front (capped at
+// `kMaxEntryCountToReserve`), or an error if `reader` does not have enough data
+// left for `count` entries of at least `min_entry_size` bytes each. `count` is
+// read from the input, so reserving it unchecked lets a few bytes of input
+// allocate gigabytes of memory.
+//
+// Returns 0 if the size of `reader` is unknown, in which case entries should be
+// added as they are read.
+absl::StatusOr<uint64_t> EntriesToReserve(riegeli::Reader& reader,
+                                          uint64_t count,
+                                          uint64_t min_entry_size) {
+  if (!reader.SupportsSize()) {
+    return 0;
+  }
+  const std::optional<riegeli::Position> size = reader.Size();
+  if (!size.has_value()) {
+    return 0;
+  }
+  const riegeli::Position remaining =
+      *size > reader.pos() ? *size - reader.pos() : 0;
+  if (count > remaining / min_entry_size) {
+    return absl::DataLossError(absl::StrCat(
+        "entry count ", count, " exceeds the remaining ", remaining, " bytes"));
+  }
+  return std::min(count, kMaxEntryCountToReserve);
+}
+
 }  // namespace
 
 absl::StatusOr<IlocBox> ParseIloc(riegeli::Reader& reader,
@@ -107,7 +142,18 @@ absl::StatusOr<IlocBox> ParseIloc(riegeli::Reader& reader,
     }
   }
 
-  box.items.reserve(item_count);
+  // item_ID, [reserved and construction_method], data_reference_index,
+  // base_offset, and extent_count.
+  const uint64_t min_item_size =
+      (header.version == 2 ? 4 : 2) +
+      (header.version == 1 || header.version == 2 ? 2 : 0) + 2 +
+      box.base_offset_size + 2;
+  ABSL_ASSIGN_OR_RETURN(uint64_t items_to_reserve,
+                        EntriesToReserve(reader, item_count, min_item_size));
+  box.items.reserve(items_to_reserve);
+  const uint64_t extent_size =
+      (header.version == 1 || header.version == 2 ? box.index_size : 0) +
+      box.offset_size + box.length_size;
   for (uint32_t i = 0; i < item_count; ++i) {
     IlocItem item;
     if (header.version < 2) {
@@ -141,7 +187,20 @@ absl::StatusOr<IlocBox> ParseIloc(riegeli::Reader& reader,
       return absl::DataLossError("Failed to read extent count");
     }
 
-    item.extents.reserve(extent_count);
+    // With all extent fields absent, an extent occupies no bytes and refers to
+    // the entire referenced container, so an item cannot be fragmented into
+    // multiple extents.
+    uint64_t extents_to_reserve = extent_count;
+    if (extent_size > 0) {
+      ABSL_ASSIGN_OR_RETURN(
+          extents_to_reserve,
+          EntriesToReserve(reader, extent_count, extent_size));
+    } else if (extent_count > 1) {
+      return absl::DataLossError(absl::StrCat("iloc item ", item.item_id,
+                                              " has ", extent_count,
+                                              " extents of size 0"));
+    }
+    item.extents.reserve(extents_to_reserve);
     for (int j = 0; j < extent_count; ++j) {
       IlocExtent extent;
       if ((header.version == 1 || header.version == 2) && box.index_size > 0) {
@@ -265,7 +324,10 @@ absl::StatusOr<StcoBox> ParseStco(riegeli::Reader& reader) {
   if (!riegeli::ReadBigEndian<uint32_t>(reader, entry_count)) {
     return absl::DataLossError("Failed to read entry count");
   }
-  box.offsets.reserve(entry_count);
+  ABSL_ASSIGN_OR_RETURN(
+      uint64_t entries_to_reserve,
+      EntriesToReserve(reader, entry_count, sizeof(uint32_t)));
+  box.offsets.reserve(entries_to_reserve);
   for (uint32_t i = 0; i < entry_count; ++i) {
     uint32_t offset;
     if (!riegeli::ReadBigEndian<uint32_t>(reader, offset)) {
@@ -304,7 +366,10 @@ absl::StatusOr<Co64Box> ParseCo64(riegeli::Reader& reader) {
   if (!riegeli::ReadBigEndian<uint32_t>(reader, entry_count)) {
     return absl::DataLossError("Failed to read entry count");
   }
-  box.offsets.reserve(entry_count);
+  ABSL_ASSIGN_OR_RETURN(
+      uint64_t entries_to_reserve,
+      EntriesToReserve(reader, entry_count, sizeof(uint64_t)));
+  box.offsets.reserve(entries_to_reserve);
   for (uint32_t i = 0; i < entry_count; ++i) {
     uint64_t offset;
     if (!riegeli::ReadBigEndian<uint64_t>(reader, offset)) {
@@ -355,7 +420,12 @@ absl::StatusOr<SaioBox> ParseSaio(riegeli::Reader& reader,
     return absl::DataLossError("Failed to read entry count");
   }
 
-  box.offsets.reserve(entry_count);
+  ABSL_ASSIGN_OR_RETURN(
+      uint64_t entries_to_reserve,
+      EntriesToReserve(
+          reader, entry_count,
+          header.version == 0 ? sizeof(uint32_t) : sizeof(uint64_t)));
+  box.offsets.reserve(entries_to_reserve);
   for (uint32_t i = 0; i < entry_count; ++i) {
     if (header.version == 0) {
       uint32_t offset;

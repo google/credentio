@@ -351,5 +351,47 @@ TEST(ConvertManifestStoreToCrJsonTest, ClaimV2WithMetadataIsConverted) {
   EXPECT_TRUE(metadata_json["regionOfInterest"].is_object());
 }
 
+TEST(ConvertManifestStoreToCrJsonTest, ClaimSignatureAlgorithmsAreConverted) {
+  struct TestCase {
+    int64_t cose_alg;
+    absl::string_view expected_alg_str;
+  };
+  const TestCase kTestCases[] = {
+      {-7, "ES256"},  {-35, "ES384"}, {-36, "ES512"}, {-37, "PS256"},
+      {-38, "PS384"}, {-39, "PS512"}, {-8, "EdDSA"},
+  };
+
+  for (const auto& tc : kTestCases) {
+    cppbor::Map protected_header_map;
+    protected_header_map.add(cppbor::Uint(1), cppbor::Nint(tc.cose_alg));
+    std::string protected_header = protected_header_map.toString();
+
+    cppbor::Array cose_array;
+    cose_array.add(cppbor::Bstr(protected_header));
+    cose_array.add(cppbor::Map());
+    cose_array.add(cppbor::Null());
+    cose_array.add(cppbor::Bstr("dummy_sig"));
+    cppbor::SemanticTag cose_sign1(18, std::move(cose_array));
+    std::string encoded_cose = cose_sign1.toString();
+
+    std::string cbor_box = jumbf::EncodeCborBox(encoded_cose);
+    std::string sig_box = jumbf::EncodeSuperBox(
+        jumbf::kCborBoxTypeUuid, kClaimSignatureLabel, {cbor_box});
+    std::string manifest_box = jumbf::EncodeSuperBox(
+        kStandardManifestUuid, "test_manifest", {sig_box});
+    std::string manifest_store_box = jumbf::EncodeSuperBox(
+        kManifestStoreUuid, kManifestStoreLabel, {manifest_box});
+
+    absl::StatusOr<nlohmann::json> j =
+        ConvertToCrJsonWithoutValidationResults(manifest_store_box);
+    ABSL_ASSERT_OK(j);
+    ASSERT_TRUE(j->contains("manifests"));
+    ASSERT_EQ((*j)["manifests"].size(), 1);
+    const auto& manifest = (*j)["manifests"][0];
+    ASSERT_TRUE(manifest.contains("signature"));
+    EXPECT_EQ(manifest["signature"]["algorithm"], tc.expected_alg_str);
+  }
+}
+
 }  // namespace
 }  // namespace credentio

@@ -76,7 +76,7 @@ absl::Status PdfWriter::Write(GenerateManifestStoreRequest request,
                         DataHashTemplate(alg));
   ABSL_ASSIGN_OR_RETURN(ManifestStoreTemplate manifest_store_template,
                         generator_.GenerateManifestStoreTemplate(request));
-  constexpr int64_t kMaxManifestStoreSizeBytes = 100 * 1024 * 1024;  // 100 MiB
+  constexpr int64_t kMaxManifestStoreSizeBytes = 10 * 1024 * 1024;  // 10 MiB
   if (manifest_store_template.manifest_store_size() <= 0 ||
       manifest_store_template.manifest_store_size() >
           kMaxManifestStoreSizeBytes) {

@@ -50,12 +50,13 @@ class X509Certificate {
   static absl::StatusOr<std::unique_ptr<X509Certificate>> Create(
       absl::string_view der);
   absl::Status IsValidC2paCertificate(bool is_leaf) const;
-  // Verifies a signature using the public key encapsulated by this
-  // `X509Certificate` instance.
-  // Returns an OK status if the verification is successful.
-  absl::Status VerifySignature(absl::string_view signature,
-                               absl::string_view data,
-                               SigningAlgorithm algorithm) const;
+  // Verifies a raw signature extracted from a COSE_Sign1 message using the
+  // public key encapsulated by this `X509Certificate` instance. This is for use
+  // with COSE signatures only, so ECDSA signatures must be in IEEE P1363 (not
+  // DER) format. Returns an OK status if the verification is successful.
+  absl::Status VerifyCoseSignature(absl::string_view signature,
+                                   absl::string_view data,
+                                   SigningAlgorithm algorithm) const;
   absl::StatusOr<absl::Time> StartTime() const;
   absl::StatusOr<absl::Time> EndTime() const;
   absl::StatusOr<std::vector<TinkKeyParameters>> GetPemKeyParams(

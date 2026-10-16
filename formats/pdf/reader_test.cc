@@ -25,6 +25,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/string_view.h"
 #include "formats/pdf/objects.h"
@@ -36,6 +37,7 @@
 namespace credentio {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
@@ -233,6 +235,64 @@ TEST(PdfReaderTest, GetNonExistentObjectFailure) {
       StatusIs(absl::StatusCode::kNotFound, HasSubstr("No offset found")));
 }
 
+// Returns the test PDF with the cross-reference entry for object 2 pointing at
+// the header of object 1.
+std::string GetTestPdfContentWithMismatchedObjectNumber() {
+  return absl::StrReplaceAll(GetTestPdfContent(),
+                             {{"0000000041 00000 n ", "0000000015 00000 n "}});
+}
+
+// Returns the test PDF with object 2 declared as `2 1 obj` while the
+// cross-reference table lists it as `2 0`.
+std::string GetTestPdfContentWithMismatchedGenerationNumber() {
+  return absl::StrReplaceAll(GetTestPdfContent(), {{"2 0 obj", "2 1 obj"}});
+}
+
+TEST(PdfReaderTest, GetObjectWithMismatchedObjectNumberFailure) {
+  std::string content = GetTestPdfContentWithMismatchedObjectNumber();
+  riegeli::StringReader<> input(content);
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
+
+  EXPECT_THAT((*reader)->GetObject(2, 0),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("expects object 2 0 but found object 1 0")));
+  // Entries that point at the right header still resolve.
+  EXPECT_THAT((*reader)->GetObject(1, 0),
+              IsOkAndHolds(IndirectObject{.object_number = 1,
+                                          .generation_number = 0,
+                                          .object = CreateName("test_name")}));
+  EXPECT_THAT(
+      (*reader)->GetObject(3, 0),
+      IsOkAndHolds(IndirectObject{
+          .object_number = 3,
+          .generation_number = 0,
+          .object = CreateDictionary({{"Type", CreateName("Catalog")}})}));
+}
+
+TEST(PdfReaderTest, GetObjectWithMismatchedGenerationNumberFailure) {
+  std::string content = GetTestPdfContentWithMismatchedGenerationNumber();
+  riegeli::StringReader<> input(content);
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
+
+  EXPECT_THAT((*reader)->GetObject(2, 0),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("expects object 2 0 but found object 2 1")));
+}
+
+TEST(PdfReaderTest, NextWithMismatchedObjectNumberFailure) {
+  std::string content = GetTestPdfContentWithMismatchedObjectNumber();
+  riegeli::StringReader<> input(content);
+  absl::StatusOr<std::unique_ptr<PdfReader>> reader = PdfReader::Create(&input);
+  ABSL_ASSERT_OK(reader);
+
+  ABSL_ASSERT_OK((*reader)->Next());  // Object 1.
+  EXPECT_THAT((*reader)->Next(),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("expects object 2 0 but found object 1 0")));
+}
+
 TEST(PdfReaderTest, ShortFileCausesInitializationFailure) {
   std::string content = "file is too short";
   riegeli::StringReader<> input(content);
@@ -306,6 +366,58 @@ startxref
       PdfReader::Create(&input),
       StatusIs(absl::StatusCode::kInvalidArgument,
                HasSubstr("Object is not a credentio::Object::Integer")));
+}
+
+// Returns the test PDF with its "startxref" trailer replaced by `trailer`.
+std::string GetTestPdfContentWithTrailer(absl::string_view trailer) {
+  return absl::StrReplaceAll(GetTestPdfContent(),
+                             {{"startxref\n98\n%%EOF", trailer}});
+}
+
+TEST(PdfReaderTest, ReadsTrailerWithAnyEndOfLineMarkers) {
+  for (absl::string_view trailer : {
+           "startxref\n98\n%%EOF",
+           "startxref\r\n98\r\n%%EOF",
+           "startxref\r98\r%%EOF",
+           "startxref\n98\n%%EOF\n",
+           "startxref\r\n98\r\n%%EOF\r\n",
+           "startxref \n\n98  \r\n\r\n%%EOF",
+       }) {
+    std::string content = GetTestPdfContentWithTrailer(trailer);
+    riegeli::StringReader<> input(content);
+    absl::StatusOr<std::unique_ptr<PdfReader>> reader =
+        PdfReader::Create(&input);
+    EXPECT_THAT(reader, IsOk()) << "trailer: " << absl::CEscape(trailer);
+    if (!reader.ok()) continue;
+    EXPECT_THAT(
+        (*reader)->GetObject(2, 0),
+        IsOkAndHolds(IndirectObject{.object_number = 2,
+                                    .generation_number = 0,
+                                    .object = CreateRealNumber("123.456")}))
+        << "trailer: " << absl::CEscape(trailer);
+  }
+}
+
+TEST(PdfReaderTest, CrlfTrailerWithTenDigitOffsetFitsTailScan) {
+  // "startxref\r\n" (11) + 10 digits + "\r\n%%EOF\r\n" (9) = 30 bytes, which
+  // is exactly the tail scan. The offset is found, then seeking to it fails.
+  std::string content =
+      GetTestPdfContentWithTrailer("startxref\r\n9999999999\r\n%%EOF\r\n");
+  riegeli::StringReader<> input(content);
+  EXPECT_THAT(PdfReader::Create(&input),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("Failed to seek to offset")));
+}
+
+TEST(PdfReaderTest, CrlfTrailerWithElevenDigitOffsetExceedsTailScanFailure) {
+  // 31 bytes: "startxref" no longer fits in the 30-byte tail scan.
+  std::string content =
+      GetTestPdfContentWithTrailer("startxref\r\n99999999999\r\n%%EOF\r\n");
+  riegeli::StringReader<> input(content);
+  EXPECT_THAT(
+      PdfReader::Create(&input),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("Failed to find cross-reference table offset")));
 }
 
 TEST(PdfReaderTest, ContainingPreviousXrefTable) {

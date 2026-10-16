@@ -36,15 +36,16 @@ class ParsedCertificates {
  public:
   virtual ~ParsedCertificates() = default;
 
-  // Verifies that `signature` applies to `data`, using the public key from the
-  // leaf certificate. This function can be used for both claim and OCSP
-  // response signatures. Performs no trust checks.
+  // Verifies a raw signature extracted from a COSE_Sign1 message using the
+  // public key from the leaf certificate. This is for use with COSE signatures
+  // only, so ECDSA signatures must be in IEEE P1363 (not DER) format. Returns
+  // an OK status if the verification is successful. Performs no trust checks.
   //
   // Returns:
   //   - INVALID_ARGUMENT if the signature is invalid.
-  virtual absl::Status VerifySignature(absl::string_view signature,
-                                       absl::string_view data,
-                                       SigningAlgorithm algorithm) const = 0;
+  virtual absl::Status VerifyCoseSignature(
+      absl::string_view signature, absl::string_view data,
+      SigningAlgorithm algorithm) const = 0;
 
   // Verifies the trustworthiness of the leaf certificate for claim signing, by
   // finding an ordered chain of valid certificates to a trusted root,

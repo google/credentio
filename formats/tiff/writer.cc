@@ -316,7 +316,8 @@ absl::Status WriteImageFileDirectory(
 absl::Status WriteImageFileDirectory(
     absl::Span<const TiffImageFileDirectoryEntry> entries,
     TiffEndianness endianness, std::string& destination) {
-  riegeli::StringWriter<> writer(&destination);
+  riegeli::StringWriter<> writer(
+      &destination, riegeli::StringWriterBase::Options().set_append(true));
   ABSL_RETURN_IF_ERROR(WriteImageFileDirectory(entries, endianness, writer));
   if (!writer.Close()) {
     return writer.status();
@@ -342,6 +343,8 @@ absl::StatusOr<std::vector<ByteInstruction>> TiffWriter::WriteInternal(
   }
 
   uint64_t source_size = *source->Size();
+  uint64_t padding_size = source_size % 2;
+  uint64_t ifd_offset = source_size + padding_size;
 
   auto hash_algorithm = HashAlgorithm::kSha256;
 
@@ -351,17 +354,17 @@ absl::StatusOr<std::vector<ByteInstruction>> TiffWriter::WriteInternal(
 
   ABSL_ASSIGN_OR_RETURN(
       ArtifactInformation artifact_information,
-      ScanForArtifactInformation(*source, source_size, request,
+      ScanForArtifactInformation(*source, ifd_offset, request,
                                  options_.exclusion_processor, assertion));
 
   ABSL_ASSIGN_OR_RETURN(std::vector<ByteInstruction> byte_instructions,
                         CreateByteInstructionsForIfdInsertion(
                             artifact_information.ifd_to_add_to,
-                            artifact_information.endianness, source_size));
+                            artifact_information.endianness, ifd_offset));
 
   uint32_t file_size_after_ifd =
-      source_size + ByteSizeOfImageFileDirectory(
-                        artifact_information.ifd_to_add_to.entries.size() + 1);
+      ifd_offset + ByteSizeOfImageFileDirectory(
+                       artifact_information.ifd_to_add_to.entries.size() + 1);
 
   artifact_information.ifd_to_add_to.entries.push_back(
       TiffImageFileDirectoryEntry{
@@ -389,7 +392,7 @@ absl::StatusOr<std::vector<ByteInstruction>> TiffWriter::WriteInternal(
       ++c2pa_entry_index;
     }
 
-    count_exclusion->set_start(source_size +       // Existing file size
+    count_exclusion->set_start(ifd_offset +        // Offset of relocated IFD
                                sizeof(uint16_t) +  // final IFD count
                                // Number of entries before C2PA entry
                                (c2pa_entry_index * kTiffIfdEntrySize) +
@@ -430,6 +433,7 @@ absl::StatusOr<std::vector<ByteInstruction>> TiffWriter::WriteInternal(
     ByteInstruction last_ifd{
         .operation = ByteInstruction::Operation::kInsert,
         .offset = source_size,
+        .bytes = std::string(padding_size, '\0'),
     };
     ABSL_RETURN_IF_ERROR(WriteImageFileDirectory(
         artifact_information.ifd_to_add_to.entries,

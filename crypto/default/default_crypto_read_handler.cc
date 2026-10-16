@@ -198,10 +198,10 @@ class DefaultParsedCertificates : public ParsedCertificates {
     return *chain;
   }
 
-  absl::Status VerifySignature(absl::string_view signature,
-                               absl::string_view data,
-                               SigningAlgorithm algorithm) const override {
-    return leaf().VerifySignature(signature, data, algorithm);
+  absl::Status VerifyCoseSignature(absl::string_view signature,
+                                   absl::string_view data,
+                                   SigningAlgorithm algorithm) const override {
+    return leaf().VerifyCoseSignature(signature, data, algorithm);
   }
 
   size_t GetCertificateCount() const override {
@@ -412,7 +412,7 @@ DefaultCryptoReadHandler::ParseCertificatesDer(
       all_claim_signer_roots_.get(), legacy_claim_signer_roots_.get());
 }
 
-absl::StatusOr<std::unique_ptr<CryptoReadHandler>>
+absl::StatusOr<std::unique_ptr<CryptoReadHandler> absl_nonnull>
 CreateDefaultCryptoReadHandler(const DefaultCryptoReadHandlerOptions& options) {
   if (options.clock == nullptr) {
     return absl::InvalidArgumentError("clock must not be null");

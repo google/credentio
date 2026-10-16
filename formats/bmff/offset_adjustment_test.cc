@@ -15,15 +15,19 @@
 
 #include "formats/bmff/offset_adjustment.h"
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
 #include "formats/bmff/box_header.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "riegeli/base/types.h"
 #include "riegeli/bytes/string_reader.h"
 #include "riegeli/bytes/string_writer.h"
 #include "testing/test_string_utils.h"
@@ -38,6 +42,37 @@ using ::credentio_testing::Uint64Str;
 using ::credentio_testing::Uint8Str;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
+
+class NoSizeStringReader : public riegeli::StringReader<> {
+ public:
+  using riegeli::StringReader<>::StringReader;
+  bool SupportsSize() override { return false; }
+};
+
+class SizeNotValuedStringReader : public riegeli::StringReader<> {
+ public:
+  using riegeli::StringReader<>::StringReader;
+  bool SupportsSize() override { return true; }
+
+ protected:
+  std::optional<riegeli::Position> SizeImpl() override { return std::nullopt; }
+};
+
+class CustomSizeStringReader : public riegeli::StringReader<> {
+ public:
+  explicit CustomSizeStringReader(absl::string_view src,
+                                  riegeli::Position reported_size)
+      : riegeli::StringReader<>(src), reported_size_(reported_size) {}
+  bool SupportsSize() override { return true; }
+
+ protected:
+  std::optional<riegeli::Position> SizeImpl() override {
+    return reported_size_;
+  }
+
+ private:
+  riegeli::Position reported_size_;
+};
 
 TEST(OffsetAdjustmentTest, Stco) {
   std::string data = absl::StrCat(Uint32Str(2),    // entry_count
@@ -504,6 +539,270 @@ TEST(OffsetAdjustmentTest, IlocSerializeInvalidSize) {
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("invalid byte_size: 1")));
   writer.Close();
+}
+
+// The following tests use counts that exceed the remaining data. They must fail
+// before reserving memory for the declared entries, which would otherwise take
+// gigabytes.
+
+TEST(OffsetAdjustmentTest, StcoEntryCountExceedsData) {
+  std::string data = absl::StrCat(Uint32Str(0xffffffff), Uint32Str(100));
+  riegeli::StringReader reader(data);
+  EXPECT_THAT(ParseStco(reader),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("entry count 4294967295 exceeds the "
+                                 "remaining 4 bytes")));
+}
+
+TEST(OffsetAdjustmentTest, Co64EntryCountExceedsData) {
+  // Two entries need 16 bytes, but only 15 remain.
+  std::string data =
+      absl::StrCat(Uint32Str(2), Uint64Str(100), std::string(7, '\0'));
+  riegeli::StringReader reader(data);
+  EXPECT_THAT(ParseCo64(reader),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("entry count 2 exceeds the remaining 15 "
+                                 "bytes")));
+}
+
+TEST(OffsetAdjustmentTest, SaioEntryCountExceedsData) {
+  BmffBoxHeader header;
+  header.version = 1;
+  header.flags = std::string("\x00\x00\x00", 3);
+  std::string data = absl::StrCat(Uint32Str(0xffffffff), Uint64Str(100));
+  riegeli::StringReader reader(data);
+  EXPECT_THAT(ParseSaio(reader, header),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("entry count 4294967295 exceeds the "
+                                 "remaining 8 bytes")));
+}
+
+TEST(OffsetAdjustmentTest, SaioVersion0EntryCountExceedsData) {
+  // Two version 0 entries need 8 bytes, but only 7 remain.
+  BmffBoxHeader header;
+  header.version = 0;
+  header.flags = std::string("\x00\x00\x00", 3);
+  std::string data =
+      absl::StrCat(Uint32Str(2), Uint32Str(100), std::string(3, '\0'));
+  riegeli::StringReader reader(data);
+  EXPECT_THAT(ParseSaio(reader, header),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("entry count 2 exceeds the remaining 7 "
+                                 "bytes")));
+}
+
+TEST(OffsetAdjustmentTest, IlocItemCountExceedsData) {
+  BmffBoxHeader header;
+  header.version = 2;
+  std::string data = absl::StrCat(Uint8Str(0x44),  // offset/length size
+                                  Uint8Str(0x00),  // base offset/index size
+                                  Uint32Str(0xffffffff),  // item_count
+                                  Uint32Str(1));          // item_ID
+  riegeli::StringReader reader(data);
+  EXPECT_THAT(ParseIloc(reader, header),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("entry count 4294967295 exceeds the "
+                                 "remaining 4 bytes")));
+}
+
+TEST(OffsetAdjustmentTest, IlocExtentCountExceedsData) {
+  BmffBoxHeader header;
+  header.version = 0;
+  std::string data = absl::StrCat(Uint8Str(0x44),     // offset/length size
+                                  Uint8Str(0x00),     // base offset/index size
+                                  Uint16Str(1),       // item_count
+                                  Uint16Str(1),       // item_ID
+                                  Uint16Str(0),       // data_reference_index
+                                  Uint16Str(0xffff),  // extent_count
+                                  Uint32Str(100),     // extent_offset
+                                  Uint32Str(20));     // extent_length
+  riegeli::StringReader reader(data);
+  EXPECT_THAT(ParseIloc(reader, header),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("entry count 65535 exceeds the remaining 8 "
+                                 "bytes")));
+}
+
+TEST(OffsetAdjustmentTest, IlocZeroSizeExtent) {
+  // With all extent fields absent, a single extent occupies no bytes and refers
+  // to the entire referenced container.
+  BmffBoxHeader header;
+  header.version = 0;
+  std::string data = absl::StrCat(Uint8Str(0x00),  // offset/length size
+                                  Uint8Str(0x00),  // base offset/index size
+                                  Uint16Str(1),    // item_count
+                                  Uint16Str(1),    // item_ID
+                                  Uint16Str(0),    // data_reference_index
+                                  Uint16Str(1));   // extent_count
+  riegeli::StringReader reader(data);
+  auto box_or = ParseIloc(reader, header);
+  ABSL_ASSERT_OK(box_or);
+  const IlocBox& box = *box_or;
+  ASSERT_EQ(box.items.size(), 1);
+  ASSERT_EQ(box.items[0].extents.size(), 1);
+  EXPECT_EQ(box.items[0].extents[0].offset, 0);
+  EXPECT_EQ(box.items[0].extents[0].length, 0);
+}
+
+TEST(OffsetAdjustmentTest, IlocZeroSizeMultipleExtents) {
+  BmffBoxHeader header;
+  header.version = 0;
+  std::string data = absl::StrCat(Uint8Str(0x00),  // offset/length size
+                                  Uint8Str(0x00),  // base offset/index size
+                                  Uint16Str(1),    // item_count
+                                  Uint16Str(1),    // item_ID
+                                  Uint16Str(0),    // data_reference_index
+                                  Uint16Str(3));   // extent_count
+  riegeli::StringReader reader(data);
+  EXPECT_THAT(ParseIloc(reader, header),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("iloc item 1 has 3 extents of size 0")));
+}
+
+// When the reader cannot report its size, counts cannot be checked up front, so
+// parsing proceeds entry by entry and fails at the end of the data.
+TEST(OffsetAdjustmentTest, Co64NoSizeReader) {
+  std::string data = absl::StrCat(Uint32Str(2), Uint64Str(100), Uint64Str(200));
+  NoSizeStringReader reader(data);
+  auto box_or = ParseCo64(reader);
+  ABSL_ASSERT_OK(box_or);
+  EXPECT_THAT(box_or->offsets, ElementsAre(100, 200));
+}
+
+TEST(OffsetAdjustmentTest, Co64NoSizeReaderEntryCountExceedsData) {
+  std::string data = absl::StrCat(Uint32Str(0xffffffff), Uint64Str(100));
+  NoSizeStringReader reader(data);
+  EXPECT_THAT(ParseCo64(reader), StatusIs(absl::StatusCode::kDataLoss,
+                                          HasSubstr("Failed to read offset")));
+}
+
+TEST(OffsetAdjustmentTest, Co64UnknownSizeEntryCountExceedsData) {
+  std::string data = absl::StrCat(Uint32Str(0xffffffff), Uint64Str(100));
+  SizeNotValuedStringReader reader(data);
+  EXPECT_THAT(ParseCo64(reader), StatusIs(absl::StatusCode::kDataLoss,
+                                          HasSubstr("Failed to read offset")));
+}
+
+TEST(OffsetAdjustmentTest, Co64ReportedSizeSmallerThanPos) {
+  std::string data = absl::StrCat(Uint32Str(1), Uint64Str(100));
+  CustomSizeStringReader reader(data, /*reported_size=*/0);
+  EXPECT_THAT(ParseCo64(reader),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("entry count 1 exceeds the remaining 0 "
+                                 "bytes")));
+}
+
+// When the reader reports a size large enough to satisfy the entry count check
+// (e.g. a sparse file or spoofed size), the initial reservation is still capped
+// at kMaxEntryCountToReserve rather than allocating for all declared entries.
+TEST(OffsetAdjustmentTest, StcoLargeReportedSizeCapsReserve) {
+  std::string data = absl::StrCat(Uint32Str(0xffffffff), Uint32Str(100));
+  CustomSizeStringReader reader(data, /*reported_size=*/uint64_t{1} << 40);
+  EXPECT_THAT(ParseStco(reader), StatusIs(absl::StatusCode::kDataLoss,
+                                          HasSubstr("Failed to read offset")));
+}
+
+TEST(OffsetAdjustmentTest, Co64LargeReportedSizeCapsReserve) {
+  std::string data = absl::StrCat(Uint32Str(0xffffffff), Uint64Str(100));
+  CustomSizeStringReader reader(data, /*reported_size=*/uint64_t{1} << 40);
+  EXPECT_THAT(ParseCo64(reader), StatusIs(absl::StatusCode::kDataLoss,
+                                          HasSubstr("Failed to read offset")));
+}
+
+TEST(OffsetAdjustmentTest, SaioLargeReportedSizeCapsReserve) {
+  BmffBoxHeader header;
+  header.version = 1;
+  header.flags = std::string("\x00\x00\x00", 3);
+  std::string data = absl::StrCat(Uint32Str(0xffffffff), Uint64Str(100));
+  CustomSizeStringReader reader(data, /*reported_size=*/uint64_t{1} << 40);
+  EXPECT_THAT(ParseSaio(reader, header),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("Failed to read offset")));
+}
+
+TEST(OffsetAdjustmentTest, IlocLargeReportedSizeCapsReserve) {
+  BmffBoxHeader header;
+  header.version = 2;
+  std::string data = absl::StrCat(Uint8Str(0x44),         // offset/length size
+                                  Uint8Str(0x00),         // base offset/index
+                                  Uint32Str(0xffffffff),  // item_count
+                                  Uint32Str(1));          // item_ID
+  CustomSizeStringReader reader(data, /*reported_size=*/uint64_t{1} << 40);
+  EXPECT_THAT(ParseIloc(reader, header), StatusIs(absl::StatusCode::kDataLoss,
+                                                  HasSubstr("Failed to read")));
+}
+
+// The following tests pin the minimum item and extent sizes for each iloc
+// version: the data holds enough bytes for the count only if the size is
+// underestimated.
+
+TEST(OffsetAdjustmentTest, IlocVersion2ItemCountUsesFourByteItemId) {
+  // A version 2 item has at least 10 bytes: item_ID (4),
+  // construction_method (2), data_reference_index (2), and extent_count (2).
+  BmffBoxHeader header;
+  header.version = 2;
+  std::string data = absl::StrCat(Uint8Str(0x44),  // offset/length size
+                                  Uint8Str(0x00),  // base offset/index size
+                                  Uint32Str(2),    // item_count
+                                  std::string(16, '\0'));
+  riegeli::StringReader reader(data);
+  EXPECT_THAT(ParseIloc(reader, header),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("entry count 2 exceeds the remaining 16 "
+                                 "bytes")));
+}
+
+TEST(OffsetAdjustmentTest, IlocVersion1ItemCountIncludesConstructionMethod) {
+  // A version 1 item has at least 8 bytes: item_ID (2),
+  // construction_method (2), data_reference_index (2), and extent_count (2).
+  BmffBoxHeader header;
+  header.version = 1;
+  std::string data = absl::StrCat(Uint8Str(0x44),  // offset/length size
+                                  Uint8Str(0x00),  // base offset/index size
+                                  Uint16Str(2),    // item_count
+                                  std::string(12, '\0'));
+  riegeli::StringReader reader(data);
+  EXPECT_THAT(ParseIloc(reader, header),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("entry count 2 exceeds the remaining 12 "
+                                 "bytes")));
+}
+
+TEST(OffsetAdjustmentTest, IlocItemCountIncludesBaseOffset) {
+  // A version 0 item with a 4 byte base_offset has at least 10 bytes:
+  // item_ID (2), data_reference_index (2), base_offset (4), and
+  // extent_count (2).
+  BmffBoxHeader header;
+  header.version = 0;
+  std::string data = absl::StrCat(Uint8Str(0x44),  // offset/length size
+                                  Uint8Str(0x40),  // base offset/index size
+                                  Uint16Str(2),    // item_count
+                                  std::string(16, '\0'));
+  riegeli::StringReader reader(data);
+  EXPECT_THAT(ParseIloc(reader, header),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("entry count 2 exceeds the remaining 16 "
+                                 "bytes")));
+}
+
+TEST(OffsetAdjustmentTest, IlocVersion1ExtentCountIncludesIndex) {
+  // Each extent has an extent_index (4), extent_offset (4), and
+  // extent_length (4).
+  BmffBoxHeader header;
+  header.version = 1;
+  std::string data = absl::StrCat(Uint8Str(0x44),  // offset/length size
+                                  Uint8Str(0x04),  // base offset/index size
+                                  Uint16Str(1),    // item_count
+                                  Uint16Str(1),    // item_ID
+                                  Uint16Str(0),    // construction_method
+                                  Uint16Str(0),    // data_reference_index
+                                  Uint16Str(2),    // extent_count
+                                  std::string(16, '\0'));
+  riegeli::StringReader reader(data);
+  EXPECT_THAT(ParseIloc(reader, header),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("entry count 2 exceeds the remaining 16 "
+                                 "bytes")));
 }
 
 }  // namespace

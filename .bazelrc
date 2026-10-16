@@ -11,3 +11,7 @@ build --macos_minimum_os=10.13
 # Use clang for C++ compilation
 build --repo_env=CC=clang
 build --repo_env=CXX=clang++
+
+# Pin the Java runtime to a hermetic remote JDK to prevent host JDK version skew.
+build --java_runtime_version=remotejdk_25
+build --tool_java_runtime_version=remotejdk_25

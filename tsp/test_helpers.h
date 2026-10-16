@@ -24,6 +24,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/strings/string_view.h"
+#include "absl/time/time.h"
 #include "absl/types/span.h"
 #include "crypto/algorithms.h"
 #include "openssl/base.h"
@@ -59,7 +60,8 @@ std::string CreateTimeStampTokenEcdsa(
     absl::Span<const absl::string_view> der_data,
     const crypto::tink::PublicKeySign& signer, absl::string_view cert_pem,
     bool embed_cert,
-    std::variant<absl::string_view, bool> signing_certificate_attribute = true);
+    std::variant<absl::string_view, bool> signing_certificate_attribute = true,
+    std::optional<absl::Time> signing_time = std::nullopt);
 
 // If `signing_certificate_attribute` holds a string, it will be taken as the
 // raw attribute value. If it holds `true` the value will be generated from

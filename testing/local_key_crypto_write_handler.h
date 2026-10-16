@@ -98,7 +98,8 @@ class LocalKeyCryptoWriteHandler final : public CryptoWriteHandler {
       std::unique_ptr<crypto::tink::PublicKeySign> absl_nullable tsa_signer,
       bool is_timestamping_disabled, std::vector<std::string> certificate_chain,
       std::vector<std::string> ocsp_responses, SigningAlgorithm algorithm,
-      std::string tsa_cert_pem);
+      std::string tsa_cert_pem,
+      std::optional<absl::Time> tsa_signing_time = std::nullopt);
 
   LocalKeyCryptoWriteHandler(const LocalKeyCryptoWriteHandler&) = delete;
   LocalKeyCryptoWriteHandler& operator=(const LocalKeyCryptoWriteHandler&) =
@@ -123,6 +124,7 @@ class LocalKeyCryptoWriteHandler final : public CryptoWriteHandler {
   const std::unique_ptr<crypto::tink::PublicKeySign> absl_nullable tsa_signer_;
   const bool is_timestamping_disabled_;
   const std::string tsa_cert_pem_;
+  const std::optional<absl::Time> tsa_signing_time_;
 
   mutable absl::Mutex mutex_;
   mutable absl::flat_hash_map<HashAlgorithm, uint64_t>

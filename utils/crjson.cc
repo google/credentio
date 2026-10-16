@@ -382,26 +382,6 @@ Json ConvertClaimV2(const jumbf::SuperBox& box) {
 // Signature Helpers
 // =============================================================================
 
-std::string SigningAlgorithmToString(SigningAlgorithm alg) {
-  switch (alg) {
-    case SigningAlgorithm::kEs256:
-      return "ES256";
-    case SigningAlgorithm::kEs384:
-      return "ES384";
-    case SigningAlgorithm::kEs512:
-      return "ES512";
-    case SigningAlgorithm::kPs256:
-      return "PS256";
-    case SigningAlgorithm::kPs384:
-      return "PS384";
-    case SigningAlgorithm::kPs512:
-      return "PS512";
-    case SigningAlgorithm::kEdDsa:
-      return "Ed25519";
-  }
-  return "Unknown";
-}
-
 Json ConvertDNParsed(X509_NAME* name) {
   Json dn_map = Json::object();
   if (!name) return dn_map;
@@ -494,7 +474,7 @@ Json ConvertClaimSignature(const jumbf::SuperBox& box) {
 
   auto protected_header = DecodeProtectedHeader(cose_sign1->protected_header);
   if (protected_header.ok()) {
-    crjson["algorithm"] = SigningAlgorithmToString(protected_header->alg);
+    crjson["algorithm"] = absl::StrCat(protected_header->alg);
   }
 
   std::vector<std::string> cert_chain;

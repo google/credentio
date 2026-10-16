@@ -15,6 +15,8 @@
 
 #include "async/async_context.h"
 
+#include <memory>
+#include <string>
 #include <utility>
 
 #include "absl/functional/any_invocable.h"
@@ -151,6 +153,65 @@ TEST(AsyncContextTest, ExecutesInlineIfExecutorIsNullVoid) {
   }).Return(absl::OkStatus());
 
   EXPECT_TRUE(task_run);
+}
+
+struct IntExtension {
+  int value = 0;
+};
+
+struct StringExtension {
+  std::string value;
+};
+
+class BaseExtension {
+ public:
+  virtual ~BaseExtension() = default;
+  virtual int id() const = 0;
+};
+
+class DerivedExtension : public BaseExtension {
+ public:
+  int id() const override { return 99; }
+};
+
+TEST(AsyncContextTest, ExtensionsStoreRetrieveOverwriteAndClear) {
+  AsyncContext context;
+  EXPECT_EQ(context.GetExtension<IntExtension>(), nullptr);
+  EXPECT_EQ(context.GetExtension<StringExtension>(), nullptr);
+
+  auto int_ext = std::make_shared<IntExtension>(IntExtension{42});
+  auto str_ext = std::make_shared<StringExtension>(StringExtension{"hello"});
+  context.SetExtension(int_ext);
+  context.SetExtension(str_ext);
+
+  EXPECT_EQ(context.GetExtension<IntExtension>(), int_ext);
+  EXPECT_EQ(context.GetExtension<StringExtension>(), str_ext);
+
+  // Copying the context preserves attached extensions.
+  AsyncContext copy = context;
+  EXPECT_EQ(copy.GetExtension<IntExtension>(), int_ext);
+  EXPECT_EQ(copy.GetExtension<StringExtension>(), str_ext);
+
+  // Overwriting and clearing on the original does not mutate the copy's map.
+  auto new_int_ext = std::make_shared<IntExtension>(IntExtension{7});
+  context.SetExtension(new_int_ext);
+  EXPECT_EQ(context.GetExtension<IntExtension>(), new_int_ext);
+  EXPECT_EQ(copy.GetExtension<IntExtension>(), int_ext);
+
+  context.SetExtension<IntExtension>(nullptr);
+  EXPECT_EQ(context.GetExtension<IntExtension>(), nullptr);
+  EXPECT_EQ(context.GetExtension<StringExtension>(), str_ext);
+}
+
+TEST(AsyncContextTest, InterfaceExtensionKeyedByExplicitBaseType) {
+  AsyncContext context;
+  auto derived = std::make_shared<DerivedExtension>();
+  context.SetExtension<BaseExtension>(derived);
+
+  std::shared_ptr<BaseExtension> retrieved =
+      context.GetExtension<BaseExtension>();
+  ASSERT_NE(retrieved, nullptr);
+  EXPECT_EQ(retrieved->id(), 99);
 }
 
 }  // namespace

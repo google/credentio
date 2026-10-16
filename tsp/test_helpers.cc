@@ -249,8 +249,7 @@ std::string CreateTimeStampTokenRsa(
   auto cms_or = credentio_testing::CreateSignedCms(
       der_data, *cert,
       [&key](absl::string_view data) { return SignWithBoringSsl(*key, data); },
-      {.signing_time = absl::FromUnixSeconds(1427738483),
-       .include_user_certificate = embed_cert,
+      {.include_user_certificate = embed_cert,
        .extra_signed_attributes = extra_attrs,
        .is_time_stamp_token = true});
   ABSL_CHECK_OK(cms_or.status());
@@ -261,7 +260,8 @@ std::string CreateTimeStampTokenEcdsa(
     absl::Span<const absl::string_view> der_data,
     const crypto::tink::PublicKeySign& signer, absl::string_view cert_pem,
     bool embed_cert,
-    std::variant<absl::string_view, bool> signing_certificate_attribute) {
+    std::variant<absl::string_view, bool> signing_certificate_attribute,
+    std::optional<absl::Time> signing_time) {
   bssl::UniquePtr<X509> cert(PemToCertificate(cert_pem));
   ABSL_CHECK(cert != nullptr);
   std::string extra_attrs;
@@ -283,7 +283,7 @@ std::string CreateTimeStampTokenEcdsa(
         ABSL_ASSIGN_OR_RETURN(auto signature, signer.Sign(data));
         return std::vector<uint8_t>(signature.begin(), signature.end());
       },
-      {.signing_time = absl::FromUnixSeconds(1427738483),
+      {.signing_time = signing_time,
        .include_user_certificate = embed_cert,
        .extra_signed_attributes = extra_attrs,
        .is_time_stamp_token = true});
@@ -342,8 +342,7 @@ std::string CreateTimeStampTokenEcdsa(
         ABSL_ASSIGN_OR_RETURN(auto signature, signer_ptr->Sign(data));
         return std::vector<uint8_t>(signature.begin(), signature.end());
       },
-      {.signing_time = absl::FromUnixSeconds(1427738483),
-       .include_user_certificate = embed_cert,
+      {.include_user_certificate = embed_cert,
        .ca_certificates = ca_certs,
        .extra_signed_attributes = extra_attrs,
        .is_time_stamp_token = !use_wrong_e_content_type});
