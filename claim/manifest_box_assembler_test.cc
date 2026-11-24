@@ -20,6 +20,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
 #include "claim/manifest_box.h"
 #include "claim/manifest_store_builder.h"
@@ -301,6 +302,76 @@ TEST_F(ManifestAssemblerTest, PopulateDataBasedHardBinding) {
               EqualsProto(expected.actions_assertion));
   EXPECT_THAT(manifest_box.ingredient_assertions,
               Pointwise(EqualsProto(), expected.ingredient_assertions));
+}
+
+TEST_F(ManifestAssemblerTest, PopulateDataBasedHardBindingWithExtraPadBytes) {
+  GenerateManifestStoreRequest request = ParseTextProtoOrDie(R"pb(
+    hard_binding {
+      data_hash {
+        alg: "some alg"
+        hash: "some hash"
+        exclusions { start: 1 length: 10 }
+      }
+      extra_pad_bytes: 1
+    }
+    actions { created {} }
+  )pb");
+  Assertion expected_hard_binding = ParseTextProtoOrDie(R"pb(
+    label: "c2pa.hash.data"
+    data_hash {
+      alg: "some alg"
+      hash: "some hash"
+      exclusions { start: 1 length: 10 }
+      pad: "\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000"
+    }
+  )pb");
+  absl::StatusOr<ManifestBox> manifest_box =
+      manifest_assembler_->Assemble(request);
+  ABSL_ASSERT_OK(manifest_box);
+  EXPECT_THAT(manifest_box->hard_binding_assertion,
+              EqualsProto(expected_hard_binding));
+}
+
+TEST_F(ManifestAssemblerTest, RejectsNegativeExtraPadBytes) {
+  GenerateManifestStoreRequest request = ParseTextProtoOrDie(R"pb(
+    hard_binding {
+      data_hash { alg: "some alg" hash: "some hash" }
+      extra_pad_bytes: -1
+    }
+    actions { created {} }
+  )pb");
+  EXPECT_THAT(
+      manifest_assembler_->Assemble(request),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("non-negative")));
+}
+
+TEST_F(ManifestAssemblerTest, RejectsExtraPadBytesOnNonDataHash) {
+  GenerateManifestStoreRequest request = ParseTextProtoOrDie(R"pb(
+    hard_binding {
+      box_hash {
+        alg: "some alg"
+        boxes { names: "some name" hash: "some hash" }
+      }
+      extra_pad_bytes: 1
+    }
+    actions { created {} }
+  )pb");
+  EXPECT_THAT(manifest_assembler_->Assemble(request),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("only supported for data_hash")));
+}
+
+TEST_F(ManifestAssemblerTest, RejectsOversizedExtraPadBytes) {
+  GenerateManifestStoreRequest request = ParseTextProtoOrDie(R"pb(
+    hard_binding {
+      data_hash { alg: "some alg" hash: "some hash" }
+      extra_pad_bytes: 100000
+    }
+    actions { created {} }
+  )pb");
+  EXPECT_THAT(manifest_assembler_->Assemble(request),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("exceeds maximum")));
 }
 
 TEST_F(ManifestAssemblerTest, PopulateCollectionDataHashBasedHardBinding) {

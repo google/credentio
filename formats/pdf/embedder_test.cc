@@ -121,6 +121,30 @@ startxref
 %%EOF
 )";
 
+constexpr absl::string_view kTestPdfContentWithEscapedTitle = R"(%PDF-1.7
+%%%%%
+1 0 obj
+<</Title (Tom \(draft\))>>
+endobj
+2 0 obj
+123.456
+endobj
+3 0 obj
+<</Type /Catalog>>
+endobj
+xref
+0 4
+0000000000 65535 f 
+0000000015 00000 n 
+0000000057 00000 n 
+0000000080 00000 n 
+trailer
+<</Root 3 0 R /Size 4>>
+startxref
+114
+%%EOF
+)";
+
 absl::StatusOr<std::string> CreateManifestStore() {
   ABSL_ASSIGN_OR_RETURN(auto generator,
                         CreateNonProdManifestStoreGenerator({}));
@@ -205,6 +229,29 @@ TEST(PdfRewriterTest, RewriteForEmbeddingRespectsFreeObjectEntries) {
                                                     .generation_number = 0},
                           Object::IndirectReference{.object_number = 4,
                                                     .generation_number = 0}));
+}
+
+TEST(PdfRewriterTest, RewriteForEmbeddingPreservesEscapedLiteralStrings) {
+  riegeli::StringReader<> input(kTestPdfContentWithEscapedTitle);
+  std::string output_s;
+  riegeli::StringWriter<> output(&output_s);
+  EXPECT_THAT(PdfEmbedder().RewriteForEmbedding(
+                  input, /*estimated_manifest_store_size=*/100, output),
+              IsOk());
+  ASSERT_TRUE(output.Close());
+
+  EXPECT_THAT(output_s, HasSubstr(R"pdf((Tom \(draft\)))pdf"));
+  riegeli::StringReader<> output_reader(output_s);
+  auto reader = PdfReader::Create(&output_reader);
+  ABSL_ASSERT_OK(reader);
+  auto info_dict_obj = (*reader)->GetObject(1, 0);
+  ABSL_ASSERT_OK(info_dict_obj);
+  auto info_dict = Object::As<Object::Dictionary>(info_dict_obj->object);
+  ABSL_ASSERT_OK(info_dict);
+  EXPECT_THAT(
+      FindObjectInDictionary<Object::LiteralString>(*info_dict, "Title"),
+      IsOkAndHolds(
+          Object::LiteralString{.raw_value = R"pdf(Tom \(draft\))pdf"}));
 }
 
 TEST(PdfRewriterTest, RewriteForEmbeddingFailsIfC2paManifestAlreadyExists) {

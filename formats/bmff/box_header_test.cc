@@ -15,7 +15,6 @@
 
 #include "formats/bmff/box_header.h"
 
-#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -34,7 +33,6 @@
 #include "gtest/gtest.h"
 #include "riegeli/bytes/string_reader.h"
 #include "riegeli/bytes/string_writer.h"
-#include "riegeli/bytes/writer.h"
 
 namespace credentio {
 namespace {
@@ -47,7 +45,10 @@ using ::credentio_testing::BigBox;
 using ::credentio_testing::Box;
 using ::credentio_testing::BoxFlags;
 using ::credentio_testing::BoxVersion;
+using ::credentio_testing::C2paBoxPayload;
 using ::credentio_testing::C2paUuidBox;
+using ::credentio_testing::kNul;
+using ::credentio_testing::StreamingTestReader;
 using ::credentio_testing::UuidBoxPayload;
 using ::testing::AnyOf;
 using ::testing::ElementsAre;
@@ -86,7 +87,8 @@ class BoxHeaderTest : public testing::Test {
 
   absl::Status ReadBox(absl::string_view data, BmffBoxHeader& header) {
     riegeli::StringReader<> reader(data);
-    ABSL_ASSIGN_OR_RETURN(header, ReadBmffBoxHeader(reader));
+    ABSL_ASSIGN_OR_RETURN(header, PeekBmffBoxHeader(reader));
+    EXPECT_EQ(reader.pos(), 0);
     return absl::OkStatus();
   }
 };
@@ -109,6 +111,64 @@ TEST_F(BoxHeaderTest, ReadAllBoxesUUIDBox) {
                   .user_type = std::string(kC2paBmffBoxUuid),
                   .version = 1,
                   .flags = BoxFlags(2)})));
+}
+
+TEST_F(BoxHeaderTest, ReadAllBoxesC2paUuidBoxWithPurpose) {
+  std::string uuid_box =
+      Box("uuid", C2paBoxPayload(kBmffC2paBoxPurposeManifest, ""));
+  EXPECT_THAT(ReadAllBmffBoxHeaders(uuid_box),
+              IsOkAndHolds(ElementsAre(BmffBoxHeader{
+                  .start = 0,
+                  .box_size = 37,     // 28 (header+version+flags) + 9 (purpose)
+                  .header_size = 24,  // 4 (size) + 4 (type) + 16 (UUID)
+                  .version_and_flags_size = 4,
+                  .type = "uuid",
+                  .xpath = "/uuid[1]",
+                  .user_type = std::string(kC2paBmffBoxUuid),
+                  .version = 0,
+                  .flags = std::string(kZeroFlags),
+                  .purpose = std::string(kBmffC2paBoxPurposeManifest)})));
+}
+
+TEST_F(BoxHeaderTest, ReadAllBoxesC2paUuidBoxWithMaxPurposeLength) {
+  std::string max_purpose(19, 'a');
+  std::string uuid_box = C2paUuidBox("abcd", max_purpose);
+  EXPECT_THAT(ReadAllBmffBoxHeaders(uuid_box),
+              IsOkAndHolds(ElementsAre(BmffBoxHeader{
+                  .start = 0,
+                  .box_size = 60,     // 28 (header+version+flags) + 32 (data)
+                  .header_size = 24,  // 4 (size) + 4 (type) + 16 (UUID)
+                  .version_and_flags_size = 4,
+                  .type = "uuid",
+                  .xpath = "/uuid[1]",
+                  .user_type = std::string(kC2paBmffBoxUuid),
+                  .version = 0,
+                  .flags = std::string(kZeroFlags),
+                  .purpose = max_purpose})));
+}
+
+TEST_F(BoxHeaderTest, ReadAllBoxesNonC2paUuidBoxIgnoresPurpose) {
+  std::string custom_uuid(16, '\x00');
+  std::string uuid_box =
+      Box("uuid", absl::StrCat(custom_uuid, kBmffC2paBoxPurposeManifest, kNul));
+  EXPECT_THAT(ReadAllBmffBoxHeaders(uuid_box),
+              IsOkAndHolds(ElementsAre(BmffBoxHeader{.start = 0,
+                                                     .box_size = 33,
+                                                     .header_size = 24,
+                                                     .type = "uuid",
+                                                     .xpath = "/uuid[1]",
+                                                     .user_type = custom_uuid,
+                                                     .purpose = ""})));
+}
+
+TEST_F(BoxHeaderTest, ReadAllBoxesC2paUuidBoxTruncatedPurpose) {
+  std::string truncated_uuid_box = BadBox(
+      "uuid",
+      UuidBoxPayload(kC2paBmffBoxUuid, BoxVersion(0), BoxFlags(0), "1234567"),
+      /*data_size=*/36);
+  EXPECT_THAT(ReadAllBmffBoxHeaders(truncated_uuid_box),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("kUnexpectedEof; purpose")));
 }
 
 TEST_F(BoxHeaderTest, ReadAllBoxesFullBox) {
@@ -343,15 +403,17 @@ TEST_F(BoxHeaderTest, IterateOverBmffBoxesStopsEarlyInSubBox) {
   std::vector<BmffBoxHeader> result;
   riegeli::StringReader<> reader(data);
 
-  EXPECT_THAT(IterateOverBmffBoxes(reader,
-                                   [&result](const BmffBoxHeader& box) {
-                                     result.push_back(box);
-                                     if (box.type == "blah") {
-                                       return false;  // Stop early in sub-box!
-                                     }
-                                     return true;
-                                   }),
-              IsOk());
+  EXPECT_THAT(
+      IterateOverBmffBoxes(reader,
+                           [&reader, &result](const BmffBoxHeader& box) {
+                             EXPECT_EQ(reader.pos(), box.start);
+                             result.push_back(box);
+                             if (box.type == "blah") {
+                               return false;  // Stop early in sub-box!
+                             }
+                             return true;
+                           }),
+      IsOk());
 
   EXPECT_THAT(result, ElementsAre(BmffBoxHeader{.start = 0,
                                                 .box_size = 20,
@@ -365,22 +427,163 @@ TEST_F(BoxHeaderTest, IterateOverBmffBoxesStopsEarlyInSubBox) {
                                                 .xpath = "/moov[1]/blah[1]"}));
 }
 
-class NoSizeReader : public riegeli::Reader {
- public:
-  bool SupportsSize() override { return false; }
-  bool PullSlow(size_t min_length, size_t recommended_length) override {
-    return false;
-  }
-};
-
-TEST_F(BoxHeaderTest, IterateOverBmffBoxesRequiresSize) {
-  NoSizeReader reader;
+TEST_F(BoxHeaderTest, IterateOverBmffBoxesStreamingEmptyContent) {
+  StreamingTestReader reader("");
+  std::vector<BmffBoxHeader> result;
   EXPECT_THAT(
-      IterateOverBmffBoxes(reader, [](const BmffBoxHeader&) { return true; }),
-      StatusIs(absl::StatusCode::kInvalidArgument,
-               HasSubstr("reader size cannot be determined")));
+      IterateOverBmffBoxes(reader,
+                           [&reader, &result](const BmffBoxHeader& box) {
+                             EXPECT_EQ(reader.pos(), box.start);
+                             result.push_back(box);
+                             return true;
+                           }),
+      IsOk());
+  EXPECT_THAT(result, IsEmpty());
 }
 
+TEST_F(BoxHeaderTest, IterateOverBmffBoxesStreamingWithSubBoxes) {
+  std::string uuid = Box(
+      "uuid", UuidBoxPayload(kC2paBmffBoxUuid, BoxVersion(0), BoxFlags(0), ""));
+  std::string trak_trak1_trak1 = Box("trak", "abcd");
+  std::string trak_trak1 = Box("trak", trak_trak1_trak1);
+  std::string trak_trak2 = BigBox("trak", "efgh");
+  std::string moov = Box("moov", "moov");
+  std::string trak1 =
+      BigBox("trak", absl::StrCat(trak_trak1, moov, trak_trak2));
+  std::string trak2 = Box("trak", "ijkl");
+  StreamingTestReader reader(absl::StrCat(uuid, trak1, trak2));
+
+  std::vector<BmffBoxHeader> result;
+  EXPECT_THAT(
+      IterateOverBmffBoxes(reader,
+                           [&reader, &result](const BmffBoxHeader& box) {
+                             EXPECT_EQ(reader.pos(), box.start);
+                             result.push_back(box);
+                             return true;
+                           }),
+      IsOk());
+  EXPECT_THAT(
+      result,
+      ElementsAre(BmffBoxHeader{.start = 0,
+                                .box_size = 28,
+                                .header_size = 24,
+                                .version_and_flags_size = 4,
+                                .type = "uuid",
+                                .xpath = "/uuid[1]",
+                                .user_type = std::string(kC2paBmffBoxUuid),
+                                .version = 0,
+                                .flags = std::string(kZeroFlags)},
+                  BmffBoxHeader{.start = 28,
+                                .box_size = 68,
+                                .header_size = 16,
+                                .type = "trak",
+                                .xpath = "/trak[1]"},
+                  BmffBoxHeader{.start = 44,
+                                .box_size = 20,
+                                .header_size = 8,
+                                .type = "trak",
+                                .xpath = "/trak[1]/trak[1]"},
+                  BmffBoxHeader{.start = 52,
+                                .box_size = 12,
+                                .header_size = 8,
+                                .type = "trak",
+                                .xpath = "/trak[1]/trak[1]/trak[1]"},
+                  BmffBoxHeader{.start = 64,
+                                .box_size = 12,
+                                .header_size = 8,
+                                .type = "moov",
+                                .xpath = "/trak[1]/moov[1]"},
+                  BmffBoxHeader{.start = 76,
+                                .box_size = 20,
+                                .header_size = 16,
+                                .type = "trak",
+                                .xpath = "/trak[1]/trak[2]"},
+                  BmffBoxHeader{.start = 96,
+                                .box_size = 12,
+                                .header_size = 8,
+                                .type = "trak",
+                                .xpath = "/trak[2]"}));
+}
+
+TEST_F(BoxHeaderTest, IterateOverBmffBoxesStreamingMetaBoxes) {
+  std::string qt_meta = Box(
+      "meta", Box("hdlr", absl::StrCat(BoxVersion(0), BoxFlags(0), "abcd")));
+  std::string iso_meta = Box("meta", absl::StrCat(BoxVersion(0), BoxFlags(0)));
+  StreamingTestReader reader(absl::StrCat(qt_meta, iso_meta));
+
+  std::vector<BmffBoxHeader> result;
+  EXPECT_THAT(
+      IterateOverBmffBoxes(reader,
+                           [&reader, &result](const BmffBoxHeader& box) {
+                             EXPECT_EQ(reader.pos(), box.start);
+                             result.push_back(box);
+                             return true;
+                           }),
+      IsOk());
+  EXPECT_THAT(result, ElementsAre(BmffBoxHeader{.start = 0,
+                                                .box_size = 24,
+                                                .header_size = 8,
+                                                .version_and_flags_size = 0,
+                                                .type = "meta",
+                                                .xpath = "/meta[1]"},
+                                  BmffBoxHeader{.start = 8,
+                                                .box_size = 16,
+                                                .header_size = 8,
+                                                .version_and_flags_size = 4,
+                                                .type = "hdlr",
+                                                .xpath = "/meta[1]/hdlr[1]",
+                                                .version = 0,
+                                                .flags = BoxFlags(0)},
+                                  BmffBoxHeader{.start = 24,
+                                                .box_size = 12,
+                                                .header_size = 8,
+                                                .version_and_flags_size = 4,
+                                                .type = "meta",
+                                                .xpath = "/meta[2]",
+                                                .version = 0,
+                                                .flags = BoxFlags(0)}));
+}
+
+TEST_F(BoxHeaderTest, IterateOverBmffBoxesStreamingTruncatedBox) {
+  std::string input = BadBox("free", "ijkl", /*data_size=*/100);
+  StreamingTestReader reader(input);
+
+  EXPECT_THAT(
+      IterateOverBmffBoxes(reader, [](const BmffBoxHeader&) { return true; }),
+      StatusIs(absl::StatusCode::kDataLoss, HasSubstr("truncated BMFF box")));
+}
+
+TEST_F(BoxHeaderTest, IterateOverBmffBoxesTruncatedShortHeader) {
+  for (absl::string_view input : {"a", "abcd", "abcdefg"}) {
+    riegeli::StringReader<> sized_reader(input);
+    EXPECT_THAT(
+        IterateOverBmffBoxes(sized_reader,
+                             [](const BmffBoxHeader&) { return true; }),
+        StatusIs(absl::StatusCode::kDataLoss, HasSubstr("kUnexpectedEof")));
+
+    StreamingTestReader streaming_reader(input);
+    EXPECT_THAT(
+        IterateOverBmffBoxes(streaming_reader,
+                             [](const BmffBoxHeader&) { return true; }),
+        StatusIs(absl::StatusCode::kDataLoss, HasSubstr("kUnexpectedEof")));
+  }
+}
+
+TEST_F(BoxHeaderTest, IterateOverBmffBoxesSubBoxTrailingPaddingUnderMinHeader) {
+  // Container box with a valid sub-box followed by 4 trailing padding bytes.
+  std::string input =
+      Box("moov", absl::StrCat(Box("trak", "abcd"), std::string(4, '\0')));
+
+  riegeli::StringReader<> sized_reader(input);
+  EXPECT_THAT(IterateOverBmffBoxes(sized_reader,
+                                   [](const BmffBoxHeader&) { return true; }),
+              IsOk());
+
+  StreamingTestReader streaming_reader(input);
+  EXPECT_THAT(IterateOverBmffBoxes(streaming_reader,
+                                   [](const BmffBoxHeader&) { return true; }),
+              IsOk());
+}
 TEST_F(BoxHeaderTest, BoxSizeTooSmallForUuidExploit) {
   std::string custom_uuid = absl::StrCat(
       absl::string_view("\x00\x00\x00\x08", 4), "free", std::string(8, '\x00'));

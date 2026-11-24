@@ -17,24 +17,30 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
 #include "absl/log/absl_check.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/string_view.h"
 #include "formats/byte_range.h"
 #include "formats/riff/create_riff.h"
 #include "formats/riff/extractor.h"
 #include "generator/generator.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "proto/assertion.pb.h"
 #include "proto/generator.pb.h"
 #include "proto/manifest.pb.h"
 #include "proto/validation_status.pb.h"
 #include "riegeli/bytes/string_reader.h"
 #include "riegeli/bytes/string_writer.h"
+#include "testing/fake_manifest_store_generator.h"
 #include "testing/nonprod_generator.h"
 #include "testing/nonprod_validator.h"
 #include "testing/proto_test_utils.h"
@@ -49,6 +55,7 @@ using ::credentio_testing::ParseTextProtoOrDie;
 using ::credentio_testing::PartiallyEqualsProto;
 using ::testing::AllOf;
 using ::testing::Contains;
+using ::testing::EndsWith;
 using ::testing::Field;
 using ::testing::Gt;
 using ::testing::HasSubstr;
@@ -112,9 +119,12 @@ TEST_F(RiffWriterTest, Write) {
   riegeli::StringReader result_reader(result);
   ABSL_ASSERT_OK(result_reader.status());
 
-  EXPECT_THAT(RiffExtractor().ExtractManifestStoreLocation(result_reader, {}),
-              IsOkAndHolds(Optional(AllOf(Field(&ByteRange::offset, Gt(0)),
-                                          Field(&ByteRange::length, Gt(0))))));
+  auto location =
+      RiffExtractor().ExtractManifestStoreLocation(result_reader, {});
+  ABSL_ASSERT_OK(location);
+  ASSERT_TRUE(location->has_value());
+  EXPECT_GT((*location)->offset, 0);
+  EXPECT_GT((*location)->length, 0);
 
   ASSERT_TRUE(result_reader.Seek(0));
   auto validation_result = validator_->Validate(result_reader, "image/webp");
@@ -122,6 +132,13 @@ TEST_F(RiffWriterTest, Write) {
   EXPECT_THAT(
       (*validation_result)->proto().active_manifest().validation().failures(),
       IsEmpty());
+  EXPECT_THAT((*validation_result)->proto().active_manifest().assertions(),
+              Contains(PartiallyEqualsProto(
+                  ParseTextProtoOrDie<Assertion>(absl::StrFormat(
+                      R"pb(
+                        data_hash { exclusions { start: %d length: %d } }
+                      )pb",
+                      (*location)->offset, (*location)->length)))));
   EXPECT_THAT(
       (*validation_result)
           ->proto()
@@ -132,6 +149,217 @@ TEST_F(RiffWriterTest, Write) {
           R"pb(
             code: "assertion.dataHash.additionalExclusionsPresent"
           )pb")))));
+}
+
+TEST_F(RiffWriterTest, WriteAlwaysProducesEvenLengthManifestStore) {
+  // Consecutive description lengths differ by 1 byte in CBOR, ensuring one
+  // iteration hits an initially-odd manifest store template and triggers
+  // extra_pad_bytes = 1, while the other hits an initially-even template.
+  for (absl::string_view description : {"a", "ab"}) {
+    SCOPED_TRACE(absl::StrCat("description=", description));
+    GenerateManifestStoreRequest request;
+    request.mutable_actions()
+        ->mutable_created()
+        ->mutable_action_metadata()
+        ->set_description(description);
+
+    std::string image = CreateWebPImage();
+    riegeli::StringReader source(image);
+    ABSL_ASSERT_OK(source.status());
+    std::string result;
+    riegeli::StringWriter destination(&result);
+    ABSL_ASSERT_OK(destination.status());
+    ABSL_ASSERT_OK(writer_->Write(request, &source, &destination));
+    ASSERT_TRUE(source.Close());
+    ASSERT_TRUE(destination.Close());
+
+    riegeli::StringReader result_reader(result);
+    ABSL_ASSERT_OK(result_reader.status());
+    absl::StatusOr<std::string> manifest_store =
+        RiffExtractor().ExtractManifestStore(result_reader);
+    ABSL_ASSERT_OK(manifest_store);
+    EXPECT_EQ(manifest_store->size() % 2, 0);
+
+    ASSERT_TRUE(result_reader.Seek(0));
+    absl::StatusOr<std::optional<ByteRange>> location =
+        RiffExtractor().ExtractManifestStoreLocation(result_reader, {});
+    ABSL_ASSERT_OK(location);
+    ASSERT_TRUE(location->has_value());
+    EXPECT_EQ((*location)->offset, image.size());
+    EXPECT_EQ((*location)->length, 8 + manifest_store->size());
+    EXPECT_EQ(result.size(), image.size() + 8 + manifest_store->size());
+
+    ASSERT_TRUE(result_reader.Seek(0));
+    auto validation_result = validator_->Validate(result_reader, "image/webp");
+    ABSL_ASSERT_OK(validation_result);
+    EXPECT_THAT(
+        (*validation_result)->proto().active_manifest().validation().failures(),
+        IsEmpty());
+    EXPECT_THAT((*validation_result)->proto().active_manifest().assertions(),
+                Contains(PartiallyEqualsProto(
+                    ParseTextProtoOrDie<Assertion>(absl::StrFormat(
+                        R"pb(
+                          data_hash { exclusions { start: %d length: %d } }
+                        )pb",
+                        (*location)->offset, (*location)->length)))));
+  }
+}
+
+TEST_F(RiffWriterTest,
+       WriteWithEvenLengthPaddingDisabledAllowsOddManifestStore) {
+  bool saw_odd = false;
+  bool saw_even = false;
+  for (absl::string_view description : {"a", "ab"}) {
+    SCOPED_TRACE(absl::StrCat("description=", description));
+    GenerateManifestStoreRequest request;
+    request.mutable_actions()
+        ->mutable_created()
+        ->mutable_action_metadata()
+        ->set_description(description);
+    request.mutable_options()->set_pad_riff_manifest_store_to_even_size(false);
+
+    std::string image = CreateWebPImage();
+    riegeli::StringReader source(image);
+    ABSL_ASSERT_OK(source.status());
+    std::string result;
+    riegeli::StringWriter destination(&result);
+    ABSL_ASSERT_OK(destination.status());
+    ABSL_ASSERT_OK(writer_->Write(request, &source, &destination));
+    ASSERT_TRUE(source.Close());
+    ASSERT_TRUE(destination.Close());
+
+    riegeli::StringReader result_reader(result);
+    ABSL_ASSERT_OK(result_reader.status());
+    absl::StatusOr<std::string> manifest_store =
+        RiffExtractor().ExtractManifestStore(result_reader);
+    ABSL_ASSERT_OK(manifest_store);
+    uint64_t pad_size = manifest_store->size() % 2;
+    if (pad_size == 1) {
+      saw_odd = true;
+      EXPECT_EQ(result.back(), '\0');
+    } else {
+      saw_even = true;
+    }
+
+    ASSERT_TRUE(result_reader.Seek(0));
+    absl::StatusOr<std::optional<ByteRange>> location =
+        RiffExtractor().ExtractManifestStoreLocation(result_reader, {});
+    ABSL_ASSERT_OK(location);
+    ASSERT_TRUE(location->has_value());
+    EXPECT_EQ((*location)->offset, image.size());
+    EXPECT_EQ((*location)->length, 8 + manifest_store->size() + pad_size);
+    EXPECT_EQ(result.size(),
+              image.size() + 8 + manifest_store->size() + pad_size);
+
+    ASSERT_TRUE(result_reader.Seek(0));
+    auto validation_result = validator_->Validate(result_reader, "image/webp");
+    ABSL_ASSERT_OK(validation_result);
+    EXPECT_THAT(
+        (*validation_result)->proto().active_manifest().validation().failures(),
+        IsEmpty());
+    EXPECT_THAT((*validation_result)->proto().active_manifest().assertions(),
+                Contains(PartiallyEqualsProto(
+                    ParseTextProtoOrDie<Assertion>(absl::StrFormat(
+                        R"pb(
+                          data_hash { exclusions { start: %d length: %d } }
+                        )pb",
+                        (*location)->offset, (*location)->length)))));
+  }
+  EXPECT_TRUE(saw_odd);
+  EXPECT_TRUE(saw_even);
+}
+
+TEST_F(RiffWriterTest, WriteWithEmptyManifestStoreTemplateFails) {
+  FakeManifestStoreGenerator generator("");
+  RiffWriter writer(&generator);
+
+  GenerateManifestStoreRequest request;
+  request.mutable_actions()
+      ->mutable_created()
+      ->mutable_action_metadata()
+      ->set_description("test empty template");
+
+  std::string image = CreateWebPImage();
+  riegeli::StringReader source(image);
+  ABSL_ASSERT_OK(source.status());
+  std::string result;
+  riegeli::StringWriter destination(&result);
+  ABSL_ASSERT_OK(destination.status());
+  EXPECT_THAT(writer.Write(request, &source, &destination),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("invalid manifest store template size")));
+}
+
+TEST_F(RiffWriterTest,
+       WriteOddSizeManifestStorePadsChunkAndPreservesPayloadSize) {
+  constexpr absl::string_view kOddManifestStore = "odd_manifest_store_21";
+  static_assert(kOddManifestStore.size() % 2 == 1);
+  FakeManifestStoreGenerator generator(kOddManifestStore);
+  RiffWriter writer(&generator);
+
+  GenerateManifestStoreRequest request;
+  request.mutable_actions()
+      ->mutable_created()
+      ->mutable_action_metadata()
+      ->set_description("test odd manifest store");
+
+  std::string image = CreateWebPImage();
+  riegeli::StringReader source(image);
+  ABSL_ASSERT_OK(source.status());
+  std::string result;
+  riegeli::StringWriter destination(&result);
+  ABSL_ASSERT_OK(destination.status());
+  ABSL_ASSERT_OK(writer.Write(request, &source, &destination));
+  ASSERT_TRUE(source.Close());
+  ASSERT_TRUE(destination.Close());
+  EXPECT_EQ(result.back(), '\0');
+
+  riegeli::StringReader result_reader(result);
+  ABSL_ASSERT_OK(result_reader.status());
+  EXPECT_THAT(RiffExtractor().ExtractManifestStore(result_reader),
+              IsOkAndHolds(std::string(kOddManifestStore)));
+
+  ASSERT_TRUE(result_reader.Seek(0));
+  EXPECT_THAT(
+      RiffExtractor().ExtractManifestStoreLocation(result_reader, {}),
+      IsOkAndHolds(Optional(
+          AllOf(Field(&ByteRange::offset, image.size()),
+                Field(&ByteRange::length, 8 + kOddManifestStore.size() + 1)))));
+}
+
+TEST_F(RiffWriterTest, WriteEvenSizeManifestStoreHasNoPadByte) {
+  constexpr absl::string_view kEvenManifestStore = "even_manifest_len_20";
+  static_assert(kEvenManifestStore.size() % 2 == 0);
+  FakeManifestStoreGenerator generator(kEvenManifestStore);
+  RiffWriter writer(&generator);
+
+  GenerateManifestStoreRequest request;
+  request.mutable_actions()
+      ->mutable_created()
+      ->mutable_action_metadata()
+      ->set_description("test even manifest store");
+
+  std::string image = CreateWebPImage();
+  riegeli::StringReader source(image);
+  ABSL_ASSERT_OK(source.status());
+  std::string result;
+  riegeli::StringWriter destination(&result);
+  ABSL_ASSERT_OK(destination.status());
+  ABSL_ASSERT_OK(writer.Write(request, &source, &destination));
+  ASSERT_TRUE(source.Close());
+  ASSERT_TRUE(destination.Close());
+  EXPECT_THAT(result, EndsWith(kEvenManifestStore));
+
+  riegeli::StringReader result_reader(result);
+  ABSL_ASSERT_OK(result_reader.status());
+  EXPECT_THAT(RiffExtractor().ExtractManifestStore(result_reader),
+              IsOkAndHolds(std::string(kEvenManifestStore)));
+
+  ASSERT_TRUE(result_reader.Seek(0));
+  EXPECT_THAT(RiffExtractor().ExtractManifestStoreLocation(result_reader, {}),
+              IsOkAndHolds(Optional(AllOf(
+                  Field(&ByteRange::offset, image.size()),
+                  Field(&ByteRange::length, 8 + kEvenManifestStore.size())))));
 }
 
 TEST_F(RiffWriterTest, WriteInPlace) {

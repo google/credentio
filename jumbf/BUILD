@@ -60,7 +60,6 @@ cc_library(
         "//jumbf/internal:encode",
         "//uuid",
         "@abseil-cpp//absl/algorithm:container",
-        "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",

@@ -65,7 +65,6 @@ cc_library(
     name = "assessor",
     hdrs = ["assessor.h"],
     deps = [
-        "@abseil-cpp//absl/status:statusor",
         "@riegeli//riegeli/bytes:reader",
     ],
 )
@@ -154,6 +153,24 @@ cc_library(
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "core_media_type_assessor",
+    srcs = ["core_media_type_assessor.cc"],
+    hdrs = ["core_media_type_assessor.h"],
+    deps = [
+        "//formats/bmff:assessor",
+        "//formats/gif:assessor",
+        "//formats/id3:assessor",
+        "//formats/jpeg:assessor",
+        "//formats/pdf:assessor",
+        "//formats/png:assessor",
+        "//formats/riff:assessor",
+        "//formats/tiff:assessor",
+        "//formats/zip:assessor",
+        "//utils:media_type_assessor",
     ],
 )
 

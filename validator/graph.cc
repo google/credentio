@@ -33,6 +33,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/string_view.h"
+#include "absl/strings/strip.h"
 #include "assertion/hashed_uri_validator.h"
 #include "constants/ingredient_relationships.h"
 #include "constants/labels.h"
@@ -195,6 +196,13 @@ std::string ManifestPath(const jumbf::SuperBox& node) {
   return absl::StrCat("/c2pa/", ManifestLabel(node));
 }
 
+// Returns true if `path` refers to a direct child of the manifest store, i.e.
+// has the form returned by `ManifestPath`.
+bool IsManifestPath(absl::string_view path) {
+  return absl::ConsumePrefix(&path, "/c2pa/") && !path.empty() &&
+         !absl::StrContains(path, '/');
+}
+
 // Applies checks based on the manifest type, returning true if processing
 // should continue.
 bool CheckManifestType(Manifest& manifest, credentio::Uuid type_uuid,
@@ -306,6 +314,18 @@ std::optional<std::string> ManifestGraph::ProcessIngredientAssertion(
   if (!absolute_path.ok()) {
     tracker.RecordFailure(FailureStatusCode::kIngredientManifestMissing,
                           {.url = assertion_url});
+    return std::nullopt;
+  }
+  // Manifests are direct children of the manifest store, and the graph
+  // identifies them by their `ManifestPath`.
+  if (!IsManifestPath(*absolute_path)) {
+    tracker.RecordFailure(
+        FailureStatusCode::kIngredientManifestMissing,
+        {.url = assertion_url,
+         .explanation = absl::StrCat(
+             "The ingredient manifest URI does not refer to a manifest in the "
+             "manifest store: ",
+             manifest_hashed_uri->url())});
     return std::nullopt;
   }
   if (assertion.ingredient_v3().has_claim_signature()) {

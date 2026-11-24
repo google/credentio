@@ -57,9 +57,8 @@ TEST(StatusCodesTest, AbslStringifyTspPkiStatus) {
 }
 
 TEST(StatusCodesTest, AbslStringifyInvalidTspPkiStatus) {
-  EXPECT_DEBUG_DEATH(
-      { std::string result = absl::StrCat(static_cast<TspPkiStatus>(100)); },
-      "unknown TspPkiStatus enum: 100");
+  EXPECT_EQ(absl::StrCat(static_cast<TspPkiStatus>(100)),
+            "UNKNOWN_TSP_PKI_STATUS_100");
 }
 
 }  // namespace

@@ -15,6 +15,7 @@
 
 #include "crypto/default/x509_certificate.h"
 
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,12 +32,18 @@
 #include "gtest/gtest.h"
 #include "openssl/asn1.h"
 #include "openssl/base.h"
+#include "openssl/evp.h"
 #include "openssl/mem.h"
+#include "openssl/nid.h"
 #include "openssl/obj.h"
 #include "openssl/x509.h"
 #include "proto/common.pb.h"
+#include "testing/crypto_testing.h"
+#include "testing/ml_dsa_testing.h"
+#include "tink/public_key_sign.h"
 #include "tink/signature/ecdsa_parameters.h"
 #include "tink/signature/ed25519_parameters.h"
+#include "tink/signature/ml_dsa_parameters.h"
 #include "tink/signature/rsa_ssa_pss_parameters.h"
 
 namespace credentio {
@@ -47,6 +54,8 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::crypto::tink::EcdsaParameters;
 using ::crypto::tink::Ed25519Parameters;
+using ::crypto::tink::MlDsaParameters;
+using ::crypto::tink::PublicKeySign;
 using ::crypto::tink::RsaSsaPssParameters;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
@@ -207,6 +216,9 @@ TEST(X509CertificateTest, GetPemKeyParamsForRsaKey) {
   EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kEdDsa),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("Wrong key type")));
+  EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kMlDsa44),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Wrong key type")));
 }
 
 TEST(X509CertificateTest, GetPemKeyParamsForEcdsaKey) {
@@ -258,6 +270,9 @@ TEST(X509CertificateTest, GetPemKeyParamsForEcdsaKey) {
   EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kEdDsa),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("Wrong key type")));
+  EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kMlDsa65),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Wrong key type")));
 }
 
 TEST(X509CertificateTest, GetPemKeyParamsForEdKey) {
@@ -277,7 +292,96 @@ TEST(X509CertificateTest, GetPemKeyParamsForEdKey) {
   EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kEs256),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("Wrong key type")));
+  EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kMlDsa87),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Wrong key type")));
 }
+
+std::string CreateTestLeafCertDer(EVP_PKEY* leaf_key) {
+  bssl::UniquePtr<EVP_PKEY> ca_key = CreateTestEcKey(NID_X9_62_prime256v1);
+  bssl::UniquePtr<X509> cert = CreateTestCertificate({
+      .subject_common_name = "Test Leaf",
+      .issuer_common_name = "Test CA",
+      .signing_key = ca_key.get(),
+      .private_key = leaf_key,
+      .is_ca = false,
+      .extended_key_usage_oids = {std::string(kC2paClaimSigningEkuOid)},
+  });
+  return CertToDer(cert.get());
+}
+
+TEST(X509CertificateTest, GetPemKeyParamsForMlDsa44Key) {
+  bssl::UniquePtr<EVP_PKEY> key = CreateTestMlDsaKey(EVP_pkey_ml_dsa_44());
+  auto x509 = X509Certificate::Create(CreateTestLeafCertDer(key.get()));
+  ABSL_ASSERT_OK(x509.status());
+
+  absl::StatusOr<std::vector<X509Certificate::TinkKeyParameters>> params =
+      (*x509)->GetPemKeyParams(SigningAlgorithm::kMlDsa44);
+  ABSL_ASSERT_OK(params.status());
+  absl::StatusOr<MlDsaParameters> want_params = MlDsaParameters::Create(
+      MlDsaParameters::Instance::kMlDsa44, MlDsaParameters::Variant::kNoPrefix);
+  ABSL_ASSERT_OK(want_params.status());
+  EXPECT_THAT(*params, ElementsAre(*want_params));
+
+  EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kMlDsa65),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Wrong key type")));
+  EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kMlDsa87),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Wrong key type")));
+  EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kEs256),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Wrong key type")));
+}
+
+TEST(X509CertificateTest, GetPemKeyParamsForMlDsa65Key) {
+  bssl::UniquePtr<EVP_PKEY> key = CreateTestMlDsaKey(EVP_pkey_ml_dsa_65());
+  auto x509 = X509Certificate::Create(CreateTestLeafCertDer(key.get()));
+  ABSL_ASSERT_OK(x509.status());
+
+  absl::StatusOr<std::vector<X509Certificate::TinkKeyParameters>> params =
+      (*x509)->GetPemKeyParams(SigningAlgorithm::kMlDsa65);
+  ABSL_ASSERT_OK(params.status());
+  absl::StatusOr<MlDsaParameters> want_params = MlDsaParameters::Create(
+      MlDsaParameters::Instance::kMlDsa65, MlDsaParameters::Variant::kNoPrefix);
+  ABSL_ASSERT_OK(want_params.status());
+  EXPECT_THAT(*params, ElementsAre(*want_params));
+
+  EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kMlDsa44),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Wrong key type")));
+  EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kMlDsa87),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Wrong key type")));
+  EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kPs256),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Wrong key type")));
+}
+
+TEST(X509CertificateTest, GetPemKeyParamsForMlDsa87Key) {
+  bssl::UniquePtr<EVP_PKEY> key = CreateTestMlDsaKey(EVP_pkey_ml_dsa_87());
+  auto x509 = X509Certificate::Create(CreateTestLeafCertDer(key.get()));
+  ABSL_ASSERT_OK(x509.status());
+
+  absl::StatusOr<std::vector<X509Certificate::TinkKeyParameters>> params =
+      (*x509)->GetPemKeyParams(SigningAlgorithm::kMlDsa87);
+  ABSL_ASSERT_OK(params.status());
+  absl::StatusOr<MlDsaParameters> want_params = MlDsaParameters::Create(
+      MlDsaParameters::Instance::kMlDsa87, MlDsaParameters::Variant::kNoPrefix);
+  ABSL_ASSERT_OK(want_params.status());
+  EXPECT_THAT(*params, ElementsAre(*want_params));
+
+  EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kMlDsa44),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Wrong key type")));
+  EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kMlDsa65),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Wrong key type")));
+  EXPECT_THAT((*x509)->GetPemKeyParams(SigningAlgorithm::kEdDsa),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Wrong key type")));
+}
+
 TEST(X509CertificateTest, VerifyEdSignedData) {
   auto x509 = X509Certificate::Create(Base64Unescape(kDerEdBase64));
   ABSL_ASSERT_OK(x509.status());
@@ -285,6 +389,84 @@ TEST(X509CertificateTest, VerifyEdSignedData) {
       (*x509)->VerifyCoseSignature(Base64Unescape(kEdSignatureBase64),
                                    "this is a test", SigningAlgorithm::kEdDsa),
       IsOk());
+}
+
+TEST(X509CertificateTest, VerifyMlDsa44SignedData) {
+  bssl::UniquePtr<EVP_PKEY> key = CreateTestMlDsaKey(EVP_pkey_ml_dsa_44());
+  auto x509 = X509Certificate::Create(CreateTestLeafCertDer(key.get()));
+  ABSL_ASSERT_OK(x509.status());
+
+  absl::StatusOr<MlDsaParameters> params = MlDsaParameters::Create(
+      MlDsaParameters::Instance::kMlDsa44, MlDsaParameters::Variant::kNoPrefix);
+  ABSL_ASSERT_OK(params.status());
+  absl::StatusOr<std::unique_ptr<PublicKeySign>> signer =
+      CreateTestMlDsaSignerFromPem(KeyToPem(key.get()), *params);
+  ABSL_ASSERT_OK(signer.status());
+  absl::StatusOr<std::string> sig = (*signer)->Sign("this is a test");
+  ABSL_ASSERT_OK(sig.status());
+
+  EXPECT_THAT((*x509)->VerifyCoseSignature(*sig, "this is a test",
+                                           SigningAlgorithm::kMlDsa44),
+              IsOk());
+
+  std::string bad_sig = *sig;
+  bad_sig[0] ^= 0x01;
+  EXPECT_THAT((*x509)->VerifyCoseSignature(bad_sig, "this is a test",
+                                           SigningAlgorithm::kMlDsa44),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Tink verification failed")));
+}
+
+TEST(X509CertificateTest, VerifyMlDsa65SignedData) {
+  bssl::UniquePtr<EVP_PKEY> key = CreateTestMlDsaKey(EVP_pkey_ml_dsa_65());
+  auto x509 = X509Certificate::Create(CreateTestLeafCertDer(key.get()));
+  ABSL_ASSERT_OK(x509.status());
+
+  absl::StatusOr<MlDsaParameters> params = MlDsaParameters::Create(
+      MlDsaParameters::Instance::kMlDsa65, MlDsaParameters::Variant::kNoPrefix);
+  ABSL_ASSERT_OK(params.status());
+  absl::StatusOr<std::unique_ptr<PublicKeySign>> signer =
+      CreateTestMlDsaSignerFromPem(KeyToPem(key.get()), *params);
+  ABSL_ASSERT_OK(signer.status());
+  absl::StatusOr<std::string> sig = (*signer)->Sign("this is a test");
+  ABSL_ASSERT_OK(sig.status());
+
+  EXPECT_THAT((*x509)->VerifyCoseSignature(*sig, "this is a test",
+                                           SigningAlgorithm::kMlDsa65),
+              IsOk());
+
+  std::string bad_sig = *sig;
+  bad_sig[0] ^= 0x01;
+  EXPECT_THAT((*x509)->VerifyCoseSignature(bad_sig, "this is a test",
+                                           SigningAlgorithm::kMlDsa65),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Tink verification failed")));
+}
+
+TEST(X509CertificateTest, VerifyMlDsa87SignedData) {
+  bssl::UniquePtr<EVP_PKEY> key = CreateTestMlDsaKey(EVP_pkey_ml_dsa_87());
+  auto x509 = X509Certificate::Create(CreateTestLeafCertDer(key.get()));
+  ABSL_ASSERT_OK(x509.status());
+
+  absl::StatusOr<MlDsaParameters> params = MlDsaParameters::Create(
+      MlDsaParameters::Instance::kMlDsa87, MlDsaParameters::Variant::kNoPrefix);
+  ABSL_ASSERT_OK(params.status());
+  absl::StatusOr<std::unique_ptr<PublicKeySign>> signer =
+      CreateTestMlDsaSignerFromPem(KeyToPem(key.get()), *params);
+  ABSL_ASSERT_OK(signer.status());
+  absl::StatusOr<std::string> sig = (*signer)->Sign("this is a test");
+  ABSL_ASSERT_OK(sig.status());
+
+  EXPECT_THAT((*x509)->VerifyCoseSignature(*sig, "this is a test",
+                                           SigningAlgorithm::kMlDsa87),
+              IsOk());
+
+  std::string bad_sig = *sig;
+  bad_sig[0] ^= 0x01;
+  EXPECT_THAT((*x509)->VerifyCoseSignature(bad_sig, "this is a test",
+                                           SigningAlgorithm::kMlDsa87),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Tink verification failed")));
 }
 
 TEST(X509CertificateTest, VerifySignatureWithRsaKey) {

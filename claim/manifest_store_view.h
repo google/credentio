@@ -25,6 +25,10 @@
 
 namespace credentio {
 
+// Returns whether `superbox` is a manifest box of any type: standard, update,
+// compressed, or time-stamp.
+bool IsManifestBox(const jumbf::SuperBox& superbox);
+
 class ClaimSignatureView {
  public:
   static absl::StatusOr<ClaimSignatureView> Create(jumbf::SuperBox superbox);

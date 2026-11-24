@@ -22,9 +22,12 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/strings/string_view.h"
+#include "formats/pdf/object_reader.h"
 #include "formats/pdf/objects.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "riegeli/bytes/string_reader.h"
 #include "riegeli/bytes/string_writer.h"
 #include "riegeli/bytes/writer.h"
 
@@ -125,6 +128,82 @@ TEST(WriteObjectTest, WriteLiteralString) {
   ASSERT_TRUE(output.Close());
 
   EXPECT_EQ(output_s, "(abc)");
+}
+
+struct LiteralStringRoundTripTestCase {
+  std::string name;
+  std::string content;
+
+  friend std::ostream& operator<<(std::ostream& os,
+                                  const LiteralStringRoundTripTestCase& tc) {
+    return os << tc.name;
+  }
+};
+
+class LiteralStringRoundTripTest
+    : public ::testing::TestWithParam<LiteralStringRoundTripTestCase> {};
+
+// Reads `content`, writes the object back, and reads the output again. The
+// written bytes must equal `content`, and both reads must give the same object.
+TEST_P(LiteralStringRoundTripTest, ReadWriteRead) {
+  const std::string& content = GetParam().content;
+  riegeli::StringReader<> input(content);
+  Object obj;
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
+
+  std::string output_s;
+  riegeli::StringWriter<> output(&output_s);
+  ABSL_ASSERT_OK(WriteObject(obj, output));
+  ASSERT_TRUE(output.Close());
+  EXPECT_EQ(output_s, content);
+
+  riegeli::StringReader<> reread_input(output_s);
+  Object reread_obj;
+  ABSL_ASSERT_OK(ReadObject(reread_input, reread_input.pos(), reread_obj));
+  EXPECT_EQ(reread_obj, obj);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    LiteralStringRoundTripTests, LiteralStringRoundTripTest,
+    ::testing::Values(
+        LiteralStringRoundTripTestCase{.name = "EscapedClosingParenthesis",
+                                       .content = R"pdf((a\)b))pdf"},
+        LiteralStringRoundTripTestCase{.name = "EscapedOpeningParenthesis",
+                                       .content = R"pdf((a\(b))pdf"},
+        LiteralStringRoundTripTestCase{.name = "EscapedBackslash",
+                                       .content = R"pdf((a\\))pdf"},
+        LiteralStringRoundTripTestCase{.name = "BalancedParentheses",
+                                       .content = R"pdf((a(b)c))pdf"},
+        LiteralStringRoundTripTestCase{.name = "EscapedParenthesesInTitle",
+                                       .content = R"pdf((Tom \(draft\)))pdf"},
+        LiteralStringRoundTripTestCase{.name = "OctalUtf16ByteOrderMark",
+                                       .content = R"pdf((\376\377\000R))pdf"}),
+    [](const ::testing::TestParamInfo<LiteralStringRoundTripTest::ParamType>&
+           info) { return info.param.name; });
+
+TEST(WriteObjectTest, WriteLiteralStringWritesRawValueVerbatim) {
+  Object obj = {
+      .value = Object::LiteralString{.raw_value = R"pdf(Tom \(draft\))pdf"}};
+
+  std::string output_s;
+  riegeli::StringWriter<> output(&output_s);
+  ABSL_ASSERT_OK(WriteObject(obj, output));
+  ASSERT_TRUE(output.Close());
+
+  EXPECT_EQ(output_s, R"pdf((Tom \(draft\)))pdf");
+}
+
+TEST(WriteObjectTest, WriteInvalidLiteralStringFails) {
+  for (absl::string_view raw_value : {"a(b", "a)b", ")(", "a\\"}) {
+    Object obj = {
+        .value = Object::LiteralString{.raw_value = std::string(raw_value)}};
+    std::string output_s;
+    riegeli::StringWriter<> output(&output_s);
+    EXPECT_THAT(WriteObject(obj, output),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("Invalid literal string")))
+        << "raw_value: " << raw_value;
+  }
 }
 
 TEST(WriteObjectTest, WriteHexadecimalString) {
@@ -306,15 +385,17 @@ TEST(ComputeIndirectStreamHeaderLengthTest,
 }
 
 TEST(WriteObjectTest, InjectionBlocked) {
-  // 1. LiteralString Injection is escaped safely
+  // 1. LiteralString injection is rejected as an invalid literal string. The
+  // unbalanced unescaped parentheses would otherwise close the string early
+  // and inject new objects, so validation keeps the injection blocked.
   {
     Object obj = {.value = Object::LiteralString{
                       .raw_value = "payload) /Injected /Dictionary ("}};
     std::string output_s;
     riegeli::StringWriter<> output(&output_s);
-    ABSL_ASSERT_OK(WriteObject(obj, output));
-    ASSERT_TRUE(output.Close());
-    EXPECT_EQ(output_s, "(payload\\) /Injected /Dictionary \\()");
+    EXPECT_THAT(WriteObject(obj, output),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("Invalid literal string")));
   }
 
   // 2. HexadecimalString Injection is rejected as invalid hex

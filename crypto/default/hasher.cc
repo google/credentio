@@ -22,7 +22,6 @@
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/log/absl_log.h"
-#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -116,12 +115,10 @@ absl::StatusOr<std::unique_ptr<Hasher> absl_nonnull> CreateHasher(
     case HashAlgorithm::kSha512:
       return DefaultHasher::Create(EVP_sha512());
   }
-  std::string error_msg = absl::StrCat(
+  return absl::FailedPreconditionError(absl::StrCat(
       "fell through end of exhaustive switch statement with HashAlgorithm "
       "value: ",
-      static_cast<int>(algorithm));
-  ABSL_LOG(DFATAL) << error_msg;
-  return absl::FailedPreconditionError(error_msg);
+      static_cast<int>(algorithm)));
 }
 
 absl::StatusOr<std::unique_ptr<Hasher> absl_nonnull> CreateHasher(

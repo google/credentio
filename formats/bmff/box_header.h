@@ -47,6 +47,7 @@ struct BmffBoxHeader {
   // Check `version_and_flags_size > 0` to determine if these are present.
   uint8_t version = 0;
   std::string flags = "";
+  std::string purpose = "";  // Only present in C2PA UUID.
 
   // Returns true if the box is at the root level (has no parent).
   bool IsRootBox() const {
@@ -65,7 +66,7 @@ inline bool operator==(const BmffBoxHeader& a, const BmffBoxHeader& b) {
          a.header_size == b.header_size &&
          a.version_and_flags_size == b.version_and_flags_size &&
          a.type == b.type && a.xpath == b.xpath && a.user_type == b.user_type &&
-         a.version == b.version && a.flags == b.flags;
+         a.version == b.version && a.flags == b.flags && a.purpose == b.purpose;
 }
 
 // A BMFF box header for writing.
@@ -77,9 +78,9 @@ struct BmffBox {
   uint64_t data_size = 0;
 };
 
-// Reads a BMFF box header from the input reader.
+// Reads a BMFF box header from the input reader without advancing its position.
 // Returns the parsed header or an error status.
-absl::StatusOr<BmffBoxHeader> ReadBmffBoxHeader(riegeli::Reader& input);
+absl::StatusOr<BmffBoxHeader> PeekBmffBoxHeader(riegeli::Reader& input);
 
 // Writes the header of the given BMFF box and returns the number of written
 // bytes.
@@ -97,9 +98,10 @@ inline bool IsBmffFullBox(absl::string_view type);
 using BmffBoxProcessor =
     absl::FunctionRef<absl::StatusOr<bool>(const BmffBoxHeader&)>;
 
-// Iterates over all BMFF boxes in the given reader, including sub-boxes in a
-// depth-first traversal, calling the given `processor` function for each box.
-// The method will seek to position 0 in the reader before iterating.
+// Iterates over all BMFF boxes in the given reader starting from its current
+// position, including sub-boxes in a depth-first traversal, calling the given
+// `processor` function for each box. Supports streaming readers that do not
+// implement `SupportsRandomAccess()` or `SupportsSize()`.
 //
 // The `processor` function controls the iteration by returning an
 // `absl::StatusOr<bool>`:
@@ -110,8 +112,11 @@ using BmffBoxProcessor =
 //   error back to the caller.
 //
 // The processor can also affect iteration by seeking the reader:
-// - For container boxes, sub-box iteration will start reading from wherever
-//   the processor leaves the reader.
+// - The processor is invoked with the reader positioned at the start of the
+//   current box (`box.start`).
+// - For container boxes, sub-box iteration will start reading after the
+//   container header (or from wherever the processor leaves the reader, if past
+//   the header).
 // - To skip processing sub-boxes of a container box, the processor can seek
 //   the reader to the end of the current box (`box.start + box.box_size`).
 // - The iterator will always reset the reader position to the end of the

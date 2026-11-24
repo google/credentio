@@ -95,7 +95,7 @@ DataHashHardBindingValidator::Validate(
   ABSL_ASSIGN_OR_RETURN(auto tracker,
                         DualStatusTracker::FromPartialValidationResult(
                             partial_validation_result.get()));
-  Validate(contents, asset_byte_info.manifest_store_location,
+  Validate(contents, asset_byte_info.manifest_store_box_location,
            assertion->data_hash(),
            partial_validation_result->hard_binding_uri(), *tracker,
            tracker->WritesToIngredientManifest());
@@ -104,7 +104,8 @@ DataHashHardBindingValidator::Validate(
 }
 
 void DataHashHardBindingValidator::Validate(
-    riegeli::Reader& contents, std::optional<ByteRange> manifest_store_location,
+    riegeli::Reader& contents,
+    std::optional<ByteRange> manifest_store_box_location,
     const DataHashAssertion& assertion, absl::string_view hard_binding_uri,
     StatusTracker& tracker, bool assertion_in_ingredient_manifest,
     uint64_t start_offset, int64_t end_offset) const {
@@ -117,8 +118,8 @@ void DataHashHardBindingValidator::Validate(
     return;
   }
 
-  const int64_t c2pa_start = manifest_store_location.has_value()
-                                 ? manifest_store_location->offset
+  const int64_t c2pa_start = manifest_store_box_location.has_value()
+                                 ? manifest_store_box_location->offset
                                  : -1;
   const uint64_t asset_end_offset =
       end_offset == -1 ? *contents.Size() : end_offset;
@@ -138,8 +139,9 @@ void DataHashHardBindingValidator::Validate(
     if (assertion_in_ingredient_manifest && ex_start == c2pa_start) {
       // Note: fluffy_puppy.webp manifest exclusion range is 1 byte shorter than
       // the box and if this case is triggered, it would fail validation.
-      ex_length = manifest_store_location->length;
-      offset_adjustment = manifest_store_location->length - exclusion.length();
+      ex_length = manifest_store_box_location->length;
+      offset_adjustment =
+          manifest_store_box_location->length - exclusion.length();
     }
 
     // ex_start is now with respect to the start of the file
@@ -172,7 +174,7 @@ void DataHashHardBindingValidator::Validate(
       has_additional_exclusions = true;
     }
   }
-  if (manifest_store_location.has_value() && has_additional_exclusions) {
+  if (manifest_store_box_location.has_value() && has_additional_exclusions) {
     tracker.RecordInformational(
         InformationalStatusCode::kAssertionDataHashAdditionalExclusionsPresent,
         {.url = hard_binding_uri});

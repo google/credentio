@@ -38,6 +38,8 @@
 #include "cose/timestamp_creator.h"
 #include "crypto/crypto_write_handler.h"
 #include "crypto/hash.h"
+#include "crypto/tracing_fixed_key_signer.h"
+#include "crypto/tracing_timestamp_write_handler.h"
 #include "utils/cbor_padding.h"
 
 namespace credentio {
@@ -93,7 +95,8 @@ void LocalClaimSigner::Sign(
     absl::AnyInvocable<void(absl::StatusOr<SignResult>) &&> cb) const {
   AsyncResolver<SignResult> resolver(options.async_context, std::move(cb));
 
-  auto& signer = crypto_writer_.GetSigner();
+  TracingFixedKeySigner signer(&crypto_writer_.GetSigner(),
+                               &options.async_context);
   auto protected_header_res = EncodeProtectedHeader(
       ProtectedHeader{.alg = signer.algorithm(),
                       .certificate_chain = signer.certificate_chain()});
@@ -108,6 +111,7 @@ void LocalClaimSigner::Sign(
       .body_protected = std::move(protected_header),
       .payload = std::string(claim),
   };
+
   auto sign_res = signer.Sign(EncodeSig1Structure(sig_structure));
   if (!sign_res.ok()) {
     resolver.Return(sign_res.status());
@@ -167,9 +171,11 @@ void LocalClaimSigner::Sign(
         resolver.Return(std::move(sign_result));
       };
 
-  timestamp_creator_.CreateTimestamp(*cose_sign1,
-                                     std::move(timestamp_creator_options),
-                                     std::move(create_timestamp_cb));
+  TracingTimestampWriteHandler timestamp_writer(&crypto_writer_);
+  TimestampCreator timestamp_creator(&timestamp_writer, &hasher_factory_);
+  timestamp_creator.CreateTimestamp(*cose_sign1,
+                                    std::move(timestamp_creator_options),
+                                    std::move(create_timestamp_cb));
 }
 
 }  // namespace credentio

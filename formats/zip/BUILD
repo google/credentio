@@ -121,9 +121,14 @@ cc_library(
     deps = [
         ":constants",
         "//formats:assessor",
-        "@abseil-cpp//absl/status",
-        "@abseil-cpp//absl/status:statusor",
+        "//utils:format_type",
+        "//utils:media_type_assessor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/types:span",
+        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:reader",
+        "@riegeli//riegeli/endian:endian_reading",
     ],
 )
 
@@ -132,10 +137,19 @@ cc_test(
     srcs = ["assessor_test.cc"],
     deps = [
         ":assessor",
+        "//formats:core_media_type_assessor",
+        "//testing:test_readers",
+        "//utils:format_type",
+        "//utils:media_type_assessor",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:string_view",
         "@googletest//:gtest_main",
+        "@riegeli//riegeli/bytes:reader",
         "@riegeli//riegeli/bytes:string_reader",
+        "@riegeli//riegeli/bytes:string_writer",
+        "@riegeli//riegeli/endian:endian_writing",
     ],
 )
 

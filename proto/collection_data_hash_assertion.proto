@@ -22,7 +22,9 @@ import "proto/asset_type.proto";
 
 // `CollectionDataHashAssertion` contains an array of URIs and their associated
 // hashes. Based on `collection-data-hash-map`:
-// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_collection_data_hash.
+// https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_collection_data_hash.
+// TODO: b/512617650 - Make `alg` optional per C2PA 2.4 (falling back to the
+// claim `alg`) and update the spec link to 2.4.
 message CollectionDataHashAssertion {
   repeated UriHashedData uris = 1 [(cbor.tags) = { is_required: true }];
 

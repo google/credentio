@@ -15,7 +15,10 @@
 
 #include "formats/bmff/box_header.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <string>
@@ -26,7 +29,6 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/match.h"
 #include "absl/strings/string_view.h"
 #include "constants/labels.h"
 #include "formats/bmff/constants.h"
@@ -56,18 +58,18 @@ bool IsQuickTimeMetaBox(const BmffBoxHeader& header, riegeli::Reader& input) {
   // The next 8 bytes can be either:
   // (iso) [1 byte version + 3 bytes flags][4 byte size of next atom]
   // (qt)  [4 byte size of next atom      ][4 byte hdlr atom type   ]
-  auto pin = input.pos();
-  bool success = input.Seek(pin + 4);
-  std::string type;
-  success &= input.Read(4, type);
-  success &= input.Seek(pin);
-  return success && type == "hdlr";
-};
+  if (!input.Pull(header.header_size + 8)) {
+    return false;
+  }
+  return absl::string_view(input.cursor() + header.header_size + 4, 4) ==
+         "hdlr";
+}
 
 constexpr int kAtomTypeSize = 4;
 constexpr int kVersionFlagsSize = 4;
 constexpr int kSizeOf32BitSize = 4;
 constexpr int kSizeOf64BitSize = 8;
+constexpr uint64_t kMaxPurposeLength = 20;
 
 bool ShouldWriteSize64Bits(uint64_t box_size) {
   return box_size > std::numeric_limits<uint32_t>::max();
@@ -110,8 +112,7 @@ void SetInsertionPoint(std::optional<ByteRange> candidate, int64_t c2pa_offset,
   }
 }
 
-absl::StatusOr<bool> CanOverwrite(const BmffBoxHeader& box,
-                                  riegeli::Reader& reader) {
+absl::StatusOr<bool> CanOverwrite(const BmffBoxHeader& box) {
   if (box.type == "free") {
     // Free boxes are always overwritable.
     return true;
@@ -120,18 +121,15 @@ absl::StatusOr<bool> CanOverwrite(const BmffBoxHeader& box,
     // The only other overwritable box is a C2PA uuid box.
     return false;
   }
-
-  std::string purpose;
-  if (!reader.Read(8, purpose)) {
-    return reader.StatusOrAnnotate(
-        absl::DataLossError("kUnexpectedEof; purpose"));
+  if (box.purpose.empty()) {
+    return absl::DataLossError("kUnexpectedEof; purpose");
   }
 
-  if (absl::StartsWith(purpose, kBmffC2paBoxPurposeMerkle)) {
+  if (box.purpose == kBmffC2paBoxPurposeMerkle) {
     // Merkle boxes are not overwritable, we replace them with a free box.
     return false;
   }
-  if (absl::StartsWith(purpose, kBmffC2paBoxPurposeUpdate)) {
+  if (box.purpose == kBmffC2paBoxPurposeUpdate) {
     // Update boxes are not overwritable, we remove them.
     return false;
   }
@@ -149,9 +147,12 @@ absl::StatusOr<bool> IterateOverBmffBoxesInternal(XPath* parent,
     return absl::InvalidArgumentError("Too many nested BMFF boxes");
   }
   absl::flat_hash_map<std::string, int> count_by_type;
-  while (reader.pos() < (end_offset - kBmffMinSizeofBoxHeader)) {
+  while (reader.pos() < end_offset &&
+         (parent == nullptr ||
+          end_offset - reader.pos() >= kBmffMinSizeofBoxHeader) &&
+         reader.Pull(1)) {
     BmffBoxHeader box;
-    if (auto box_or = ReadBmffBoxHeader(reader); box_or.ok()) {
+    if (auto box_or = PeekBmffBoxHeader(reader); box_or.ok()) {
       box = std::move(box_or.value());
     } else {
       return box_or.status();
@@ -189,6 +190,13 @@ absl::StatusOr<bool> IterateOverBmffBoxesInternal(XPath* parent,
     }
 
     if (reader.pos() < box_end_offset && box.IsContainerBox()) {
+      const uint64_t payload_start =
+          box.start + box.header_size + box.version_and_flags_size;
+      if (reader.pos() < payload_start &&
+          (!reader.Seek(payload_start) || reader.pos() != payload_start)) {
+        return reader.StatusOrAnnotate(
+            absl::DataLossError("truncated BMFF box"));
+      }
       if (auto sub_continue_or = IterateOverBmffBoxesInternal(
               &xpath, reader, box_end_offset, processor, depth + 1);
           sub_continue_or.ok()) {
@@ -201,7 +209,12 @@ absl::StatusOr<bool> IterateOverBmffBoxesInternal(XPath* parent,
       }
     }
 
-    reader.Seek(box_end_offset);
+    if (!reader.Seek(box_end_offset) || reader.pos() != box_end_offset) {
+      return reader.StatusOrAnnotate(absl::DataLossError("truncated BMFF box"));
+    }
+  }
+  if (!reader.ok()) {
+    return reader.status();
   }
   return true;
 }
@@ -217,26 +230,28 @@ bool BmffBoxHeader::IsContainerBox() const {
          type == "mvex" || type == "mfra" || type == "meta" || type == "schi";
 }
 
-absl::StatusOr<BmffBoxHeader> ReadBmffBoxHeader(riegeli::Reader& input) {
+absl::StatusOr<BmffBoxHeader> PeekBmffBoxHeader(riegeli::Reader& input) {
   BmffBoxHeader header;
 
   header.start = input.pos();
 
-  uint32_t box_size32;
-  if (!riegeli::ReadBigEndian<uint32_t>(input, box_size32)) {
+  if (!input.Pull(4)) {
     return input.StatusOrAnnotate(
         absl::DataLossError("kUnexpectedEof; box_size32"));
   }
-  if (!input.Read(4, header.type)) {
+  uint32_t box_size32 = riegeli::ReadBigEndian<uint32_t>(input.cursor());
+  if (!input.Pull(8)) {
     return input.StatusOrAnnotate(absl::DataLossError("kUnexpectedEof; type"));
   }
+  header.type.assign(input.cursor() + 4, 4);
   header.header_size = 8;
 
   if (box_size32 == 1) {
-    if (!riegeli::ReadBigEndian<uint64_t>(input, header.box_size)) {
+    if (!input.Pull(16)) {
       return input.StatusOrAnnotate(
           absl::DataLossError("kUnexpectedEof; box_size64"));
     }
+    header.box_size = riegeli::ReadBigEndian<uint64_t>(input.cursor() + 8);
     header.header_size = 16;
   } else {
     header.box_size = box_size32;
@@ -249,28 +264,50 @@ absl::StatusOr<BmffBoxHeader> ReadBmffBoxHeader(riegeli::Reader& input) {
   }
 
   if (IsUuid(header.type)) {
-    if (!input.Read(kBmffUserTypeSize, header.user_type)) {
+    if (!input.Pull(header.header_size + kBmffUserTypeSize)) {
       return input.StatusOrAnnotate(
           absl::DataLossError("kUnexpectedEof; user_type"));
     }
+    header.user_type.assign(input.cursor() + header.header_size,
+                            kBmffUserTypeSize);
     header.header_size += kBmffUserTypeSize;
   }
   if ((IsBmffFullBox(header.type) ||
        (IsUuid(header.type) && header.user_type == kC2paBmffBoxUuid)) &&
       !IsQuickTimeMetaBox(header, input)) {
     header.version_and_flags_size = 4;
-    if (!input.ReadByte(header.version)) {
+    if (!input.Pull(header.header_size + 1)) {
       return input.StatusOrAnnotate(
           absl::DataLossError("kUnexpectedEof; version"));
     }
-    if (!input.Read(3, header.flags)) {
+    header.version = static_cast<uint8_t>(input.cursor()[header.header_size]);
+    if (!input.Pull(header.header_size + 4)) {
       return input.StatusOrAnnotate(
           absl::DataLossError("kUnexpectedEof; flags"));
     }
+    header.flags.assign(input.cursor() + header.header_size + 1, 3);
   }
   if (header.box_size < header.header_size + header.version_and_flags_size) {
     return input.StatusOrAnnotate(
         absl::DataLossError("kInvalidData; box size too small for header"));
+  }
+  if (IsUuid(header.type) && header.user_type == kC2paBmffBoxUuid) {
+    const uint64_t purpose_offset =
+        header.header_size + header.version_and_flags_size;
+    const size_t max_purpose_bytes = static_cast<size_t>(std::min<uint64_t>(
+        header.box_size - purpose_offset, kMaxPurposeLength));
+    if (max_purpose_bytes > 0) {
+      if (!input.Pull(purpose_offset + max_purpose_bytes)) {
+        return input.StatusOrAnnotate(
+            absl::DataLossError("kUnexpectedEof; purpose"));
+      }
+      const char* purpose_start = input.cursor() + purpose_offset;
+      if (const char* terminator = static_cast<const char*>(
+              std::memchr(purpose_start, '\0', max_purpose_bytes));
+          terminator != nullptr) {
+        header.purpose.assign(purpose_start, terminator - purpose_start);
+      }
+    }
   }
   return header;
 }
@@ -338,16 +375,11 @@ absl::StatusOr<std::vector<BmffBoxHeader>> ReadBmffBoxHeaders(
 
 absl::Status IterateOverBmffBoxes(riegeli::Reader& reader,
                                   BmffBoxProcessor processor) {
-  if (!reader.SupportsSize() || !reader.Size().has_value()) {
-    return absl::InvalidArgumentError(
-        "manifest store not embedded: reader size cannot be determined");
-  }
-  if ((*reader.Size() - reader.pos()) == 0) {
-    return absl::OkStatus();
-  }
-
-  return IterateOverBmffBoxesInternal(nullptr, reader, *reader.Size(),
-                                      processor)
+  uint64_t end_offset =
+      reader.SupportsSize()
+          ? reader.Size().value_or(std::numeric_limits<uint64_t>::max())
+          : std::numeric_limits<uint64_t>::max();
+  return IterateOverBmffBoxesInternal(nullptr, reader, end_offset, processor)
       .status();
 }
 
@@ -362,7 +394,7 @@ absl::StatusOr<ByteRange> LocateManifestInsertionPoint(
       reader,
       [&reader, &range, &c2pa_offset, &last_atom_type_processed,
        &result](const BmffBoxHeader& box) -> absl::StatusOr<bool> {
-        ABSL_ASSIGN_OR_RETURN(bool overwritable, CanOverwrite(box, reader));
+        ABSL_ASSIGN_OR_RETURN(bool overwritable, CanOverwrite(box));
 
         // We only care about the top level boxes, so skip all sub-boxes.
         reader.Seek(box.start + box.box_size);

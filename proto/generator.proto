@@ -116,7 +116,7 @@ message EditedAction {
   string digital_source_type = 2;
   // Optional. Indexes (within GenerateManifestStoreRequest.ingredients) of
   // ingredients to associate with this action, using an `inputTo` relationship
-  // (https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_relationship).
+  // (https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_relationship).
   repeated int64 input_ingredient_indexes = 3;
 }
 
@@ -140,7 +140,7 @@ message FilteredAction {
   string digital_source_type = 2;
   // Optional. Indexes (within GenerateManifestStoreRequest.ingredients) of
   // ingredients to associate with this action, using an `inputTo` relationship
-  // (https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_relationship).
+  // (https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_relationship).
   repeated int64 input_ingredient_indexes = 3;
 }
 
@@ -290,6 +290,12 @@ message HardBinding {
   // Bindings for each part of a multi-part asset, in the order in which they
   // appear in the asset.
   repeated PartBinding part_bindings = 4;
+
+  // Optional. Additional zero bytes to include in the `pad` field of a
+  // `data_hash` hard binding (e.g., 1 byte to align an encoded manifest store
+  // to an even byte length for RIFF containers). Must be non-negative; only
+  // supported when `data_hash` is set.
+  int64 extra_pad_bytes = 6;
 }
 
 // Describes a binding assertion for a part of a multi-part asset.
@@ -348,6 +354,14 @@ message GenerateManifestStoreOptions {
   // NOTE: This option is currently only supported and enforced by the BMFF/MP4
   // encoder.
   int64 max_bytes_to_shift = 11;
+
+  // When true (the default), RIFF writers pad generated manifest stores to an
+  // even byte length so the RIFF `C2PA` chunk needs no trailing 1-byte
+  // alignment pad (workaround for
+  // https://github.com/contentauth/c2pa-rs/issues/3133). Set to false to
+  // disable the workaround (for example, in tests).
+  // NOTE: This option is currently only supported by RIFF writers.
+  bool pad_riff_manifest_store_to_even_size = 12 [default = true];
 
   reserved 1, 5, 6, 7, 8, 9, 10;
 }

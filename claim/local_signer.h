@@ -25,7 +25,6 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
 #include "claim/signer.h"
-#include "cose/timestamp_creator.h"
 #include "crypto/crypto_write_handler.h"
 #include "crypto/hash.h"
 
@@ -39,7 +38,6 @@ class LocalClaimSigner : public ClaimSigner {
                             std::optional<size_t> pad_to_size = std::nullopt)
       : crypto_writer_(*ABSL_DIE_IF_NULL(crypto_writer)),
         hasher_factory_(*ABSL_DIE_IF_NULL(hasher_factory)),
-        timestamp_creator_(&crypto_writer_, &hasher_factory_),
         pad_to_size_(pad_to_size) {}
 
   // Signs the serialized CBOR of the claim and returns the serialized
@@ -56,7 +54,6 @@ class LocalClaimSigner : public ClaimSigner {
  private:
   CryptoWriteHandler& crypto_writer_;
   const HasherFactory& hasher_factory_;
-  TimestampCreator timestamp_creator_;
   std::optional<size_t> pad_to_size_;
 };
 }  // namespace credentio

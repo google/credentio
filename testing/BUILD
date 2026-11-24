@@ -30,6 +30,32 @@ cc_library(
 )
 
 cc_library(
+    name = "test_readers",
+    hdrs = ["test_readers.h"],
+    deps = [
+        "@abseil-cpp//absl/log:absl_check",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/strings:string_view",
+        "@riegeli//riegeli/base:chain",
+        "@riegeli//riegeli/base:types",
+        "@riegeli//riegeli/bytes:chain_reader",
+        "@riegeli//riegeli/bytes:reader",
+    ],
+)
+
+cc_test(
+    name = "test_readers_test",
+    srcs = ["test_readers_test.cc"],
+    deps = [
+        ":test_readers",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/strings:string_view",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "mock_cose_verifier",
     hdrs = ["mock_cose_verifier.h"],
     deps = [
@@ -131,6 +157,47 @@ cc_library(
 )
 
 cc_library(
+    name = "ml_dsa_testing",
+    srcs = ["ml_dsa_testing.cc"],
+    hdrs = ["ml_dsa_testing.h"],
+    deps = [
+        "@abseil-cpp//absl/base:no_destructor",
+        "@abseil-cpp//absl/log:absl_check",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@boringssl//:crypto",
+        "@tink_cc//tink:insecure_secret_key_access",
+        "@tink_cc//tink:key_status",
+        "@tink_cc//tink:keyset_handle",
+        "@tink_cc//tink:partial_key_access",
+        "@tink_cc//tink:public_key_sign",
+        "@tink_cc//tink/signature:config_v0",
+        "@tink_cc//tink/signature:ml_dsa_parameters",
+        "@tink_cc//tink/signature:ml_dsa_private_key",
+        "@tink_cc//tink/signature:signature_config",
+    ],
+)
+
+cc_test(
+    name = "ml_dsa_testing_test",
+    srcs = ["ml_dsa_testing_test.cc"],
+    deps = [
+        ":crypto_testing",
+        ":ml_dsa_testing",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@boringssl//:crypto",
+        "@googletest//:gtest_main",
+        "@tink_cc//tink:public_key_sign",
+        "@tink_cc//tink/signature:ml_dsa_parameters",
+    ],
+)
+
+cc_library(
     name = "boringssl_utils",
     testonly = False,
     srcs = ["boringssl_utils.cc"],
@@ -149,8 +216,7 @@ cc_library(
     srcs = ["cbor_utils.cc"],
     hdrs = ["cbor_utils.h"],
     deps = [
-        "@abseil-cpp//absl/log",
-        "@abseil-cpp//absl/log:check",
+        "@abseil-cpp//absl/log:absl_log",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:string_view",
         "@libcppbor",

@@ -247,7 +247,7 @@ std::string CreateTimeStampTokenRsa(
   }
 
   auto cms_or = credentio_testing::CreateSignedCms(
-      der_data, *cert,
+      der_data, *cert, credentio_testing::CmsSignatureAlgorithm::kRsaWithSha256,
       [&key](absl::string_view data) { return SignWithBoringSsl(*key, data); },
       {.include_user_certificate = embed_cert,
        .extra_signed_attributes = extra_attrs,
@@ -278,6 +278,7 @@ std::string CreateTimeStampTokenEcdsa(
 
   auto cms_or = credentio_testing::CreateSignedCms(
       der_data, *cert,
+      credentio_testing::CmsSignatureAlgorithm::kEcdsaWithSha256,
       [&signer](
           absl::string_view data) -> absl::StatusOr<std::vector<uint8_t>> {
         ABSL_ASSIGN_OR_RETURN(auto signature, signer.Sign(data));
@@ -337,6 +338,7 @@ std::string CreateTimeStampTokenEcdsa(
 
   auto cms_or = credentio_testing::CreateSignedCms(
       der_data, *cert,
+      credentio_testing::CmsSignatureAlgorithm::kEcdsaWithSha256,
       [&signer_ptr](
           absl::string_view data) -> absl::StatusOr<std::vector<uint8_t>> {
         ABSL_ASSIGN_OR_RETURN(auto signature, signer_ptr->Sign(data));

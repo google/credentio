@@ -20,6 +20,7 @@
 #include <optional>
 
 #include "absl/status/statusor.h"
+#include "async/async_context.h"
 #include "crypto/algorithms.h"
 #include "proto/data_hash_assertion.pb.h"
 #include "riegeli/bytes/reader.h"
@@ -43,8 +44,9 @@ struct DigestGifResult {
 // Digests the given GIF image and returns a DigestGifResult that can be
 // used to generate a C2PA manifest store. The manifest store will be placed
 // before the first Graphic Control Extension or Image Descriptor.
-absl::StatusOr<DigestGifResult> DigestGif(riegeli::Reader& input,
-                                          HashAlgorithm alg);
+absl::StatusOr<DigestGifResult> DigestGif(
+    riegeli::Reader& input, HashAlgorithm alg,
+    const AsyncContext& context = AsyncContext());
 }  // namespace credentio
 
 #endif  // THIRD_PARTY_CREDENTIO_FORMATS_GIF_HASHER_H_

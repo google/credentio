@@ -22,6 +22,7 @@
 
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
+#include "async/async_context.h"
 #include "crypto/algorithms.h"
 #include "formats/byte_range.h"
 #include "formats/png/reader.h"
@@ -52,7 +53,8 @@ using PngExclusionProcessor =
 // byte ranges to exclude from hashing.
 absl::StatusOr<DigestPngResult> DigestPng(
     riegeli::Reader& input, HashAlgorithm alg,
-    std::optional<PngExclusionProcessor> exclusion_processor = std::nullopt);
+    std::optional<PngExclusionProcessor> exclusion_processor = std::nullopt,
+    const AsyncContext& context = AsyncContext());
 }  // namespace credentio
 
 #endif  // THIRD_PARTY_CREDENTIO_FORMATS_PNG_HASHER_H_

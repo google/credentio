@@ -45,10 +45,13 @@
 #include "testing/create_test_crypto_write_handler.h"
 #include "testing/local_key_crypto_write_handler.h"
 #include "testing/proto_test_utils.h"
+#include "tracing/labels.h"
+#include "tracing/test_tracing.h"
 
 namespace credentio {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::credentio_testing::ParseTextProtoOrDie;
 using ::testing::ElementsAre;
@@ -135,6 +138,46 @@ TEST(ClaimSigner, Sign) {
     }
   )pb");
   EXPECT_THAT(result, EqualsProtoIgnoringTimestampAndOrdering(expected_result));
+}
+
+TEST(ClaimSigner, SignRecordsSpan) {
+  auto tracer_factory = credentio_tracing::TestTracerFactory::Register();
+
+  absl::StatusOr<std::unique_ptr<CryptoWriteHandler>> crypto_writer =
+      CreateTestCryptoWriteHandler({});
+  ABSL_ASSERT_OK(crypto_writer);
+  Sha256HasherFactory hasher_factory;
+  LocalClaimSigner claim_signer(crypto_writer->get(), &hasher_factory);
+  absl::Notification done;
+  absl::StatusOr<ClaimSigner::SignResult> sign_res;
+  claim_signer.Sign("abc", {},
+                    [&](absl::StatusOr<ClaimSigner::SignResult> res) {
+                      sign_res = std::move(res);
+                      done.Notify();
+                    });
+  done.WaitForNotification();
+  ABSL_ASSERT_OK(sign_res);
+
+  auto signer_tracer =
+      tracer_factory->GetTestTracer(credentio_tracing::kTracerFixedKeySigner);
+  ASSERT_NE(signer_tracer, nullptr);
+  auto signer_spans = signer_tracer->GetSpans();
+  ASSERT_EQ(signer_spans.size(), 1);
+  EXPECT_EQ(signer_spans[0]->span_name_, credentio_tracing::kSpanSign);
+  EXPECT_TRUE(signer_spans[0]->ended());
+  EXPECT_THAT(signer_spans[0]->status(), IsOk());
+
+  auto timestamp_tracer = tracer_factory->GetTestTracer(
+      credentio_tracing::kTracerTimestampWriteHandler);
+  ASSERT_NE(timestamp_tracer, nullptr);
+  auto timestamp_spans = timestamp_tracer->GetSpans();
+  ASSERT_EQ(timestamp_spans.size(), 1);
+  EXPECT_EQ(timestamp_spans[0]->span_name_,
+            credentio_tracing::kSpanCreateTimestamp);
+  EXPECT_TRUE(timestamp_spans[0]->ended());
+  EXPECT_THAT(timestamp_spans[0]->status(), IsOk());
+
+  credentio_tracing::TestTracerFactory::Unregister();
 }
 
 // This signer produces signatures that are larger than its advertised

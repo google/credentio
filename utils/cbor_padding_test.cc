@@ -179,6 +179,69 @@ constexpr Range kRanges[] = {
 INSTANTIATE_TEST_SUITE_P(PadDataHashAssertionTestWithParam, PadDataHashTest,
                          ValuesIn(kRanges));
 
+TEST(CborPaddingTest, PadDataHashAssertionWithExtraPadByte) {
+  DataHashAssertion base;
+  base.set_alg("sha256");
+  base.set_hash(std::string(HashSizeBytes(HashAlgorithm::kSha256), '\0'));
+  auto* exclusion = base.add_exclusions();
+  exclusion->set_start(0);
+  exclusion->set_length(0);
+  PadDataHashAssertion(base);
+
+  DataHashAssertion padded = base;
+  PadDataHashAssertion(padded, /*extra_pad_bytes=*/1);
+  EXPECT_EQ(EncodeByteSize(padded), EncodeByteSize(base) + 1);
+  EXPECT_EQ(padded.pad().size(), base.pad().size() + 1);
+  EXPECT_FALSE(padded.has_pad2());
+
+  // Re-padding with extra_pad_bytes = 1 must be idempotent and invariant across
+  // exclusion values.
+  for (const Range& range : kRanges) {
+    DataHashAssertion updated = padded;
+    updated.mutable_exclusions(0)->set_start(range.start);
+    updated.mutable_exclusions(0)->set_length(range.length);
+    PadDataHashAssertion(updated, /*extra_pad_bytes=*/1);
+    EXPECT_EQ(EncodeByteSize(updated), EncodeByteSize(padded));
+  }
+}
+
+TEST(CborPaddingTest, PadDataHashAssertionWithExtraPadByteNoExclusions) {
+  DataHashAssertion base;
+  base.set_alg("sha256");
+  base.set_hash(std::string(HashSizeBytes(HashAlgorithm::kSha256), '\0'));
+  PadDataHashAssertion(base);
+
+  DataHashAssertion padded = base;
+  PadDataHashAssertion(padded, /*extra_pad_bytes=*/1);
+  EXPECT_EQ(EncodeByteSize(padded), EncodeByteSize(base) + 1);
+  EXPECT_EQ(padded.pad(), std::string(1, '\0'));
+  EXPECT_FALSE(padded.has_pad2());
+}
+
+TEST(CborPaddingTest, PadDataHashAssertionExtraPadCrossingPad2Threshold) {
+  // With 1 exclusion, max_pad_size is 16 + extra_pad_bytes. With
+  // extra_pad_bytes = 20, pad_size ranges from 20 (1-byte CBOR header) to 36
+  // (2-byte CBOR header), exercising pad2 compensation.
+  DataHashAssertion template_hash;
+  template_hash.set_alg("sha256");
+  template_hash.set_hash(
+      std::string(HashSizeBytes(HashAlgorithm::kSha256), '\0'));
+  auto* exclusion = template_hash.add_exclusions();
+  exclusion->set_start(0);
+  exclusion->set_length(0);
+  PadDataHashAssertion(template_hash, /*extra_pad_bytes=*/20);
+  const size_t expected_size = EncodeByteSize(template_hash);
+  EXPECT_TRUE(template_hash.has_pad2());
+
+  for (const Range& range : kRanges) {
+    DataHashAssertion updated = template_hash;
+    updated.mutable_exclusions(0)->set_start(range.start);
+    updated.mutable_exclusions(0)->set_length(range.length);
+    PadDataHashAssertion(updated, /*extra_pad_bytes=*/20);
+    EXPECT_EQ(EncodeByteSize(updated), expected_size);
+  }
+}
+
 TEST(CborPaddingTest, PadBoxesHashAssertion) {
   BoxesHashAssertion boxes_hash = ParseTextProtoOrDie<BoxesHashAssertion>(R"pb(
     boxes { names: "name1" alg: "sha256" hash: "\000" }

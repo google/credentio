@@ -45,6 +45,6 @@ cc_library(
     name = "spec_version",
     hdrs = ["spec_version.h"],
     deps = [
-        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/strings",
     ],
 )

@@ -23,6 +23,7 @@
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/types/span.h"
+#include "async/async_context.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
 
@@ -67,16 +68,18 @@ struct ByteInstruction {
 absl::Status ApplyByteInstructions(
     riegeli::Reader* absl_nonnull source,
     absl::Span<const ByteInstruction> instructions,
-    riegeli::Writer* absl_nonnull destination);
+    riegeli::Writer* absl_nonnull destination,
+    const AsyncContext& context = AsyncContext());
 // Does the same as above, but applies the instructions in place to the given
 // writer.
 absl::Status ApplyByteInstructions(
     absl::Span<const credentio::ByteInstruction> instructions,
-    riegeli::Writer* absl_nonnull writer);
+    riegeli::Writer* absl_nonnull writer,
+    const AsyncContext& context = AsyncContext());
 
 // Calculates the number of bytes that will be written by ApplyByteInstructions.
 uint64_t CalculateBytesWritten(
-    const std::vector<ByteInstruction>& byte_instructions, uint64_t file_size,
+    absl::Span<const ByteInstruction> byte_instructions, uint64_t file_size,
     bool is_copy);
 
 }  // namespace credentio

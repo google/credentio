@@ -15,34 +15,50 @@
 
 #include "formats/gif/assessor.h"
 
-#include <cstdint>
-#include <string>
+#include <optional>
 
-#include "absl/status/status.h"
-#include "absl/status/statusor.h"
+#include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "formats/gif/constants.h"
 #include "riegeli/bytes/reader.h"
+#include "utils/media_type_assessor.h"
 
 namespace credentio {
 
-absl::StatusOr<bool> GifAssessor::IsSupported(riegeli::Reader& input) const {
-  if (input.Size() < kMinGifSize) {
-    return false;
-  }
+namespace {
 
-  int64_t starting_position = input.pos();
+// Media type for GIF.
+constexpr absl::string_view kGifMediaType = "image/gif";
 
-  std::string payload;
-  if (!input.Read(kGifHeaderBlock.size(), payload)) {
-    return input.StatusOrAnnotate(
-        absl::InternalError("Failed to read GIF header block"));
-  }
-  if (!input.Seek(starting_position) || input.pos() != starting_position) {
-    return input.StatusOrAnnotate(
-        absl::InternalError("Failed to seek to starting position"));
-  }
+// File extension for GIF.
+constexpr absl::string_view kGifExtension = "gif";
 
-  return payload == kGifHeaderBlock;
+// Registry of file extensions to media types for GIF.
+constexpr MediaTypeProcessor::ExtensionRegistryEntry kGifRegistry[] = {
+    {.extension = kGifExtension, .default_media_type = kGifMediaType},
+};
+
+}  // namespace
+
+bool GifAssessor::IsSupported(riegeli::Reader& input) const {
+  return DetermineMediaType(input).has_value();
+}
+
+absl::Span<const MediaTypeProcessor::ExtensionRegistryEntry>
+GifAssessor::GetExtensionRegistry() const {
+  return kGifRegistry;
+}
+
+std::optional<absl::string_view> GifAssessor::DetermineMediaType(
+    riegeli::Reader& asset) const {
+  if (!asset.Pull(kGifHeaderBlock.size())) {
+    return std::nullopt;
+  }
+  if (absl::string_view(asset.cursor(), kGifHeaderBlock.size()) ==
+      kGifHeaderBlock) {
+    return kGifMediaType;
+  }
+  return std::nullopt;
 }
 
 }  // namespace credentio

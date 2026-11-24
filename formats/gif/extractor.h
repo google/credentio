@@ -30,7 +30,7 @@
 namespace credentio {
 
 // Implements the C2PA Manifest Store extractor for GIF files as described in
-// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_embedding_manifests_into_png
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_embedding_manifests_into_gifs
 class GifExtractor : public FormatExtractor {
  public:
   GifExtractor() = default;

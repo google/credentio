@@ -56,6 +56,8 @@
 #include "tink/signature/ecdsa_public_key.h"
 #include "tink/signature/ed25519_parameters.h"
 #include "tink/signature/ed25519_public_key.h"
+#include "tink/signature/ml_dsa_parameters.h"
+#include "tink/signature/ml_dsa_public_key.h"
 #include "tink/signature/rsa_ssa_pss_parameters.h"
 #include "tink/signature/rsa_ssa_pss_public_key.h"
 #include "tink/signature/signature_config.h"
@@ -68,6 +70,7 @@ using ::crypto::tink::EcdsaParameters;
 using ::crypto::tink::Ed25519Parameters;
 using ::crypto::tink::GetPartialKeyAccess;
 using ::crypto::tink::KeysetHandleBuilder;
+using ::crypto::tink::MlDsaParameters;
 using ::crypto::tink::RsaSsaPssParameters;
 
 // c2pa-al from
@@ -100,6 +103,21 @@ absl::Status CheckCompatibleWithAlgorithm(EVP_PKEY* pub_key,
         return absl::OkStatus();
       }
       break;
+    case SigningAlgorithm::kMlDsa44:
+      if (key_type == EVP_PKEY_ML_DSA_44) {
+        return absl::OkStatus();
+      }
+      break;
+    case SigningAlgorithm::kMlDsa65:
+      if (key_type == EVP_PKEY_ML_DSA_65) {
+        return absl::OkStatus();
+      }
+      break;
+    case SigningAlgorithm::kMlDsa87:
+      if (key_type == EVP_PKEY_ML_DSA_87) {
+        return absl::OkStatus();
+      }
+      break;
   }
   return absl::InvalidArgumentError(absl::Substitute(
       "Wrong key type ($0) for algorithm $1", key_type, algorithm));
@@ -120,6 +138,9 @@ const std::vector<const EVP_PKEY_ALG*>& GetC2paEVPAlgorithms() {
           EVP_pkey_rsa_pss_sha384(),
           EVP_pkey_rsa_pss_sha512(),
           EVP_pkey_ed25519(),
+          EVP_pkey_ml_dsa_44(),
+          EVP_pkey_ml_dsa_65(),
+          EVP_pkey_ml_dsa_87(),
       });
   return *kAlgorithms;
 }
@@ -229,9 +250,9 @@ absl::Status X509Certificate::VerifyCoseSignature(
   crypto::tink::KeysetHandleBuilder builder;
   bool is_primary = true;
 
-  using TinkPublicKey = std::variant<crypto::tink::EcdsaPublicKey,
-                                     crypto::tink::RsaSsaPssPublicKey,
-                                     crypto::tink::Ed25519PublicKey>;
+  using TinkPublicKey = std::variant<
+      crypto::tink::EcdsaPublicKey, crypto::tink::RsaSsaPssPublicKey,
+      crypto::tink::Ed25519PublicKey, crypto::tink::MlDsaPublicKey>;
 
   for (const auto& param : *params) {
     absl::StatusOr<TinkPublicKey> public_key =
@@ -249,6 +270,11 @@ absl::Status X509Certificate::VerifyCoseSignature(
                        [&pem_str](const Ed25519Parameters& params)
                            -> absl::StatusOr<TinkPublicKey> {
                          return tink_pem::PemToEd25519PublicKey(
+                             pem_str, params, GetPartialKeyAccess());
+                       },
+                       [&pem_str](const MlDsaParameters& params)
+                           -> absl::StatusOr<TinkPublicKey> {
+                         return tink_pem::PemToMlDsaPublicKey(
                              pem_str, params, GetPartialKeyAccess());
                        }),
                    param);
@@ -440,6 +466,27 @@ X509Certificate::GetPemKeyParams(SigningAlgorithm algorithm) const {
       ABSL_ASSIGN_OR_RETURN(
           Ed25519Parameters params,
           Ed25519Parameters::Create(Ed25519Parameters::Variant::kNoPrefix));
+      return std::vector<X509Certificate::TinkKeyParameters>{params};
+    }
+    case SigningAlgorithm::kMlDsa44: {
+      ABSL_ASSIGN_OR_RETURN(
+          MlDsaParameters params,
+          MlDsaParameters::Create(MlDsaParameters::Instance::kMlDsa44,
+                                  MlDsaParameters::Variant::kNoPrefix));
+      return std::vector<X509Certificate::TinkKeyParameters>{params};
+    }
+    case SigningAlgorithm::kMlDsa65: {
+      ABSL_ASSIGN_OR_RETURN(
+          MlDsaParameters params,
+          MlDsaParameters::Create(MlDsaParameters::Instance::kMlDsa65,
+                                  MlDsaParameters::Variant::kNoPrefix));
+      return std::vector<X509Certificate::TinkKeyParameters>{params};
+    }
+    case SigningAlgorithm::kMlDsa87: {
+      ABSL_ASSIGN_OR_RETURN(
+          MlDsaParameters params,
+          MlDsaParameters::Create(MlDsaParameters::Instance::kMlDsa87,
+                                  MlDsaParameters::Variant::kNoPrefix));
       return std::vector<X509Certificate::TinkKeyParameters>{params};
     }
     default:

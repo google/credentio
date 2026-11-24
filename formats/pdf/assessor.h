@@ -16,17 +16,30 @@
 #ifndef THIRD_PARTY_CREDENTIO_FORMATS_PDF_ASSESSOR_H_
 #define THIRD_PARTY_CREDENTIO_FORMATS_PDF_ASSESSOR_H_
 
-#include "absl/status/statusor.h"
+#include <optional>
+
+#include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "formats/assessor.h"
 #include "riegeli/bytes/reader.h"
+#include "utils/format_type.h"
+#include "utils/media_type_assessor.h"
 
 namespace credentio {
 
 // Assessor for the PDF document format.
-class PdfAssessor : public FormatAssessor {
+class PdfAssessor final : public FormatAssessor, public MediaTypeProcessor {
  public:
   // Returns true if the supplied asset is supported.
-  absl::StatusOr<bool> IsSupported(riegeli::Reader& input) const override;
+  bool IsSupported(riegeli::Reader& input) const override;
+
+  FormatType GetFormatType() const override { return FormatType::kPdf; }
+
+  absl::Span<const MediaTypeProcessor::ExtensionRegistryEntry>
+  GetExtensionRegistry() const override;
+
+  std::optional<absl::string_view> DetermineMediaType(
+      riegeli::Reader& asset) const override;
 };
 
 }  // namespace credentio

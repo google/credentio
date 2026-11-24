@@ -16,7 +16,6 @@
 #ifndef THIRD_PARTY_CREDENTIO_FORMATS_ASSESSOR_H_
 #define THIRD_PARTY_CREDENTIO_FORMATS_ASSESSOR_H_
 
-#include "absl/status/statusor.h"
 #include "riegeli/bytes/reader.h"
 
 namespace credentio {
@@ -26,11 +25,9 @@ class FormatAssessor {
  public:
   virtual ~FormatAssessor() = default;
 
-  // Returns true if the supplied asset is supported. Returns an error if the
-  // asset cannot be assessed. Will assess the input at the current position,
-  // and will return the position to the start of the input unless a failure
-  // occurs.
-  virtual absl::StatusOr<bool> IsSupported(riegeli::Reader& input) const = 0;
+  // Returns true if the supplied asset is supported. Returns false if the
+  // supplied asset is not supported or if there was an error reading the asset.
+  virtual bool IsSupported(riegeli::Reader& input) const = 0;
 };
 
 }  // namespace credentio

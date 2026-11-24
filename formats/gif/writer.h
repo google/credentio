@@ -21,6 +21,7 @@
 #include "absl/status/status.h"
 #include "async/async_context.h"
 #include "generator/generator.h"
+#include "generator/tracing_manifest_store_generator.h"
 #include "proto/generator.pb.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
@@ -60,7 +61,7 @@ class GifWriter {
       OutputMetadata* absl_nullable output_metadata = nullptr) const;
 
  private:
-  const ManifestStoreGenerator& generator_;
+  TracingManifestStoreGenerator generator_;
 };
 
 }  // namespace credentio

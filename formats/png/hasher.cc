@@ -27,6 +27,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "async/async_context.h"
 #include "bindings/input_hasher.h"
 #include "crypto/algorithms.h"
 #include "formats/byte_range.h"
@@ -34,6 +35,11 @@
 #include "formats/png/reader.h"
 #include "proto/data_hash_assertion.pb.h"
 #include "riegeli/bytes/reader.h"
+#include "tracing/labels.h"
+#include "tracing/scoped_span.h"
+#include "tracing/span.h"
+#include "tracing/tracer.h"
+#include "tracing/tracer_factory.h"
 
 namespace credentio {
 
@@ -41,9 +47,7 @@ namespace {
 
 constexpr uint64_t kMaxChunkBytes = 1024 * 1024;  // 1 MiB
 
-}  // namespace
-
-absl::StatusOr<DigestPngResult> DigestPng(
+absl::StatusOr<DigestPngResult> DigestPngInternal(
     riegeli::Reader& input, HashAlgorithm alg,
     std::optional<PngExclusionProcessor> exclusion_processor) {
   DigestPngResult result;
@@ -139,6 +143,26 @@ absl::StatusOr<DigestPngResult> DigestPng(
   result.insertion_offset = *insertion_offset;
   // Complete the entry for the post-C2PA boxes.
   result.assertion.set_hash(hasher->Digest());
+  return result;
+}
+
+}  // namespace
+
+absl::StatusOr<DigestPngResult> DigestPng(
+    riegeli::Reader& input, HashAlgorithm alg,
+    std::optional<PngExclusionProcessor> exclusion_processor,
+    const AsyncContext& context) {
+  std::shared_ptr<credentio_tracing::Tracer> tracer =
+      credentio_tracing::GetTracer(credentio_tracing::kTracerPngHasher,
+                                   context);
+  credentio_tracing::ScopedSpan span(
+      tracer->StartSpan(credentio_tracing::kSpanDigestPng));
+  uint64_t input_size = input.SupportsSize() ? input.Size().value_or(0) : 0;
+  span->SetAttribute(credentio_tracing::kAttrInputAssetSize, input_size);
+
+  absl::StatusOr<DigestPngResult> result =
+      DigestPngInternal(input, alg, exclusion_processor);
+  span.SetStatus(result.status());
   return result;
 }
 

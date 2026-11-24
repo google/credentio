@@ -42,16 +42,27 @@ TEST(SigningAlgorithmTest, StringifyOk) {
   EXPECT_THAT(absl::StrCat(SigningAlgorithm::kPs384), Eq("PS384"));
   EXPECT_THAT(absl::StrCat(SigningAlgorithm::kPs512), Eq("PS512"));
   EXPECT_THAT(absl::StrCat(SigningAlgorithm::kEdDsa), Eq("EdDSA"));
+  EXPECT_THAT(absl::StrCat(SigningAlgorithm::kMlDsa44), Eq("ML-DSA-44"));
+  EXPECT_THAT(absl::StrCat(SigningAlgorithm::kMlDsa65), Eq("ML-DSA-65"));
+  EXPECT_THAT(absl::StrCat(SigningAlgorithm::kMlDsa87), Eq("ML-DSA-87"));
+}
+
+TEST(SigningAlgorithmTest, IsMlDsaAlgorithm) {
+  EXPECT_FALSE(IsMlDsaAlgorithm(SigningAlgorithm::kEs256));
+  EXPECT_FALSE(IsMlDsaAlgorithm(SigningAlgorithm::kEs384));
+  EXPECT_FALSE(IsMlDsaAlgorithm(SigningAlgorithm::kEs512));
+  EXPECT_FALSE(IsMlDsaAlgorithm(SigningAlgorithm::kPs256));
+  EXPECT_FALSE(IsMlDsaAlgorithm(SigningAlgorithm::kPs384));
+  EXPECT_FALSE(IsMlDsaAlgorithm(SigningAlgorithm::kPs512));
+  EXPECT_FALSE(IsMlDsaAlgorithm(SigningAlgorithm::kEdDsa));
+  EXPECT_TRUE(IsMlDsaAlgorithm(SigningAlgorithm::kMlDsa44));
+  EXPECT_TRUE(IsMlDsaAlgorithm(SigningAlgorithm::kMlDsa65));
+  EXPECT_TRUE(IsMlDsaAlgorithm(SigningAlgorithm::kMlDsa87));
 }
 
 TEST(SigningAlgorithmTest, StringifyUnrecognized) {
-  std::string s;
-  EXPECT_DEBUG_DEATH(
-      {
-        s = absl::StrCat(static_cast<SigningAlgorithm>(-999));
-        EXPECT_THAT(s, Eq("UNKNOWN_SIGNING_ALGORITHM_-999"));
-      },
-      "unknown SigningAlgorithm enum: -999");
+  EXPECT_THAT(absl::StrCat(static_cast<SigningAlgorithm>(-999)),
+              Eq("UNKNOWN_SIGNING_ALGORITHM_-999"));
 }
 
 TEST(HashAlgorithmTest, StringifyOk) {
@@ -61,13 +72,8 @@ TEST(HashAlgorithmTest, StringifyOk) {
 }
 
 TEST(HashAlgorithmTest, StringifyUnrecognized) {
-  std::string s;
-  EXPECT_DEBUG_DEATH(
-      {
-        s = absl::StrCat(static_cast<HashAlgorithm>(-999));
-        EXPECT_THAT(s, Eq("UNKNOWN_HASH_ALGORITHM_-999"));
-      },
-      "unknown HashAlgorithm enum: -999");
+  EXPECT_THAT(absl::StrCat(static_cast<HashAlgorithm>(-999)),
+              Eq("UNKNOWN_HASH_ALGORITHM_-999"));
 }
 
 TEST(HashSizeTest, GetSizeOk) {

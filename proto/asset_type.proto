@@ -33,7 +33,7 @@ option java_outer_classname = "AssetTypeOuterClass";
 message AssetType {
   // The type of asset. This can either be a custom value or one of the provided
   // choices in
-  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_schema_and_example_11.
+  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_schema_and_example_15.
   // If a custom value is used, it must satisfy the regex specified in the C2PA
   // spec linked above.
   string type = 1 [(cbor.tags) = { is_required: true }];

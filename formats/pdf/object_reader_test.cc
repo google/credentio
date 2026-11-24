@@ -185,6 +185,67 @@ and special characters ( * ! & } ^ %and so on) .)"}));
                   .raw_value = R"(It has zero (0) length.)"}));
 }
 
+TEST(ReadObjectTest, ReadLiteralStringEscapedClosingParenthesis) {
+  std::string content = absl::StrCat(R"pdf((a\)b) 42)pdf", kContentPadding);
+  riegeli::StringReader<> input(content);
+  Object obj;
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
+  EXPECT_THAT(obj.value,
+              VariantWith<Object::LiteralString>(
+                  Object::LiteralString{.raw_value = R"pdf(a\)b)pdf"}));
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
+  EXPECT_THAT(obj.value,
+              VariantWith<Object::Integer>(Object::Integer{.value = 42}));
+}
+
+TEST(ReadObjectTest, ReadLiteralStringEscapedOpeningParenthesis) {
+  std::string content = absl::StrCat(R"pdf((a\(b) 42)pdf", kContentPadding);
+  riegeli::StringReader<> input(content);
+  Object obj;
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
+  EXPECT_THAT(obj.value,
+              VariantWith<Object::LiteralString>(
+                  Object::LiteralString{.raw_value = R"pdf(a\(b)pdf"}));
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
+  EXPECT_THAT(obj.value,
+              VariantWith<Object::Integer>(Object::Integer{.value = 42}));
+}
+
+TEST(ReadObjectTest,
+     ReadLiteralStringEscapedBackslashBeforeClosingParenthesis) {
+  std::string content = absl::StrCat(R"pdf((a\\) 42)pdf", kContentPadding);
+  riegeli::StringReader<> input(content);
+  Object obj;
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
+  EXPECT_THAT(obj.value,
+              VariantWith<Object::LiteralString>(
+                  Object::LiteralString{.raw_value = R"pdf(a\\)pdf"}));
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
+  EXPECT_THAT(obj.value,
+              VariantWith<Object::Integer>(Object::Integer{.value = 42}));
+}
+
+TEST(ReadObjectTest, ReadLiteralStringBalancedParentheses) {
+  std::string content = absl::StrCat("(a(b)c) 42", kContentPadding);
+  riegeli::StringReader<> input(content);
+  Object obj;
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
+  EXPECT_THAT(obj.value, VariantWith<Object::LiteralString>(
+                             Object::LiteralString{.raw_value = "a(b)c"}));
+  ABSL_ASSERT_OK(ReadObject(input, input.pos(), obj));
+  EXPECT_THAT(obj.value,
+              VariantWith<Object::Integer>(Object::Integer{.value = 42}));
+}
+
+TEST(ReadObjectTest, ReadLiteralStringTrailingBackslashFailure) {
+  std::string content = R"pdf((a\)pdf";
+  riegeli::StringReader<> input(content);
+  Object obj;
+  EXPECT_THAT(ReadObject(input, input.pos(), obj),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("Failed to read escaped character")));
+}
+
 TEST(ReadObjectTest, ReadHexadecimalStringRawValue) {
   std::string content = "<4E6F762073686D6F7A206B6120706F702E> <901FA3> <901FA>";
   riegeli::StringReader<> input(content);

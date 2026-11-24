@@ -52,14 +52,16 @@ size_t EncodeByteSize(int64_t v) {
 }
 }  // namespace
 
-void PadDataHashAssertion(DataHashAssertion& data_hash) {
-  data_hash.set_pad("");  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html
-                          // requires its presence.
+void PadDataHashAssertion(DataHashAssertion& data_hash,
+                          size_t extra_pad_bytes) {
+  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html
+  // requires `pad`.
+  data_hash.set_pad(std::string(extra_pad_bytes, '\0'));
   data_hash.clear_pad2();
   if (data_hash.exclusions_size() == 0) {
     return;
   }
-  size_t pad_size = 0;
+  size_t pad_size = extra_pad_bytes;
   for (const auto& exclusion : data_hash.exclusions()) {
     pad_size += kIntMaxEncodeByteSize - EncodeByteSize(exclusion.start());
     pad_size += kIntMaxEncodeByteSize - EncodeByteSize(exclusion.length());
@@ -69,7 +71,8 @@ void PadDataHashAssertion(DataHashAssertion& data_hash) {
   // is a variable of encoded sizes. We use an optional `pad2` to count for this
   // variable.
   size_t max_pad_size =
-      (kIntMaxEncodeByteSize - 1) * 2 * data_hash.exclusions_size();
+      (kIntMaxEncodeByteSize - 1) * 2 * data_hash.exclusions_size() +
+      extra_pad_bytes;
   if (cppbor::Uint(max_pad_size).encodedSize() > 1) {
     // The pad_size now becomes a variable of byte sizes, since it can be
     // encoded as 1, 2, 3, 5 or 9 bytes, depending on the value.
@@ -81,8 +84,12 @@ void PadDataHashAssertion(DataHashAssertion& data_hash) {
 
 void PadBoxesHashAssertion(BoxesHashAssertion& boxes_hash) {
   for (auto& box : *boxes_hash.mutable_boxes()) {
-    // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html
-    // requires `pad` to be set.
+    // Optional in
+    // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html,
+    // but
+    // https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html
+    // required `pad`, so continue setting it for compatibility with older
+    // validators.
     box.set_pad("");
     // Optional, but set it in case some third-party validators require it.
     box.set_pad2("");
@@ -90,8 +97,11 @@ void PadBoxesHashAssertion(BoxesHashAssertion& boxes_hash) {
 }
 
 void PadMultiAssetHashAssertion(MultiAssetHashAssertion& multi_asset_hash) {
-  multi_asset_hash.set_pad("");  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html
-                                 // requires its presence.
+  // `pad` is not defined in `multi-asset-hash-map` in
+  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html
+  // (or 2.2), but is currently marked `is_required` in the proto (b/418811281,
+  // b/512617650) and used below for constant-size CBOR padding.
+  multi_asset_hash.set_pad("");
   multi_asset_hash.clear_pad2();
   if (multi_asset_hash.parts_size() == 0) {
     return;

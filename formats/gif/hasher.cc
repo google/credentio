@@ -15,23 +15,31 @@
 
 #include "formats/gif/hasher.h"
 
+#include <cstdint>
 #include <memory>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "async/async_context.h"
 #include "bindings/input_hasher.h"
 #include "crypto/algorithms.h"
 #include "formats/gif/constants.h"
 #include "formats/gif/reader.h"
 #include "proto/data_hash_assertion.pb.h"
 #include "riegeli/bytes/reader.h"
+#include "tracing/labels.h"
+#include "tracing/scoped_span.h"
+#include "tracing/span.h"
+#include "tracing/tracer.h"
+#include "tracing/tracer_factory.h"
 
 namespace credentio {
+namespace {
 
-absl::StatusOr<DigestGifResult> DigestGif(riegeli::Reader& input,
-                                          HashAlgorithm alg) {
+absl::StatusOr<DigestGifResult> DigestGifInternal(riegeli::Reader& input,
+                                                  HashAlgorithm alg) {
   DigestGifResult result = {.insertion_point = {.offset = 0}};
 
   DataHashAssertion* assertion = &result.data_hash;
@@ -100,6 +108,24 @@ absl::StatusOr<DigestGifResult> DigestGif(riegeli::Reader& input,
 
   // Set the hash
   assertion->set_hash(hasher->Digest());
+  return result;
+}
+
+}  // namespace
+
+absl::StatusOr<DigestGifResult> DigestGif(riegeli::Reader& input,
+                                          HashAlgorithm alg,
+                                          const AsyncContext& context) {
+  std::shared_ptr<credentio_tracing::Tracer> tracer =
+      credentio_tracing::GetTracer(credentio_tracing::kTracerGifHasher,
+                                   context);
+  credentio_tracing::ScopedSpan span(
+      tracer->StartSpan(credentio_tracing::kSpanDigestGif));
+  uint64_t input_size = input.SupportsSize() ? input.Size().value_or(0) : 0;
+  span->SetAttribute(credentio_tracing::kAttrInputAssetSize, input_size);
+
+  absl::StatusOr<DigestGifResult> result = DigestGifInternal(input, alg);
+  span.SetStatus(result.status());
   return result;
 }
 

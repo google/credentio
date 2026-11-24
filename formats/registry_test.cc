@@ -43,24 +43,12 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 
-class ErrorAssessor : public FormatAssessor {
- public:
-  ErrorAssessor() = default;
-  ~ErrorAssessor() override = default;
-
-  absl::StatusOr<bool> IsSupported(riegeli::Reader& input) const override {
-    return absl::UnimplementedError("Not implemented");
-  }
-};
-
 class PassAssessor : public FormatAssessor {
  public:
   PassAssessor() = default;
   ~PassAssessor() override = default;
 
-  absl::StatusOr<bool> IsSupported(riegeli::Reader& input) const override {
-    return true;
-  }
+  bool IsSupported(riegeli::Reader& input) const override { return true; }
 };
 
 class FailAssessor : public FormatAssessor {
@@ -68,9 +56,7 @@ class FailAssessor : public FormatAssessor {
   FailAssessor() = default;
   ~FailAssessor() override = default;
 
-  absl::StatusOr<bool> IsSupported(riegeli::Reader& input) const override {
-    return false;
-  }
+  bool IsSupported(riegeli::Reader& input) const override { return false; }
 };
 
 class FakeExtractor : public FormatExtractor {
@@ -101,16 +87,6 @@ class FakeExtractor : public FormatExtractor {
 class FormatRegistryTest : public ::testing::Test {
  protected:
   void SetUp() override { registry_ = std::make_unique<FormatRegistry>(); }
-
-  void RegisterErrorFormat(std::vector<std::string> mime_types) {
-    auto format = Format::Create(FormatOptions{
-        .assessor = std::make_unique<ErrorAssessor>(),
-        .extractor = std::make_unique<FakeExtractor>(),
-        .mime_types = std::move(mime_types),
-    });
-    ABSL_ASSERT_OK(format);
-    registry_->Register(*std::move(format));
-  }
 
   void RegisterSuccessFormat(std::vector<std::string> mime_types) {
     auto format = Format::Create(FormatOptions{

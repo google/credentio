@@ -91,8 +91,8 @@ INSTANTIATE_TEST_SUITE_P(
                     .manifest_store = "manifest_store",
                     .asset_byte_info =
                         {
-                            .manifest_store_location = ByteRange{.offset = 13,
-                                                                 .length = 30},
+                            .manifest_store_box_location =
+                                ByteRange{.offset = 13, .length = 30},
                             .boxes = {AssetBox{.identifier = "GIF89a",
                                                .byte_range = {.offset = 0,
                                                               .length = 6}},
@@ -181,8 +181,9 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocationWithSuffixPadded) {
           input, {.end_offset = static_cast<int64_t>(contents.size() - 7)});
 
   if (expected.ok()) {
-    EXPECT_THAT(result, IsOkAndHolds(
-                            expected->asset_byte_info.manifest_store_location));
+    EXPECT_THAT(
+        result,
+        IsOkAndHolds(expected->asset_byte_info.manifest_store_box_location));
   } else {
     EXPECT_THAT(result, StatusIs(expected.status().code(),
                                  HasSubstr(expected.status().message())));
@@ -214,8 +215,9 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocationRequiresC2pa) {
       GifExtractor().ExtractManifestStoreLocation(input, {});
 
   if (expected.ok()) {
-    EXPECT_THAT(result, IsOkAndHolds(
-                            expected->asset_byte_info.manifest_store_location));
+    EXPECT_THAT(
+        result,
+        IsOkAndHolds(expected->asset_byte_info.manifest_store_box_location));
   } else {
     EXPECT_THAT(result, StatusIs(expected.status().code(),
                                  HasSubstr(expected.status().message())));
@@ -231,8 +233,9 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocationDoesNotRequireC2pa) {
                                                   {.requires_c2pa = false});
 
   if (expected.ok()) {
-    EXPECT_THAT(result, IsOkAndHolds(
-                            expected->asset_byte_info.manifest_store_location));
+    EXPECT_THAT(
+        result,
+        IsOkAndHolds(expected->asset_byte_info.manifest_store_box_location));
   } else if (expected.status().code() == absl::StatusCode::kNotFound &&
              expected.status().message() != "Multiple manifest stores found") {
     EXPECT_THAT(result, IsOkAndHolds(std::nullopt));

@@ -439,14 +439,14 @@ void CheckArray(const cbor::ArrayView& array, absl::string_view str_key,
         auto value45 = array.GetString(i);
         ASSERT_TRUE(value45.ok());
         absl::string_view str = std::move(value45).value();
-        std::string force_copy(str);
+        [[maybe_unused]] std::string force_copy(str);
         break;
       }
       case cbor::ItemView::Type::kByteString: {
         auto value46 = array.GetByteString(i);
         ASSERT_TRUE(value46.ok());
         absl::string_view str = std::move(value46).value();
-        std::string force_copy(str);
+        [[maybe_unused]] std::string force_copy(str);
         break;
       }
       case cbor::ItemView::Type::kInt64:

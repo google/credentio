@@ -30,6 +30,12 @@ bool IsValidRealNumber(absl::string_view s);
 // in PDF. Allowed characters include hex digits, whitespaces, and null chars.
 bool IsValidHexadecimalString(absl::string_view s);
 
+// Returns true if the string is valid content for a PDF literal string as
+// written in the file, escapes included. Unescaped parentheses must be
+// balanced, and the string must not end in an unpaired backslash. See ISO
+// 32000-2 Section 7.3.4.2.
+bool IsValidLiteralString(absl::string_view s);
+
 }  // namespace credentio
 
 #endif  // THIRD_PARTY_CREDENTIO_FORMATS_PDF_NUMBER_VALIDATOR_H_

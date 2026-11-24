@@ -51,7 +51,7 @@ class ParsedCertificates {
   // finding an ordered chain of valid certificates to a trusted root,
   // making use of the provided intermediate certificates as needed. All
   // certificate checks are performed in accordance with
-  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_general_requirements,
+  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#certificate-requirements,
   // and validity period checks are performed based on the provided time.
   //
   // Returns:

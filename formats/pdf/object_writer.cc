@@ -69,16 +69,11 @@ absl::Status WriteObject(const Object::RealNumber& obj,
 
 absl::Status WriteObject(const Object::LiteralString& obj,
                          riegeli::Writer& output) {
-  std::string buffer = "(";
-  for (const char c : obj.raw_value) {
-    if (c == '(' || c == ')' || c == '\\') {
-      buffer += '\\';
-      buffer += c;
-    } else {
-      buffer += c;
-    }
+  if (!IsValidLiteralString(obj.raw_value)) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Invalid literal string: ", obj.raw_value));
   }
-  buffer += ')';
+  std::string buffer = absl::StrCat("(", obj.raw_value, ")");
   if (!output.Write(buffer)) {
     return output.status();
   }

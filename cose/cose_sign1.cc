@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/log/absl_log.h"
 #include "absl/log/check.h"
 #include "absl/log/log.h"
 #include "absl/memory/memory.h"
@@ -36,10 +37,12 @@
 #include "absl/time/time.h"
 #include "absl/types/span.h"
 #include "constants/labels.h"
+#include "constants/spec_version.h"
 #include "constants/status_codes.h"
 #include "cose/ocsp_verifier.h"
 #include "cose/sig_structure.h"
 #include "cose/validation_status_util.h"
+#include "crypto/algorithms.h"
 #include "crypto/crypto_read_handler.h"
 #include "crypto/hash.h"
 #include "google/protobuf/timestamp.pb.h"
@@ -69,7 +72,7 @@ std::vector<absl::string_view> StringViewVector(
 // same label, a validator shall reject the claim signature as malformed due to
 // the presence of multiple credentials.
 // See
-// https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#x509_certificates.
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#x509_certificates.
 absl::StatusOr<std::vector<std::string>> GetCertificateChain(
     const ProtectedHeader& protected_header,
     const UnprotectedHeader& unprotected_header) {
@@ -168,7 +171,7 @@ bool MessageImprintMatch(
           ConstructSigStructure(protected_headers_bstr, signature_bstr,
                                 "CounterSignature"));
   }
-  LOG(DFATAL) << "Fell through end of exhaustive switch statement.";
+  ABSL_LOG(DFATAL) << "Fell through end of exhaustive switch statement.";
   return false;
 }
 
@@ -316,6 +319,15 @@ std::optional<SignatureInfo> CoseSign1Verifier::Verify(
         absl::StrCat("cannot decode protected header: ",
                      protected_headers.status().message()),
         status_set);
+  }
+  if (IsMlDsaAlgorithm(protected_headers->alg) &&
+      options_.spec_version < SpecVersion::kC2pa_2_5_experimental) {
+    RecordStatus(status_set, FailureStatusCode::kAlgorithmUnsupported,
+                 {.url = kClaimSignatureLabel,
+                  .explanation = absl::StrCat(
+                      "signing algorithm ", protected_headers->alg,
+                      " requires C2PA spec version 2.5 or later")});
+    return std::nullopt;
   }
   auto certificate_chain =
       GetCertificateChain(*protected_headers, cose_sign1.unprotected_header);

@@ -74,6 +74,12 @@ absl::StatusOr<int64_t> GetAlgorithm(SigningAlgorithm e) {
       return -38;
     case SigningAlgorithm::kPs512:
       return -39;
+    case SigningAlgorithm::kMlDsa44:
+      return -48;
+    case SigningAlgorithm::kMlDsa65:
+      return -49;
+    case SigningAlgorithm::kMlDsa87:
+      return -50;
   }
   return absl::InvalidArgumentError("Unsupported algorithm");
 }
@@ -103,6 +109,12 @@ absl::StatusOr<SigningAlgorithm> GetSigningAlgorithm(cbor::MapView headers) {
       return SigningAlgorithm::kPs512;
     case -8:
       return SigningAlgorithm::kEdDsa;
+    case -48:
+      return SigningAlgorithm::kMlDsa44;
+    case -49:
+      return SigningAlgorithm::kMlDsa65;
+    case -50:
+      return SigningAlgorithm::kMlDsa87;
   }
   return absl::UnimplementedError(
       absl::StrCat("unsupported COSE algorithm: ", *alg));

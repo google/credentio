@@ -30,6 +30,15 @@
 
 namespace credentio_testing {
 
+enum class CmsSignatureAlgorithm {
+  kEcdsaWithSha256,
+  kEcdsaWithSha384,
+  kEcdsaWithSha512,
+  kRsaWithSha256,
+  kRsaWithSha384,
+  kRsaWithSha512,
+};
+
 struct SignedCmsOptions {
   std::optional<absl::Time> signing_time = std::nullopt;
   bool include_user_certificate = false;
@@ -43,7 +52,7 @@ struct SignedCmsOptions {
 // internal use.
 absl::StatusOr<std::string> CreateSignedCms(
     absl::Span<const absl::string_view> contents,
-    const X509& signer_certificate,
+    const X509& signer_certificate, CmsSignatureAlgorithm signature_algorithm,
     absl::FunctionRef<absl::StatusOr<std::vector<uint8_t>>(absl::string_view)>
         sign_callback,
     const SignedCmsOptions& options = {});

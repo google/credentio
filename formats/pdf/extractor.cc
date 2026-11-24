@@ -95,13 +95,35 @@ absl::StatusOr<bool> IsC2paManifestSubtype(
   return subtype->value == kPdfC2paManifestMimeType;
 }
 
+// Finds `key` in `dict`, resolving an indirect reference if present, and
+// returns the value as `T`.
+template <typename T>
+absl::StatusOr<T> ResolveObjectInDictionary(const Object::Dictionary& dict,
+                                            absl::string_view key,
+                                            PdfReader& reader) {
+  const auto it = dict.entries.find(key);
+  if (it == dict.entries.end()) {
+    return absl::NotFoundError(
+        absl::StrCat("Dictionary does not contain a '", key, "' entry."));
+  }
+  if (const auto* ref =
+          std::get_if<Object::IndirectReference>(&it->second.value);
+      ref != nullptr) {
+    ABSL_ASSIGN_OR_RETURN(
+        IndirectObject indirect_obj,
+        reader.GetObject(ref->object_number, ref->generation_number));
+    return Object::As<T>(indirect_obj.object);
+  }
+  return Object::As<T>(it->second);
+}
+
 // Gets the indirect reference to the embedded file stream from the file spec
 // dictionary under the '/EF/F' key.
 absl::StatusOr<Object::IndirectReference> GetEmbeddedFileRef(
-    const Object::Dictionary& file_spec_dict) {
-  ABSL_ASSIGN_OR_RETURN(
-      const auto ef_dict,
-      FindObjectInDictionary<Object::Dictionary>(file_spec_dict, kPdfEfKey));
+    const Object::Dictionary& file_spec_dict, PdfReader& reader) {
+  ABSL_ASSIGN_OR_RETURN(const Object::Dictionary ef_dict,
+                        ResolveObjectInDictionary<Object::Dictionary>(
+                            file_spec_dict, kPdfEfKey, reader));
 
   return FindObjectInDictionary<Object::IndirectReference>(ef_dict, kPdfFKey);
 }
@@ -155,7 +177,8 @@ absl::StatusOr<Object::Array> GetEmbeddedFilesNameTreeArray(
                        Demangle(typeid(name_tree_it->second.value).name())));
     }
     // /Catalog/Names/EmbeddedFiles/Names
-    return FindObjectInDictionary<Object::Array>(name_tree_dict, kPdfNamesKey);
+    return ResolveObjectInDictionary<Object::Array>(name_tree_dict,
+                                                    kPdfNamesKey, reader);
   } else {
     return absl::NotFoundError(
         "No '/Names' dictionary found in the document catalog.");
@@ -180,21 +203,21 @@ absl::StatusOr<C2paManifestStore> ExtractManifestStoreInternal(
   ABSL_ASSIGN_OR_RETURN(auto catalog_dict,
                         Object::As<Object::Dictionary>(root_obj.object));
 
-  const auto& file_spec_array =
-      FindObjectInDictionary<Object::Array>(catalog_dict, kPdfAfKey);
-  if (absl::IsNotFound(file_spec_array.status())) {
+  if (!catalog_dict.entries.contains(kPdfAfKey)) {
     // Early return if the document catalog dictionary does not contain the
     // required '/AF' entry for C2PA manifest extraction.
     return absl::NotFoundError("No manifest store found.");
   }
-  ABSL_RETURN_IF_ERROR(file_spec_array.status());
+  ABSL_ASSIGN_OR_RETURN(const Object::Array file_spec_array,
+                        ResolveObjectInDictionary<Object::Array>(
+                            catalog_dict, kPdfAfKey, *reader));
 
   ABSL_ASSIGN_OR_RETURN(auto name_tree_array,
                         GetEmbeddedFilesNameTreeArray(catalog_dict, *reader));
 
   std::vector<C2paManifestStore> found_manifest_stores;
 
-  for (const auto& file_spec_obj : file_spec_array->objects) {
+  for (const auto& file_spec_obj : file_spec_array.objects) {
     Object::Dictionary file_spec_dict;
     Object::IndirectReference file_spec_ref;
     if (std::holds_alternative<Object::IndirectReference>(
@@ -219,7 +242,7 @@ absl::StatusOr<C2paManifestStore> ExtractManifestStoreInternal(
     }
 
     ABSL_ASSIGN_OR_RETURN(auto embedded_file_ref,
-                          GetEmbeddedFileRef(file_spec_dict));
+                          GetEmbeddedFileRef(file_spec_dict, *reader));
 
     // The C2PA manifest file spec object should also be referenced from the
     // '/EmbeddedFiles' NameTree.

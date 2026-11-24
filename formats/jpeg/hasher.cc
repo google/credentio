@@ -30,6 +30,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "async/async_context.h"
 #include "bindings/input_hasher.h"
 #include "crypto/algorithms.h"
 #include "formats/byte_range.h"
@@ -40,6 +41,11 @@
 #include "proto/generator.pb.h"
 #include "proto/multi_asset_hash_assertion.pb.h"
 #include "riegeli/bytes/reader.h"
+#include "tracing/labels.h"
+#include "tracing/scoped_span.h"
+#include "tracing/span.h"
+#include "tracing/tracer.h"
+#include "tracing/tracer_factory.h"
 
 namespace credentio {
 
@@ -265,13 +271,10 @@ absl::Status HashRemainingBytes(riegeli::Reader& input, HashAlgorithm alg,
   return absl::OkStatus();
 }
 
-}  // namespace
-
-absl::StatusOr<DigestJpegResult> DigestJpeg(
+absl::StatusOr<DigestJpegResult> DigestJpegInternal(
     riegeli::Reader& input, HashAlgorithm alg, bool generate_multi_asset_hash,
     std::optional<JpegExclusionProcessor> exclusion_processor) {
-  ABSL_ASSIGN_OR_RETURN(auto correct_format, JpegAssessor().IsSupported(input));
-  if (!correct_format) {
+  if (!JpegAssessor().IsSupported(input)) {
     return absl::InvalidArgumentError("File does not start with a valid JPEG");
   }
   if (!input.Seek(0)) {
@@ -292,8 +295,7 @@ absl::StatusOr<DigestJpegResult> DigestJpeg(
   do {
     pos = input.pos();
 
-    ABSL_ASSIGN_OR_RETURN(bool is_jpeg, JpegAssessor().IsSupported(input));
-    if (is_jpeg) {
+    if (JpegAssessor().IsSupported(input)) {
       ABSL_RETURN_IF_ERROR(
           HashJpeg(input, alg, exclusion_processor, *asset_hasher, result));
     } else {
@@ -325,6 +327,26 @@ absl::StatusOr<DigestJpegResult> DigestJpeg(
     result.hard_binding.clear_part_bindings();
   }
 
+  return result;
+}
+
+}  // namespace
+
+absl::StatusOr<DigestJpegResult> DigestJpeg(
+    riegeli::Reader& input, HashAlgorithm alg, bool generate_multi_asset_hash,
+    std::optional<JpegExclusionProcessor> exclusion_processor,
+    const AsyncContext& context) {
+  std::shared_ptr<credentio_tracing::Tracer> tracer =
+      credentio_tracing::GetTracer(credentio_tracing::kTracerJpegHasher,
+                                   context);
+  credentio_tracing::ScopedSpan span(
+      tracer->StartSpan(credentio_tracing::kSpanDigestJpeg));
+  uint64_t input_size = input.SupportsSize() ? input.Size().value_or(0) : 0;
+  span->SetAttribute(credentio_tracing::kAttrInputAssetSize, input_size);
+
+  absl::StatusOr<DigestJpegResult> result = DigestJpegInternal(
+      input, alg, generate_multi_asset_hash, exclusion_processor);
+  span.SetStatus(result.status());
   return result;
 }
 

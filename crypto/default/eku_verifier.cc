@@ -53,7 +53,7 @@ bool EkuVerifier::CheckLeafCertEku(absl::string_view leaf_cert_der) {
   }
 
   // Check that the certificate asserts the `digitalSignature` KU bit per
-  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_general_requirements.
+  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#certificate-requirements.
   bssl::UniquePtr<ASN1_BIT_STRING> key_usage(static_cast<ASN1_BIT_STRING*>(
       X509_get_ext_d2i(leaf_cert.get(), NID_key_usage, /*out_critical=*/nullptr,
                        /*out_idx=*/nullptr)));

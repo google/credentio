@@ -18,7 +18,7 @@
 
 #include <cstdint>
 
-#include "absl/log/log.h"
+#include "absl/log/absl_log.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
@@ -43,7 +43,8 @@ inline uint64_t HashSizeBytes(HashAlgorithm algorithm) {
     case credentio::HashAlgorithm::kSha384:
       return 48;
   }
-  LOG(DFATAL) << "unknown HashAlgorithm enum: " << static_cast<int>(algorithm);
+  ABSL_LOG(DFATAL) << "unknown HashAlgorithm enum: "
+                   << static_cast<int>(algorithm);
   return 0;
 }
 
@@ -63,7 +64,6 @@ void AbslStringify(Sink& sink, HashAlgorithm algorithm) {
       sink.Append("sha512");
       return;
   }
-  LOG(DFATAL) << "unknown HashAlgorithm enum: " << static_cast<int>(algorithm);
   sink.Append(
       absl::StrCat("UNKNOWN_HASH_ALGORITHM_", static_cast<int>(algorithm)));
 }
@@ -72,14 +72,23 @@ void AbslStringify(Sink& sink, HashAlgorithm algorithm) {
 // C2PA accepted list:
 // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_signature_algorithms
 enum class SigningAlgorithm {
-  kEs256,  // ECDSA with SHA-256
-  kEs384,  // ECDSA with SHA-384
-  kEs512,  // ECDSA with SHA-512
-  kPs256,  // RSASSA-PSS using SHA-256 and MGF1 with SHA-256
-  kPs384,  // RSASSA-PSS using SHA-384 and MGF1 with SHA-384
-  kPs512,  // RSASSA-PSS using SHA-512 and MGF1 with SHA-512
-  kEdDsa,  // Edwards-Curve DSA
+  kEs256,    // ECDSA with SHA-256
+  kEs384,    // ECDSA with SHA-384
+  kEs512,    // ECDSA with SHA-512
+  kPs256,    // RSASSA-PSS using SHA-256 and MGF1 with SHA-256
+  kPs384,    // RSASSA-PSS using SHA-384 and MGF1 with SHA-384
+  kPs512,    // RSASSA-PSS using SHA-512 and MGF1 with SHA-512
+  kEdDsa,    // Edwards-Curve DSA
+  kMlDsa44,  // ML-DSA-44
+  kMlDsa65,  // ML-DSA-65
+  kMlDsa87,  // ML-DSA-87
 };
+
+inline bool IsMlDsaAlgorithm(SigningAlgorithm algorithm) {
+  return algorithm == SigningAlgorithm::kMlDsa44 ||
+         algorithm == SigningAlgorithm::kMlDsa65 ||
+         algorithm == SigningAlgorithm::kMlDsa87;
+}
 
 template <typename Sink>
 inline void AbslStringify(Sink& sink, const SigningAlgorithm& algorithm) {
@@ -105,9 +114,16 @@ inline void AbslStringify(Sink& sink, const SigningAlgorithm& algorithm) {
     case SigningAlgorithm::kEdDsa:
       sink.Append("EdDSA");
       return;
+    case SigningAlgorithm::kMlDsa44:
+      sink.Append("ML-DSA-44");
+      return;
+    case SigningAlgorithm::kMlDsa65:
+      sink.Append("ML-DSA-65");
+      return;
+    case SigningAlgorithm::kMlDsa87:
+      sink.Append("ML-DSA-87");
+      return;
   }
-  LOG(DFATAL) << "unknown SigningAlgorithm enum: "
-              << static_cast<int>(algorithm);
   sink.Append(
       absl::StrCat("UNKNOWN_SIGNING_ALGORITHM_", static_cast<int>(algorithm)));
 }

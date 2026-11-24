@@ -21,6 +21,7 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/string_view.h"
+#include "async/async_context.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
 
@@ -36,7 +37,8 @@ class GifEmbedder {
                             absl::string_view manifest_store,
                             int64_t insert_at_offset,
                             std::optional<int64_t> existing_c2pa_length,
-                            riegeli::Writer& output) const;
+                            riegeli::Writer& output,
+                            const AsyncContext& context = AsyncContext()) const;
 };
 }  // namespace credentio
 

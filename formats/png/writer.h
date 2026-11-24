@@ -26,6 +26,7 @@
 #include "formats/byte_range.h"
 #include "formats/png/reader.h"
 #include "generator/generator.h"
+#include "generator/tracing_manifest_store_generator.h"
 #include "proto/generator.pb.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
@@ -116,7 +117,7 @@ class PngWriter {
                      OutputMetadata* absl_nullable output_metadata);
 
  private:
-  const ManifestStoreGenerator& generator_;
+  TracingManifestStoreGenerator generator_;
   Options options_;
 };
 

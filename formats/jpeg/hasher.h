@@ -23,6 +23,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
+#include "async/async_context.h"
 #include "crypto/algorithms.h"
 #include "formats/byte_range.h"
 #include "formats/jpeg/reader.h"
@@ -76,7 +77,8 @@ using JpegExclusionProcessor =
 // byte ranges to exclude from hashing.
 absl::StatusOr<DigestJpegResult> DigestJpeg(
     riegeli::Reader& input, HashAlgorithm alg, bool generate_multi_asset_hash,
-    std::optional<JpegExclusionProcessor> exclusion_processor = std::nullopt);
+    std::optional<JpegExclusionProcessor> exclusion_processor = std::nullopt,
+    const AsyncContext& context = AsyncContext());
 }  // namespace credentio
 
 #endif  // THIRD_PARTY_CREDENTIO_FORMATS_JPEG_HASHER_H_

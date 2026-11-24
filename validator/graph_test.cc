@@ -58,6 +58,7 @@ namespace {
 using ::credentio_testing::EqualsProto;
 using ::credentio_testing::ParseTextProtoOrDie;
 using ::testing::_;
+using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::IsEmpty;
 using ::testing::Property;
@@ -739,6 +740,124 @@ TEST_F(ManifestGraphTest, IngredientManifestHashMatch) {
   ASSERT_THAT((*result)->ingredient_manifests(), SizeIs(1));
   EXPECT_THAT((*result)->ingredient_manifests(0).validation().failures(),
               IsEmpty());
+}
+
+// Wraps `manifest` in a superbox with the given label, so that the manifest is
+// not a direct child of the manifest store.
+jumbf::SuperBox WrapInSuperBox(absl::string_view label,
+                               const jumbf::SuperBox& manifest) {
+  jumbf::SuperBox box = {.description = {.label = label}};
+  box.contents.push_back({.payload = manifest});
+  return box;
+}
+
+TEST_F(ManifestGraphTest, NestedIngredientManifestRejected) {
+  FakeClaimValidator claim_validator(
+      /*failures=*/{}, /*informationals=*/{},
+      /*successes=*/{SuccessStatusCode::kClaimSignatureValidated});
+  claim_validator.SetClaimResult("urn:c2pa:1", DefaultClaim());
+  claim_validator.SetClaimResult("urn:c2pa:2", DefaultClaim());
+  FakeAssertionValidator assertion_validator(/*failures=*/{}, /*successes=*/{});
+  jumbf::SuperBox nested_manifest =
+      CreateStandardManifest("urn:c2pa:1", {claim_signature_box_});
+  std::vector<jumbf::SuperBox> manifests = {
+      WrapInSuperBox("wrap", nested_manifest),
+      CreateStandardManifest("urn:c2pa:2", {}),
+  };
+  assertion_validator.SetOutputAssertions(
+      "/c2pa/urn:c2pa:2",
+      {empty_data_hash_assertion_,
+       ParseTextProtoOrDie<Assertion>(absl::Substitute(
+           R"pb(
+             label: "c2pa.ingredient.v3"
+             ingredient_v3 {
+               active_manifest {
+                 url: "self#jumbf=/c2pa/wrap/urn:c2pa:1"
+                 hash: "$0"
+                 algorithm: "sha256"
+               }
+             })pb",
+           absl::CEscape(GetHash("sha256", nested_manifest))))});
+  jumbf::SuperBox manifest_store = CreateManifestStore(manifests);
+  jumbf::UriResolver uri_resolver =
+      jumbf::UriResolver::WithSingleRootChild(&manifest_store);
+  ManifestGraph graph(&manifests[1], &uri_resolver, &assertion_validator,
+                      &claim_validator, &DefaultHashCheckerFactory(),
+                      &options_);
+  auto result = graph.Validate();
+  ABSL_ASSERT_OK(result);
+  EXPECT_THAT(
+      (*result)->active_manifest().validation().failures(),
+      Contains(AllOf(
+          Property(&ValidationStatus::code, "ingredient.manifest.missing"),
+          Property(&ValidationStatus::url,
+                   "self#jumbf=/c2pa/urn:c2pa:2/c2pa.assertions/"
+                   "c2pa.ingredient.v3"))));
+  EXPECT_THAT((*result)->ingredient_manifests(), IsEmpty());
+}
+
+TEST_F(ManifestGraphTest, NestedIngredientManifestWithDuplicateLabelRejected) {
+  FakeClaimValidator claim_validator(
+      /*failures=*/{}, /*informationals=*/{},
+      /*successes=*/{SuccessStatusCode::kClaimSignatureValidated});
+  claim_validator.SetClaimResult("urn:c2pa:1", DefaultClaim());
+  claim_validator.SetClaimResult("urn:c2pa:2", DefaultClaim());
+  FakeAssertionValidator assertion_validator(/*failures=*/{}, /*successes=*/{});
+  // A different manifest that reuses the label of a top-level manifest.
+  jumbf::SuperBox nested_manifest = CreateStandardManifest("urn:c2pa:1", {});
+  std::vector<jumbf::SuperBox> manifests = {
+      CreateStandardManifest("urn:c2pa:1", {claim_signature_box_}),
+      WrapInSuperBox("wrap", nested_manifest),
+      CreateStandardManifest("urn:c2pa:2", {}),
+  };
+  assertion_validator.SetOutputAssertions(
+      "/c2pa/urn:c2pa:2",
+      {empty_data_hash_assertion_,
+       ParseTextProtoOrDie<Assertion>(absl::Substitute(
+           R"pb(
+             label: "c2pa.ingredient.v3"
+             ingredient_v3 {
+               active_manifest {
+                 url: "self#jumbf=/c2pa/urn:c2pa:1"
+                 hash: "$0"
+                 algorithm: "sha256"
+               }
+             })pb",
+           absl::CEscape(GetHash("sha256", manifests[0])))),
+       ParseTextProtoOrDie<Assertion>(absl::Substitute(
+           R"pb(
+             label: "c2pa.ingredient.v3__1"
+             ingredient_v3 {
+               active_manifest {
+                 url: "self#jumbf=/c2pa/wrap/urn:c2pa:1"
+                 hash: "$0"
+                 algorithm: "sha256"
+               }
+             })pb",
+           absl::CEscape(GetHash("sha256", nested_manifest))))});
+  jumbf::SuperBox manifest_store = CreateManifestStore(manifests);
+  jumbf::UriResolver uri_resolver =
+      jumbf::UriResolver::WithSingleRootChild(&manifest_store);
+  ManifestGraph graph(&manifests[2], &uri_resolver, &assertion_validator,
+                      &claim_validator, &DefaultHashCheckerFactory(),
+                      &options_);
+  auto result = graph.Validate();
+  ABSL_ASSERT_OK(result);
+  EXPECT_THAT(
+      (*result)->active_manifest().validation().failures(),
+      Contains(AllOf(
+          Property(&ValidationStatus::code, "ingredient.manifest.missing"),
+          Property(&ValidationStatus::url,
+                   "self#jumbf=/c2pa/urn:c2pa:2/c2pa.assertions/"
+                   "c2pa.ingredient.v3__1"))));
+  EXPECT_THAT(
+      (*result)->active_manifest().validation().successes(),
+      Contains(EqualsProto(ParseTextProtoOrDie<ValidationStatus>(R"pb(
+        code: "ingredient.manifest.validated"
+        url: "self#jumbf=/c2pa/urn:c2pa:2/c2pa.assertions/c2pa.ingredient.v3"
+      )pb"))));
+  ASSERT_THAT((*result)->ingredient_manifests(), SizeIs(1));
+  EXPECT_EQ((*result)->ingredient_manifests(0).label(), "urn:c2pa:1");
 }
 
 TEST_F(ManifestGraphTest, IngredientManifestHashMismatch) {

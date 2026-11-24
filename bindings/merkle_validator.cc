@@ -39,7 +39,6 @@
 #include "proto/bmff_based_hash_assertion.cbor.h"
 #include "proto/bmff_based_hash_assertion.pb.h"
 #include "riegeli/bytes/reader.h"
-#include "utils/riegeli.h"
 #include "utils/status_tracker.h"
 
 namespace credentio {
@@ -48,14 +47,6 @@ namespace {
 
 std::string GetMerkleKey(int64_t unique_id, int64_t local_id) {
   return absl::StrFormat("%d-%d", unique_id, local_id);
-}
-
-absl::StatusOr<std::string> ReadPurpose(riegeli::Reader& contents) {
-  std::string purpose;
-  if (!ReadNullTerminatedString(contents, 20, purpose)) {
-    return contents.StatusOrAnnotate(absl::DataLossError("kUnexpectedEof"));
-  }
-  return purpose;
 }
 
 absl::StatusOr<BmffMerkleMap> ReadBmffMerkleMap(riegeli::Reader& contents,
@@ -113,10 +104,10 @@ absl::StatusOr<LeafData> ExtractLeafData(riegeli::Reader& contents) {
        &contents](const BmffBoxHeader& header) -> absl::StatusOr<bool> {
         // Non-fragmented assets have 1 merkle tree per `mdat`
         // Fragmented assets could have merkle tree per track
-        // https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_general_20
+        // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_general_21
         if (header.type == "mdat") {
           // Non-fragmented assets require auxiliary data after the last mdat.
-          // https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_non_fragmented_asset_that_can_be_validated_piecewise
+          // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_non_fragmented_asset_that_can_be_validated_piecewise
           if (!result.auxiliary_data.empty()) {
             return absl::InvalidArgumentError(
                 "encountered auxiliary atom before the first mdat atom");
@@ -125,16 +116,24 @@ absl::StatusOr<LeafData> ExtractLeafData(riegeli::Reader& contents) {
         }
         if (header.type == "uuid" &&
             header.user_type == credentio::kC2paBmffBoxUuid) {
-          // Read next string to determine the purpose of the uuid atom.
-          ABSL_ASSIGN_OR_RETURN(auto purpose, ReadPurpose(contents));
-
-          if (purpose == "merkle") {
-            uint64_t end_of_box = header.start + header.box_size;
-            if (contents.pos() >= end_of_box) {
+          if (header.purpose.empty()) {
+            return absl::InvalidArgumentError(
+                "box size too small for metadata headers");
+          }
+          if (header.purpose == "merkle") {
+            const uint64_t payload_start = header.start + header.header_size +
+                                           header.version_and_flags_size +
+                                           header.purpose.size() + 1;
+            const uint64_t end_of_box = header.start + header.box_size;
+            if (payload_start >= end_of_box) {
               return absl::InvalidArgumentError(
                   "box size too small for metadata headers");
             }
-            uint64_t remaining_data = end_of_box - contents.pos();
+            if (!contents.Seek(payload_start)) {
+              return contents.StatusOrAnnotate(
+                  absl::DataLossError("kUnexpectedEof"));
+            }
+            uint64_t remaining_data = end_of_box - payload_start;
             ABSL_ASSIGN_OR_RETURN(auto aux_box,
                                   ReadBmffMerkleMap(contents, remaining_data));
 
@@ -209,6 +208,25 @@ absl::Status MerkleValidator::ValidateMerkleMap(
     return leaf_sizes.status();
   }
 
+  // Auxiliary merkle boxes are excluded from the BMFF hash and are thus
+  // unauthenticated. Per the C2PA spec, their location values must start at
+  // zero and increment by one for each following chunk. Enforce this before
+  // hashing so that an attacker cannot replace chunk `i` with chunk `k` and
+  // copy auxiliary box `k` into slot `i` to forge a valid proof.
+  for (int64_t i = 0; i < static_cast<int64_t>(auxiliary_merkle_maps.size());
+       ++i) {
+    if (auxiliary_merkle_maps[i].location() != i) {
+      tracker.RecordFailure(
+          FailureStatusCode::kAssertionBmffHashMismatch,
+          {.url = assertion_uri_,
+           .explanation = absl::StrFormat(
+               "auxiliary merkle map location %d does not match leaf: %d",
+               auxiliary_merkle_maps[i].location(), i)});
+      return absl::InternalError(
+          "auxiliary merkle map location does not match leaf index");
+    }
+  }
+
   // Based on the above calculations, we ensure the assertion is not malformed,
   // now compute and compare the leaf hashes.
   uint64_t offset = mdat_atom.start + header_or_adjustment_size;
@@ -239,7 +257,9 @@ absl::Status MerkleValidator::ValidateMerkleMap(
 
     if (!auxiliary_merkle_maps.empty()) {
       const BmffMerkleMap& auxiliary = auxiliary_merkle_maps[i];
-      int64_t current_index = auxiliary.location();
+      // The proof path is walked from the actual sequential leaf index rather
+      // than the unauthenticated `auxiliary.location()`.
+      int64_t current_index = i;
       int64_t current_count = merkle.count();
       int proof_index = 0;
 

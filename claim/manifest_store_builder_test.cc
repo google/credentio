@@ -119,7 +119,8 @@ TEST_F(ManifestStoreBuilderTest, AddActiveManifest) {
   jumbf::SuperBoxBuilder expected_manifest_builder(
       kStandardManifestUuid,
       jumbf::DescriptionBoxOptions{.label = absl::Cord("manifest_1")});
-  std::string expected_cbor_box_1 = jumbf::EncodeCborBox("cbor_box_1");
+  [[maybe_unused]] std::string expected_cbor_box_1 =
+      jumbf::EncodeCborBox("cbor_box_1");
   ABSL_EXPECT_OK(expected_manifest_builder.AddChild(absl::Cord(cbor_box_1)));
   auto expected_manifest_or = std::move(expected_manifest_builder).Finalize();
   ABSL_ASSERT_OK(expected_manifest_or);

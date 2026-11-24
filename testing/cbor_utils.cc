@@ -24,8 +24,7 @@
 #include <utility>
 #include <vector>
 
-#include "absl/log/check.h"
-#include "absl/log/log.h"
+#include "absl/log/absl_log.h"
 #include "absl/strings/escaping.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -70,13 +69,13 @@ class NoExceptionParser
 std::string DecodePrefixedBase64(absl::string_view encoded) {
   auto stripped = absl::StripPrefix(encoded, kBase64Prefix);
   if (!absl::EndsWith(stripped, kBase64Suffix)) {
-    LOG(FATAL) << "The base64-encoded string " << encoded
-               << " does not end with the suffix " << kBase64Suffix;
+    ABSL_LOG(FATAL) << "The base64-encoded string " << encoded
+                    << " does not end with the suffix " << kBase64Suffix;
   }
   stripped = absl::StripSuffix(stripped, kBase64Suffix);
   std::string decoded;
   if (!absl::Base64Unescape(stripped, &decoded)) {
-    LOG(FATAL) << "Failed to decode base64: " << stripped;
+    ABSL_LOG(FATAL) << "Failed to decode base64: " << stripped;
   }
   return decoded;
 }
@@ -137,10 +136,10 @@ cppbor::Map B64ToBstr(cppbor::Map* map) {
 std::string B64ToBstr(const uint8_t* begin, const uint8_t* end) {
   auto [item, new_position, error] = cppbor::parse(begin, end);
   if (!error.empty()) {
-    LOG(FATAL) << "CBOR parsing failed: " << error;
+    ABSL_LOG(FATAL) << "CBOR parsing failed: " << error;
   }
   if (new_position != end) {
-    LOG(FATAL) << "Trailing bytes after the parsed CBOR item";
+    ABSL_LOG(FATAL) << "Trailing bytes after the parsed CBOR item";
   }
 
   if (auto map = item->asMap(); map != nullptr) {
@@ -150,8 +149,8 @@ std::string B64ToBstr(const uint8_t* begin, const uint8_t* end) {
     auto new_array = B64ToBstr(array);
     return EncodeCbor(&new_array);
   }
-  LOG(FATAL) << "Input CBOR item is " << item->type()
-             << "; expected array (128) or map (160).";
+  ABSL_LOG(FATAL) << "Input CBOR item is " << item->type()
+                  << "; expected array (128) or map (160).";
 }
 
 std::unique_ptr<cppbor::Item> UnwrapTag(std::unique_ptr<cppbor::Item> item) {
@@ -216,11 +215,11 @@ std::string BstrToB64(absl::string_view raw) {
   auto [item, new_position, error] =
       cppbor::parse(reinterpret_cast<const uint8_t*>(raw.data()), raw.length());
   if (!error.empty()) {
-    LOG(FATAL) << "CBOR parsing failed: " << error;
+    ABSL_LOG(FATAL) << "CBOR parsing failed: " << error;
   }
   if (new_position !=
       reinterpret_cast<const uint8_t*>(raw.data() + raw.length())) {
-    LOG(FATAL) << "Trailing bytes after the parsed CBOR item";
+    ABSL_LOG(FATAL) << "Trailing bytes after the parsed CBOR item";
   }
 
   if (auto map = item->asMap(); map != nullptr) {
@@ -230,8 +229,8 @@ std::string BstrToB64(absl::string_view raw) {
     auto new_array = BstrToB64(array);
     return EncodeCbor(&new_array);
   }
-  LOG(FATAL) << "Input CBOR item is " << item->type()
-             << "; expected array (128) or map (160).";
+  ABSL_LOG(FATAL) << "Input CBOR item is " << item->type()
+                  << "; expected array (128) or map (160).";
 }
 
 }  // namespace
@@ -240,7 +239,7 @@ std::string FromJson(absl::string_view json) {
   Json result;
   NoExceptionParser parser(result);
   if (!Json::sax_parse(json, &parser, Json::input_format_t::json)) {
-    LOG(FATAL) << "JSON parse error: " << parser.error();
+    ABSL_LOG(FATAL) << "JSON parse error: " << parser.error();
   }
   std::vector<uint8_t> cbor = Json::to_cbor(result);
   return B64ToBstr(cbor.data(), cbor.data() + cbor.size());
@@ -255,7 +254,7 @@ std::string ToJson(absl::string_view cbor) {
       std::move(ia), Json::input_format_t::cbor);
   if (!reader.sax_parse(Json::input_format_t::cbor, &parser, /*strict=*/true,
                         /*tag_handler=*/Json::cbor_tag_handler_t::ignore)) {
-    LOG(FATAL) << "CBOR parse error: " << parser.error();
+    ABSL_LOG(FATAL) << "CBOR parse error: " << parser.error();
   }
   return result.dump();
 }

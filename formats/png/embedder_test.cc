@@ -16,6 +16,7 @@
 #include "formats/png/embedder.h"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -33,12 +34,17 @@
 #include "formats/png/test_utils.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "riegeli/bytes/limiting_writer.h"
 #include "riegeli/bytes/string_reader.h"
 #include "riegeli/bytes/string_writer.h"
+#include "tracing/labels.h"
+#include "tracing/scoped_tracer_factory.h"
+#include "tracing/test_tracing.h"
 
 namespace credentio {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
 using ::testing::Eq;
@@ -58,10 +64,10 @@ absl::StatusOr<ExtractorResult> Extract(absl::string_view png) {
   if (!input.Seek(0)) {
     return input.StatusOrAnnotate(absl::DataLossError("Failure to seek"));
   }
-  ABSL_ASSIGN_OR_RETURN(std::optional<ByteRange> manifest_store_location,
+  ABSL_ASSIGN_OR_RETURN(std::optional<ByteRange> manifest_store_box_location,
                         extractor.ExtractManifestStoreLocation(input, {}));
-  result.asset_byte_info.manifest_store_location =
-      manifest_store_location.value_or(ByteRange{.offset = 0, .length = 0});
+  result.asset_byte_info.manifest_store_box_location =
+      manifest_store_box_location.value_or(ByteRange{.offset = 0, .length = 0});
 
   if (!input.Seek(0)) {
     return input.StatusOrAnnotate(absl::DataLossError("Failure to seek"));
@@ -227,6 +233,76 @@ TEST(PngEmbedderTest, CopyAndEmbedC2paAlreadyExistsAfterIdat_Replace) {
   EXPECT_THAT(Extract(output_s),
               StatusIs(absl::StatusCode::kNotFound,
                        HasSubstr("Multiple manifest stores found")));
+}
+
+TEST(PngEmbedderTest, CopyAndEmbedRecordsTracingSpanAndAttributes) {
+  auto tracer_factory =
+      std::make_shared<credentio_tracing::TestTracerFactory>();
+  credentio_tracing::ScopedTracerFactory scoped_tracer(tracer_factory);
+
+  absl::StatusOr<std::string> input_s =
+      CreatePng({{.type = 'ABCD', .payload = "first chunk"},
+                 {.type = 'IDAT', .payload = "third chunk"}});
+  ASSERT_THAT(input_s, IsOk());
+  constexpr absl::string_view kManifestStore = "C2PA manifest store bytes";
+  riegeli::StringReader input(*input_s);
+  std::string output_s;
+  riegeli::StringWriter output(&output_s);
+
+  PngEmbedder embedder;
+  EXPECT_THAT(
+      embedder.CopyAndEmbed(input, kManifestStore,
+                            DigestPngResult{.insertion_offset = 31}, output),
+      IsOk());
+  ASSERT_TRUE(output.Close());
+
+  std::shared_ptr<credentio_tracing::TestTracer> tracer =
+      tracer_factory->GetTestTracer(credentio_tracing::kTracerPngEmbedder);
+  ASSERT_NE(tracer, nullptr);
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> span =
+      tracer->GetSpan(credentio_tracing::kSpanCopyAndEmbed);
+  ASSERT_NE(span, nullptr);
+  EXPECT_TRUE(span->ended());
+  EXPECT_THAT(span->status(), IsOk());
+  EXPECT_EQ(
+      span->GetAttributeAs<uint64_t>(credentio_tracing::kAttrInputAssetSize),
+      input_s->size());
+  EXPECT_EQ(
+      span->GetAttributeAs<uint64_t>(credentio_tracing::kAttrBytesWritten),
+      output_s.size());
+  EXPECT_EQ(
+      span->GetAttributeAs<uint64_t>(credentio_tracing::kAttrOutputAssetSize),
+      output_s.size());
+}
+
+TEST(PngEmbedderTest, CopyAndEmbedRecordsErrorStatusOnFailure) {
+  auto tracer_factory =
+      std::make_shared<credentio_tracing::TestTracerFactory>();
+  credentio_tracing::ScopedTracerFactory scoped_tracer(tracer_factory);
+
+  absl::StatusOr<std::string> input_s =
+      CreatePng({{.type = 'IDAT', .payload = "chunk"}});
+  ASSERT_THAT(input_s, IsOk());
+  riegeli::StringReader input(*input_s);
+  std::string output_s;
+  riegeli::LimitingWriter output(
+      riegeli::StringWriter(&output_s),
+      riegeli::LimitingWriterBase::Options().set_max_length(4));
+
+  PngEmbedder embedder;
+  EXPECT_THAT(
+      embedder.CopyAndEmbed(input, "manifest",
+                            DigestPngResult{.insertion_offset = 8}, output),
+      StatusIs(absl::StatusCode::kInternal));
+
+  std::shared_ptr<credentio_tracing::TestTracer> tracer =
+      tracer_factory->GetTestTracer(credentio_tracing::kTracerPngEmbedder);
+  ASSERT_NE(tracer, nullptr);
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> span =
+      tracer->GetSpan(credentio_tracing::kSpanCopyAndEmbed);
+  ASSERT_NE(span, nullptr);
+  EXPECT_TRUE(span->ended());
+  EXPECT_THAT(span->status(), StatusIs(absl::StatusCode::kInternal));
 }
 
 }  // namespace

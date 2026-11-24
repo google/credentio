@@ -15,36 +15,54 @@
 
 #include "formats/jpeg/assessor.h"
 
-#include <cstdint>
+#include <optional>
 
-#include "absl/status/status.h"
-#include "absl/status/statusor.h"
+#include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "riegeli/bytes/reader.h"
-#include "riegeli/endian/endian_reading.h"
+#include "utils/media_type_assessor.h"
 
 namespace credentio {
 
 namespace {
 
-// JPEG Marker which indicates the start of a JPEG file.
-const uint16_t kJpegStartingBytes = 0xffd8;
+// Media type for JPEG.
+constexpr absl::string_view kJpegMediaType = "image/jpeg";
+
+// File extensions for JPEG.
+constexpr absl::string_view kJpegExtensionJpeg = "jpeg";
+constexpr absl::string_view kJpegExtensionJpg = "jpg";
+
+// JPEG files start with the bytes \xff\xd8\xff.
+constexpr absl::string_view kJpegStartingBytes = "\xff\xd8\xff";
+
+// Registry of file extensions to media types for JPEG.
+constexpr MediaTypeProcessor::ExtensionRegistryEntry kJpegRegistry[] = {
+    {.extension = kJpegExtensionJpeg, .default_media_type = kJpegMediaType},
+    {.extension = kJpegExtensionJpg, .default_media_type = kJpegMediaType},
+};
 
 }  // namespace
 
-absl::StatusOr<bool> JpegAssessor::IsSupported(riegeli::Reader& input) const {
-  int64_t starting_position = input.pos();
+bool JpegAssessor::IsSupported(riegeli::Reader& input) const {
+  return DetermineMediaType(input).has_value();
+}
 
-  uint16_t marker;
-  if (!riegeli::ReadBigEndian<uint16_t>(input, marker)) {
-    return input.StatusOrAnnotate(
-        absl::DataLossError("kUnexpectedEof; marker"));
-  }
-  if (!input.Seek(starting_position) || input.pos() != starting_position) {
-    return input.StatusOrAnnotate(
-        absl::DataLossError("kUnexpectedEof; position"));
-  }
+absl::Span<const MediaTypeProcessor::ExtensionRegistryEntry>
+JpegAssessor::GetExtensionRegistry() const {
+  return kJpegRegistry;
+}
 
-  return marker == kJpegStartingBytes;
+std::optional<absl::string_view> JpegAssessor::DetermineMediaType(
+    riegeli::Reader& asset) const {
+  if (!asset.Pull(kJpegStartingBytes.size())) {
+    return std::nullopt;
+  }
+  if (absl::string_view(asset.cursor(), kJpegStartingBytes.size()) ==
+      kJpegStartingBytes) {
+    return kJpegMediaType;
+  }
+  return std::nullopt;
 }
 
 }  // namespace credentio

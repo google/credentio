@@ -55,8 +55,54 @@ constexpr absl::string_view kOidAes128Cbc = "2.16.840.1.101.3.4.1.2";
 constexpr absl::string_view kOidDesEde3Cbc = "1.2.840.113549.3.7";
 constexpr absl::string_view kOidRsaesOaep = "1.2.840.113549.1.1.7";
 constexpr absl::string_view kOidSha256 = "2.16.840.1.101.3.4.2.1";
+constexpr absl::string_view kOidSha384 = "2.16.840.1.101.3.4.2.2";
+constexpr absl::string_view kOidSha512 = "2.16.840.1.101.3.4.2.3";
 constexpr absl::string_view kOidSignedData = "1.2.840.113549.1.7.2";
-constexpr absl::string_view kOidRsaEncryption = "1.2.840.113549.1.1.1";
+constexpr absl::string_view kOidEcdsaWithSha256 = "1.2.840.10045.4.3.2";
+constexpr absl::string_view kOidEcdsaWithSha384 = "1.2.840.10045.4.3.3";
+constexpr absl::string_view kOidEcdsaWithSha512 = "1.2.840.10045.4.3.4";
+constexpr absl::string_view kOidSha256WithRsaEncryption =
+    "1.2.840.113549.1.1.11";
+constexpr absl::string_view kOidSha384WithRsaEncryption =
+    "1.2.840.113549.1.1.12";
+constexpr absl::string_view kOidSha512WithRsaEncryption =
+    "1.2.840.113549.1.1.13";
+
+struct AlgorithmInfo {
+  credentio::HashAlgorithm hash_algorithm;
+  absl::string_view digest_oid;
+  absl::string_view signature_oid;
+  bool include_null_signature_params;
+};
+
+absl::StatusOr<AlgorithmInfo> GetAlgorithmInfo(
+    CmsSignatureAlgorithm algorithm) {
+  switch (algorithm) {
+    case CmsSignatureAlgorithm::kEcdsaWithSha256:
+      // Per RFC 5754 Section 3.3, parameters MUST be omitted for
+      // ecdsa-with-SHA256/384/512.
+      return AlgorithmInfo{credentio::HashAlgorithm::kSha256, kOidSha256,
+                           kOidEcdsaWithSha256, false};
+    case CmsSignatureAlgorithm::kEcdsaWithSha384:
+      return AlgorithmInfo{credentio::HashAlgorithm::kSha384, kOidSha384,
+                           kOidEcdsaWithSha384, false};
+    case CmsSignatureAlgorithm::kEcdsaWithSha512:
+      return AlgorithmInfo{credentio::HashAlgorithm::kSha512, kOidSha512,
+                           kOidEcdsaWithSha512, false};
+    case CmsSignatureAlgorithm::kRsaWithSha256:
+      // Per RFC 5754 Section 3.2, parameters SHALL be NULL for
+      // sha256/384/512WithRSAEncryption.
+      return AlgorithmInfo{credentio::HashAlgorithm::kSha256, kOidSha256,
+                           kOidSha256WithRsaEncryption, true};
+    case CmsSignatureAlgorithm::kRsaWithSha384:
+      return AlgorithmInfo{credentio::HashAlgorithm::kSha384, kOidSha384,
+                           kOidSha384WithRsaEncryption, true};
+    case CmsSignatureAlgorithm::kRsaWithSha512:
+      return AlgorithmInfo{credentio::HashAlgorithm::kSha512, kOidSha512,
+                           kOidSha512WithRsaEncryption, true};
+  }
+  return absl::InvalidArgumentError("Unsupported CMS signature algorithm.");
+}
 
 bool SerializeCertificate(const X509& certificate, std::vector<uint8_t>* data) {
   int len = i2d_X509(&certificate, nullptr);
@@ -116,12 +162,13 @@ bool AddOid(CBB* cbb, absl::string_view oid) {
 
 absl::StatusOr<std::string> CreateSignedCms(
     absl::Span<const absl::string_view> contents,
-    const X509& signer_certificate,
+    const X509& signer_certificate, CmsSignatureAlgorithm signature_algorithm,
     absl::FunctionRef<absl::StatusOr<std::vector<uint8_t>>(absl::string_view)>
         sign_callback,
     const SignedCmsOptions& options) {
-  ABSL_ASSIGN_OR_RETURN(auto hasher,
-                        CreateHasher(credentio::HashAlgorithm::kSha256));
+  ABSL_ASSIGN_OR_RETURN(AlgorithmInfo alg_info,
+                        GetAlgorithmInfo(signature_algorithm));
+  ABSL_ASSIGN_OR_RETURN(auto hasher, CreateHasher(alg_info.hash_algorithm));
   for (const auto& part : contents) {
     hasher->Update(part);
   }
@@ -288,7 +335,7 @@ absl::StatusOr<std::string> CreateSignedCms(
       CBB_add_asn1(&signed_seq, &digest_algs, CBS_ASN1_SET) != 1 ||
       CBB_add_asn1(&digest_algs, &digest_alg_seq, CBS_ASN1_SEQUENCE) != 1 ||
       CBB_add_asn1(&digest_alg_seq, &temp, CBS_ASN1_OBJECT) != 1 ||
-      !AddOid(&temp, kOidSha256) ||
+      !AddOid(&temp, alg_info.digest_oid) ||
       CBB_add_asn1(&digest_alg_seq, &algo_params, CBS_ASN1_NULL) != 1 ||
       // Content
       CBB_add_asn1(&signed_seq, &content_seq, CBS_ASN1_SEQUENCE) != 1 ||
@@ -360,7 +407,7 @@ absl::StatusOr<std::string> CreateSignedCms(
       // Signer info: Digest algorithm
       CBB_add_asn1(&signer_info, &digest_alg_seq, CBS_ASN1_SEQUENCE) != 1 ||
       CBB_add_asn1(&digest_alg_seq, &temp, CBS_ASN1_OBJECT) != 1 ||
-      !AddOid(&temp, kOidSha256) ||
+      !AddOid(&temp, alg_info.digest_oid) ||
       CBB_add_asn1(&digest_alg_seq, &algo_params, CBS_ASN1_NULL) != 1 ||
       // Signer info: Signed attributes
       CBB_add_asn1(&signer_info, &temp,
@@ -368,18 +415,14 @@ absl::StatusOr<std::string> CreateSignedCms(
       CBB_add_bytes(&temp, raw_attr_data, raw_attr_len) != 1 ||
       // Signer info: Signature algorithm
       CBB_add_asn1(&signer_info, &digest_alg_seq, CBS_ASN1_SEQUENCE) != 1 ||
-      CBB_add_asn1(&digest_alg_seq, &temp, CBS_ASN1_OBJECT) != 1) {
-    return absl::InternalError("Failed to build SignerInfo.");
-  }
-
-  // Hardcode RsaEncryption for now to match simple_cms behavior in tests, as
-  // TimestampVerifier doesn't strictly check this.
-  if (!AddOid(&temp, kOidRsaEncryption) ||
-      CBB_add_asn1(&digest_alg_seq, &algo_params, CBS_ASN1_NULL) != 1 ||
+      CBB_add_asn1(&digest_alg_seq, &temp, CBS_ASN1_OBJECT) != 1 ||
+      !AddOid(&temp, alg_info.signature_oid) ||
+      (alg_info.include_null_signature_params &&
+       CBB_add_asn1(&digest_alg_seq, &algo_params, CBS_ASN1_NULL) != 1) ||
       // Signer info: Signature
       CBB_add_asn1(&signer_info, &temp, CBS_ASN1_OCTETSTRING) != 1 ||
       CBB_add_bytes(&temp, signature.data(), signature.size()) != 1) {
-    return absl::InternalError("Failed to add signature to SignerInfo.");
+    return absl::InternalError("Failed to build SignerInfo.");
   }
 
   uint8_t* cms_data;

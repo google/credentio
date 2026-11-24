@@ -23,7 +23,7 @@ cc_library(
     srcs = ["algorithms.cc"],
     hdrs = ["algorithms.h"],
     deps = [
-        "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/log:absl_log",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
@@ -166,6 +166,83 @@ cc_test(
         "@abseil-cpp//absl/synchronization",
         "@abseil-cpp//absl/time",
         "@abseil-cpp//absl/time:simulated_clock",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "tracing_fixed_key_signer",
+    hdrs = ["tracing_fixed_key_signer.h"],
+    deps = [
+        ":algorithms",
+        ":crypto_write_handler",
+        "//async:async_context",
+        "//tracing:labels",
+        "//tracing:tracer",
+        "@abseil-cpp//absl/base:nullability",
+        "@abseil-cpp//absl/log:die_if_null",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_test(
+    name = "tracing_fixed_key_signer_test",
+    srcs = ["tracing_fixed_key_signer_test.cc"],
+    deps = [
+        ":algorithms",
+        ":crypto_write_handler",
+        ":tracing_fixed_key_signer",
+        "//async:async_context",
+        "//testing:create_test_crypto_write_handler",
+        "//tracing:labels",
+        "//tracing:test_tracing",
+        "//tracing:tracer",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "tracing_timestamp_write_handler",
+    hdrs = ["tracing_timestamp_write_handler.h"],
+    deps = [
+        ":algorithms",
+        ":timestamp_write_handler",
+        "//tracing:labels",
+        "//tracing:span",
+        "//tracing:tracer",
+        "@abseil-cpp//absl/base:nullability",
+        "@abseil-cpp//absl/functional:any_invocable",
+        "@abseil-cpp//absl/log:die_if_null",
+        "@abseil-cpp//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "tracing_timestamp_write_handler_test",
+    srcs = ["tracing_timestamp_write_handler_test.cc"],
+    deps = [
+        ":algorithms",
+        ":crypto_write_handler",
+        ":hash",
+        ":timestamp_write_handler",
+        ":tracing_timestamp_write_handler",
+        "//async:async_context",
+        "//crypto/default:hasher",
+        "//testing:create_test_crypto_write_handler",
+        "//tracing:labels",
+        "//tracing:test_tracing",
+        "//tracing:tracer",
+        "@abseil-cpp//absl/functional:any_invocable",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/synchronization",
         "@googletest//:gtest_main",
     ],
 )

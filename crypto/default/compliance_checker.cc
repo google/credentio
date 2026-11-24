@@ -86,7 +86,7 @@ absl::Status IsValidTbsCertificate(const X509* absl_nonnull x509) {
 }  // namespace
 
 // This method checks the requirements in
-// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_general_requirements.
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#certificate-requirements.
 absl::Status ComplianceChecker::IsValidC2paCertificate(const X509* x509,
                                                        bool is_leaf) {
   if (x509 == nullptr) {
@@ -136,7 +136,7 @@ absl::Status ComplianceChecker::IsValidC2paCertificate(const X509* x509,
   switch (EVP_PKEY_id(pubkey)) {
     case EVP_PKEY_EC:  // id_ecPublicKey
       // Quoting
-      // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_general_requirements,
+      // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#certificate-requirements,
       // if the `algorithm` field of the `algorithm` field of the certificate’s
       // `subjectPublicKeyInfo` is `id-ecPublicKey`, the `parameters` field
       // shall be one of the following  named curves from RFC 5480,
@@ -146,7 +146,7 @@ absl::Status ComplianceChecker::IsValidC2paCertificate(const X509* x509,
     case EVP_PKEY_RSA:      // rsaEncryption
     case EVP_PKEY_RSA_PSS:  // rsaPSS
       // Quoting
-      // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_general_requirements,
+      // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#certificate-requirements,
       // if the `algorithm` field of the `algorithm` field of the certificate’s
       // `subjectPublicKeyInfo` is `rsaEncryption` or `rsaPSS`, the modulus
       // field of the parameters field shall have a length of at least 2048
@@ -165,6 +165,13 @@ absl::Status ComplianceChecker::IsValidC2paCertificate(const X509* x509,
       // will fail. `CoseSign1Verifier::Verify` will also return an error if the
       // signing algorithm is RSA-PSS but the hash algorithm is not SHA-256,
       // SHA-358 or SHA-512. So we do not need to check these two items here.
+      break;
+    case EVP_PKEY_ED25519:
+    case EVP_PKEY_ML_DSA_44:
+    case EVP_PKEY_ML_DSA_65:
+    case EVP_PKEY_ML_DSA_87:
+      // These key types have fixed key sizes and require no additional
+      // parameter checks.
       break;
   }
 

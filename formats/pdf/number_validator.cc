@@ -61,4 +61,21 @@ bool IsValidHexadecimalString(absl::string_view s) {
   return true;
 }
 
+bool IsValidLiteralString(absl::string_view s) {
+  size_t depth = 0;
+  for (size_t i = 0; i < s.size(); ++i) {
+    const char c = s[i];
+    if (c == '\\') {
+      // A backslash escapes the next byte, which must exist.
+      if (++i == s.size()) return false;
+    } else if (c == '(') {
+      ++depth;
+    } else if (c == ')') {
+      if (depth == 0) return false;
+      --depth;
+    }
+  }
+  return depth == 0;
+}
+
 }  // namespace credentio

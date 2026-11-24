@@ -22,13 +22,13 @@
 namespace cbor {
 
 // Converts a JSON string to a CBOR string.
-// On malformed input, records error via LOG(FATAL).
+// On malformed input, records error via ABSL_LOG(FATAL).
 // This also replaces all base64-encoded strings, like "b64'Zm9v'", with their
 // decoded values as byte strings.
 std::string FromJson(absl::string_view json);
 
 // Converts a CBOR string to a JSON string.
-// On malformed input, records error via LOG(FATAL).
+// On malformed input, records error via ABSL_LOG(FATAL).
 //
 // Byte strings are represented as base64-encoded strings, like "b64'Zm9v'".
 std::string ToJson(absl::string_view cbor);

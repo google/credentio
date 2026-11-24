@@ -196,3 +196,43 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_library(
+    name = "tracing_manifest_store_generator",
+    hdrs = ["tracing_manifest_store_generator.h"],
+    deps = [
+        ":generator",
+        "//async:async_context",
+        "//proto:generator_cc_proto",
+        "//tracing:labels",
+        "//tracing:span",
+        "//tracing:tracer",
+        "@abseil-cpp//absl/base:nullability",
+        "@abseil-cpp//absl/functional:any_invocable",
+        "@abseil-cpp//absl/log:die_if_null",
+        "@abseil-cpp//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "tracing_manifest_store_generator_test",
+    srcs = ["tracing_manifest_store_generator_test.cc"],
+    deps = [
+        ":generator",
+        ":tracing_manifest_store_generator",
+        "//async:async_context",
+        "//proto:generator_cc_proto",
+        "//testing:nonprod_generator",
+        "//testing:proto_test_utils",
+        "//tracing:labels",
+        "//tracing:span",
+        "//tracing:test_tracing",
+        "//tracing:tracer",
+        "@abseil-cpp//absl/functional:any_invocable",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/synchronization",
+        "@googletest//:gtest_main",
+    ],
+)

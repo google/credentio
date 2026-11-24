@@ -318,8 +318,10 @@ cc_library(
         ":validator_metrics",
         ":validator_options",
         "//assertion:validator",
+        "//claim:manifest_store_view",
         "//claim:validator",
         "//constants:labels",
+        "//constants:spec_version",
         "//constants:status_codes",
         "//cose:verifier",
         "//crypto:hash",
@@ -337,6 +339,7 @@ cc_library(
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:string_view",
     ],
 )

@@ -109,8 +109,8 @@ INSTANTIATE_TEST_SUITE_P(
                     .manifest_store = std::string(kManifestStore),
                     .asset_byte_info =
                         {
-                            .manifest_store_location = ByteRange{.offset = 12,
-                                                                 .length = 18},
+                            .manifest_store_box_location =
+                                ByteRange{.offset = 12, .length = 18},
                             .boxes = CreateBoxes({{"RIFF", /*size=*/12},
                                                   {"C2PA", /*size=*/18}}),
                         },
@@ -131,7 +131,7 @@ INSTANTIATE_TEST_SUITE_P(
                     .manifest_store = std::string(kManifestStore),
                     .asset_byte_info =
                         {
-                            .manifest_store_location =
+                            .manifest_store_box_location =
                                 ByteRange{.offset = 100038, .length = 18},
                             .boxes = CreateBoxes({{"RIFF", /*size=*/12},
                                                   {"ABCD", /*size=*/18},
@@ -152,8 +152,8 @@ INSTANTIATE_TEST_SUITE_P(
                     .manifest_store = std::string(kManifestStore),
                     .asset_byte_info =
                         {
-                            .manifest_store_location = ByteRange{.offset = 60,
-                                                                 .length = 18},
+                            .manifest_store_box_location =
+                                ByteRange{.offset = 60, .length = 18},
                             .boxes = CreateBoxes({{"RIFF", /*size=*/12},
                                                   {"ABCD", /*size=*/12},
                                                   {"LIST", /*size=*/24},
@@ -229,7 +229,7 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocation) {
   if (expected_result.ok()) {
     ABSL_ASSERT_OK(result);
     EXPECT_EQ(*result,
-              expected_result->asset_byte_info.manifest_store_location);
+              expected_result->asset_byte_info.manifest_store_box_location);
   } else {
     EXPECT_THAT(result.status(),
                 StatusIs(expected_result.status().code(),
@@ -268,7 +268,7 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocationWithSuffixPadded) {
   if (expected_result.ok()) {
     ABSL_ASSERT_OK(result);
     EXPECT_EQ(*result,
-              expected_result->asset_byte_info.manifest_store_location);
+              expected_result->asset_byte_info.manifest_store_box_location);
   } else {
     EXPECT_THAT(result.status(),
                 StatusIs(expected_result.status().code(),

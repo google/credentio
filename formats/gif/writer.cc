@@ -16,6 +16,7 @@
 #include "formats/gif/writer.h"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -37,6 +38,11 @@
 #include "proto/generator.pb.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
+#include "tracing/labels.h"
+#include "tracing/scoped_span.h"
+#include "tracing/span.h"
+#include "tracing/tracer.h"
+#include "tracing/tracer_factory.h"
 
 namespace credentio {
 namespace {
@@ -63,7 +69,8 @@ absl::Status CopyAndEmbed(riegeli::Reader& input,
                           absl::string_view manifest_store,
                           int64_t insert_at_offset,
                           std::optional<int64_t> existing_c2pa_length,
-                          riegeli::Writer& destination) {
+                          riegeli::Writer& destination,
+                          const AsyncContext& context) {
   if (!input.Seek(0)) {
     return input.StatusOrAnnotate(
         absl::DataLossError("failed to seek to start of input"));
@@ -71,14 +78,14 @@ absl::Status CopyAndEmbed(riegeli::Reader& input,
   GifEmbedder embedder;
   ABSL_RETURN_IF_ERROR(
       embedder.CopyAndEmbed(input, manifest_store, insert_at_offset,
-                            existing_c2pa_length, destination));
+                            existing_c2pa_length, destination, context));
   return absl::OkStatus();
 }
 
 }  // namespace
 
 GifWriter::GifWriter(const ManifestStoreGenerator* absl_nonnull generator)
-    : generator_(*ABSL_DIE_IF_NULL(generator)) {}
+    : generator_(ABSL_DIE_IF_NULL(generator)) {}
 
 absl::Status GifWriter::Write(
     GenerateManifestStoreRequest request, riegeli::Reader* absl_nonnull source,
@@ -102,23 +109,38 @@ void GifWriter::Write(GenerateManifestStoreRequest request,
                       AsyncContext context,
                       absl::AnyInvocable<void(absl::Status) &&> cb) const {
   AsyncResolver<void> resolver(context, std::move(cb));
+  std::shared_ptr<credentio_tracing::Tracer> tracer =
+      credentio_tracing::GetTracer(credentio_tracing::kTracerGifWriter,
+                                   context);
+  std::unique_ptr<credentio_tracing::Span> span =
+      tracer->StartSpan(credentio_tracing::kSpanWrite, {});
+  credentio_tracing::ScopedSpan scoped_span(span.get());
+  uint64_t input_size = source->SupportsSize() ? source->Size().value_or(0) : 0;
+  span->SetAttribute(credentio_tracing::kAttrInputAssetSize, input_size);
+
   if (request.has_hard_binding()) {
-    resolver.Return(absl::InvalidArgumentError(
+    absl::Status status = absl::InvalidArgumentError(
         "request must not include `hard_binding` (binding is computed by "
-        "GifWriter)"));
+        "GifWriter)");
+    span->EndWithStatus(status);
+    resolver.Return(std::move(status));
     return;
   }
 
-  auto digest_result = DigestGif(*source, HashAlgorithm::kSha256);
+  absl::StatusOr<DigestGifResult> digest_result =
+      DigestGif(*source, HashAlgorithm::kSha256, context);
   if (!digest_result.ok()) {
+    span->EndWithStatus(digest_result.status());
     resolver.Return(digest_result.status());
     return;
   }
 
   if (digest_result->existing_c2pa_length.has_value() &&
       (!request.has_actions() || !request.actions().has_opened())) {
-    resolver.Return(absl::AlreadyExistsError(
-        "C2PA chunk already exists, but no `opened` action was provided"));
+    absl::Status status = absl::AlreadyExistsError(
+        "C2PA chunk already exists, but no `opened` action was provided");
+    span->EndWithStatus(status);
+    resolver.Return(std::move(status));
     return;
   }
 
@@ -129,11 +151,13 @@ void GifWriter::Write(GenerateManifestStoreRequest request,
 
   generator_.GenerateManifestStoreTemplate(
       request, context,
-      [generator = &generator_, source, request,
+      [generator = generator_, source, request,
        insertion_point = std::move(insertion_point), existing_c2pa_length,
-       destination, output_metadata, context, resolver = std::move(resolver)](
+       destination, output_metadata, context, resolver = std::move(resolver),
+       span = std::move(span)](
           absl::StatusOr<ManifestStoreTemplate> template_response) mutable {
         if (!template_response.ok()) {
+          span->EndWithStatus(template_response.status());
           resolver.Return(template_response.status());
           return;
         }
@@ -151,21 +175,30 @@ void GifWriter::Write(GenerateManifestStoreRequest request,
             finalize_request.mutable_hard_binding()->mutable_data_hash(),
             insertion_point.offset, embedded_size);
 
-        generator->FinalizeManifestStore(
+        credentio_tracing::ScopedSpan scoped_span(span.get());
+        generator.FinalizeManifestStore(
             finalize_request, context,
             [source, insertion_point, existing_c2pa_length, destination,
-             output_metadata, resolver = std::move(resolver)](
-                absl::StatusOr<FinalizeManifestStoreResponse>
-                    finalize_response) mutable {
+             output_metadata, context, resolver = std::move(resolver),
+             span =
+                 std::move(span)](absl::StatusOr<FinalizeManifestStoreResponse>
+                                      finalize_response) mutable {
               if (!finalize_response.ok()) {
+                span->EndWithStatus(finalize_response.status());
                 resolver.Return(finalize_response.status());
                 return;
               }
 
-              auto copy_status = CopyAndEmbed(
-                  *source, finalize_response->manifest_store(),
-                  insertion_point.offset, existing_c2pa_length, *destination);
+              absl::Status copy_status;
+              {
+                credentio_tracing::ScopedSpan scoped_span(span.get());
+                copy_status =
+                    CopyAndEmbed(*source, finalize_response->manifest_store(),
+                                 insertion_point.offset, existing_c2pa_length,
+                                 *destination, context);
+              }
               if (!copy_status.ok()) {
+                span->EndWithStatus(copy_status);
                 resolver.Return(std::move(copy_status));
                 return;
               }
@@ -173,6 +206,7 @@ void GifWriter::Write(GenerateManifestStoreRequest request,
                 output_metadata->timestamp_included =
                     finalize_response->is_timestamped();
               }
+              span->End();
               resolver.Return(absl::OkStatus());
             });
       });

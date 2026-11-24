@@ -113,7 +113,7 @@ GifExtractor::ExtractManifestStoreLocation(riegeli::Reader& input,
         }
         if (block.type == kGifImageDescriptorLabel) {
           // The manifest store must be before the first image descriptor.
-          // https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_embedding_manifests_into_gifs
+          // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_embedding_manifests_into_gifs
           return false;  // stop processing
         }
         if (block.type == "C2PA") {

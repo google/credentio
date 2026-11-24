@@ -114,6 +114,26 @@ absl::Status CheckIfHardBindingByteSizesMatched(
     const HardBinding& template_hard_binding,
     const HardBinding& finalize_hard_binding,
     const cbor::FromProtoOptions& proto_to_cbor_options) {
+  if (template_hard_binding.extra_pad_bytes() < 0 ||
+      finalize_hard_binding.extra_pad_bytes() < 0) {
+    return absl::InvalidArgumentError(
+        "hard_binding.extra_pad_bytes must be non-negative.");
+  }
+  if ((template_hard_binding.extra_pad_bytes() > 0 ||
+       finalize_hard_binding.extra_pad_bytes() > 0) &&
+      !template_hard_binding.has_data_hash()) {
+    return absl::InvalidArgumentError(
+        "hard_binding.extra_pad_bytes is only supported for data_hash hard "
+        "bindings.");
+  }
+  if (template_hard_binding.extra_pad_bytes() >
+          static_cast<int64_t>(kMaxDataHashExtraPadBytes) ||
+      finalize_hard_binding.extra_pad_bytes() >
+          static_cast<int64_t>(kMaxDataHashExtraPadBytes)) {
+    return absl::InvalidArgumentError(
+        absl::Substitute("hard_binding.extra_pad_bytes exceeds maximum ($0).",
+                         kMaxDataHashExtraPadBytes));
+  }
   size_t template_size;
   size_t finalize_size;
   switch (template_hard_binding.binding_case()) {
@@ -138,10 +158,18 @@ absl::Status CheckIfHardBindingByteSizesMatched(
       break;
     }
     case HardBinding::kDataHash: {
+      if (template_hard_binding.extra_pad_bytes() !=
+          finalize_hard_binding.extra_pad_bytes()) {
+        return absl::InvalidArgumentError(
+            "The final hard binding differs from template in unsupported "
+            "ways.");
+      }
       DataHashAssertion template_data_hash = template_hard_binding.data_hash();
       DataHashAssertion finalize_data_hash = finalize_hard_binding.data_hash();
-      PadDataHashAssertion(template_data_hash);
-      PadDataHashAssertion(finalize_data_hash);
+      PadDataHashAssertion(template_data_hash,
+                           template_hard_binding.extra_pad_bytes());
+      PadDataHashAssertion(finalize_data_hash,
+                           finalize_hard_binding.extra_pad_bytes());
       ABSL_ASSIGN_OR_RETURN(template_size, GetCborSize(template_data_hash,
                                                        proto_to_cbor_options));
       ABSL_ASSIGN_OR_RETURN(finalize_size, GetCborSize(finalize_data_hash,

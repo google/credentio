@@ -15,27 +15,67 @@
 
 #include "formats/riff/assessor.h"
 
-#include <cstdint>
+#include <optional>
 
-#include "absl/status/status.h"
-#include "absl/status/status_macros.h"
-#include "absl/status/statusor.h"
-#include "formats/riff/chunk_header.h"
+#include "absl/strings/string_view.h"
+#include "absl/types/span.h"
+#include "formats/riff/constants.h"
 #include "riegeli/bytes/reader.h"
+#include "utils/media_type_assessor.h"
 
 namespace credentio {
+namespace {
 
-absl::StatusOr<bool> RiffAssessor::IsSupported(riegeli::Reader& input) const {
-  int64_t starting_position = input.pos();
+// Media types for RIFF.
+constexpr absl::string_view kRiffMediaTypeWebp = "image/webp";
+constexpr absl::string_view kRiffMediaTypeWav = "audio/wav";
+constexpr absl::string_view kRiffMediaTypeAvi = "video/x-msvideo";
 
-  ChunkHeader riff_chunk_header;
-  ABSL_RETURN_IF_ERROR(riff_chunk_header.Read(input));
-  if (!input.Seek(starting_position) || input.pos() != starting_position) {
-    return input.StatusOrAnnotate(
-        absl::DataLossError("Failed to seek to starting position"));
+// File extensions for RIFF.
+constexpr absl::string_view kRiffExtensionWebp = "webp";
+constexpr absl::string_view kRiffExtensionWav = "wav";
+constexpr absl::string_view kRiffExtensionAvi = "avi";
+
+// Registry of file extensions to media types for RIFF.
+constexpr MediaTypeProcessor::ExtensionRegistryEntry kRiffRegistry[] = {
+    {.extension = kRiffExtensionWebp, .default_media_type = kRiffMediaTypeWebp},
+    {.extension = kRiffExtensionWav, .default_media_type = kRiffMediaTypeWav},
+    {.extension = kRiffExtensionAvi, .default_media_type = kRiffMediaTypeAvi},
+};
+
+}  // namespace
+
+bool RiffAssessor::IsSupported(riegeli::Reader& input) const {
+  return DetermineMediaType(input).has_value();
+}
+
+absl::Span<const MediaTypeProcessor::ExtensionRegistryEntry>
+RiffAssessor::GetExtensionRegistry() const {
+  return kRiffRegistry;
+}
+
+std::optional<absl::string_view> RiffAssessor::DetermineMediaType(
+    riegeli::Reader& asset) const {
+  if (!asset.Pull(kRiffIdSize + kRiffSizeSize + kRiffFormSize)) {
+    return std::nullopt;
   }
 
-  return riff_chunk_header.id == "RIFF";
+  if (absl::string_view(asset.cursor(), kRiffIdSize) != "RIFF") {
+    return std::nullopt;
+  }
+
+  absl::string_view form_type(asset.cursor() + kRiffIdSize + kRiffSizeSize,
+                              kRiffFormSize);
+  if (form_type == "WEBP") {
+    return kRiffMediaTypeWebp;
+  }
+  if (form_type == "WAVE") {
+    return kRiffMediaTypeWav;
+  }
+  if (form_type == "AVI ") {
+    return kRiffMediaTypeAvi;
+  }
+  return std::nullopt;
 }
 
 }  // namespace credentio

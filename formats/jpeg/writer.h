@@ -29,6 +29,7 @@
 #include "formats/byte_range.h"
 #include "formats/jpeg/reader.h"
 #include "generator/generator.h"
+#include "generator/tracing_manifest_store_generator.h"
 #include "proto/generator.pb.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
@@ -106,7 +107,7 @@ class JpegWriter {
       std::shared_ptr<std::vector<ByteInstruction>> byte_instructions,
       AsyncContext context, absl::AnyInvocable<void(absl::Status) &&> cb) const;
 
-  const ManifestStoreGenerator& generator_;
+  TracingManifestStoreGenerator generator_;
   Options options_;
 };
 

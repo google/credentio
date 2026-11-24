@@ -187,6 +187,39 @@ TEST(SigStructureTest, ProtectedHeaderPs512) {
   EXPECT_THAT(DecodeProtectedHeader(*cbor), IsOkAndHolds(payload));
 }
 
+TEST(SigStructureTest, ProtectedHeaderMlDsa44) {
+  const ProtectedHeader payload = {
+      .alg = SigningAlgorithm::kMlDsa44,
+      .certificate_chain = {"abcd"},
+  };
+
+  auto cbor = EncodeProtectedHeader(payload);
+  ABSL_ASSERT_OK(cbor);
+  EXPECT_THAT(DecodeProtectedHeader(*cbor), IsOkAndHolds(payload));
+}
+
+TEST(SigStructureTest, ProtectedHeaderMlDsa65) {
+  const ProtectedHeader payload = {
+      .alg = SigningAlgorithm::kMlDsa65,
+      .certificate_chain = {"abcd"},
+  };
+
+  auto cbor = EncodeProtectedHeader(payload);
+  ABSL_ASSERT_OK(cbor);
+  EXPECT_THAT(DecodeProtectedHeader(*cbor), IsOkAndHolds(payload));
+}
+
+TEST(SigStructureTest, ProtectedHeaderMlDsa87) {
+  const ProtectedHeader payload = {
+      .alg = SigningAlgorithm::kMlDsa87,
+      .certificate_chain = {"abcd"},
+  };
+
+  auto cbor = EncodeProtectedHeader(payload);
+  ABSL_ASSERT_OK(cbor);
+  EXPECT_THAT(DecodeProtectedHeader(*cbor), IsOkAndHolds(payload));
+}
+
 TEST(SigStructureTest, ProtectedHeaderMultipleCerts) {
   const ProtectedHeader payload = {
       .alg = SigningAlgorithm::kPs512,

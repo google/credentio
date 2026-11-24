@@ -361,7 +361,7 @@ TEST(DataHashHardBindingValidatorTest, NegativeOffsetAdjustment) {
           partial_validation_result.get());
   ABSL_ASSERT_OK(tracker);
   DataHashHardBindingValidator().Validate(
-      input, /*manifest_store_location=*/{{.offset = 20, .length = 5}},
+      input, /*manifest_store_box_location=*/{{.offset = 20, .length = 5}},
       partial_validation_result->active_manifest().assertions(0).data_hash(),
       partial_validation_result->hard_binding_uri(), **tracker,
       /*assertion_in_ingredient_manifest=*/true, /*start_offset=*/10,
@@ -499,8 +499,8 @@ INSTANTIATE_TEST_SUITE_P(
               exclusions: { start: 1, length: 3 },
             )pb"),
             .hash = "iNQmb9TmM40TuEX88olXnSCciXgjuSF9o+Fhk28DFYk=",
-            .asset_byte_info = {.manifest_store_location = {.offset = 1,
-                                                            .length = 3}},
+            .asset_byte_info = {.manifest_store_box_location = {.offset = 1,
+                                                                .length = 3}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
               successes {
                 code: "assertion.dataHash.match"
@@ -520,8 +520,8 @@ INSTANTIATE_TEST_SUITE_P(
               exclusions: { start: 10, length: 1 }
             )pb"),
             .hash = "iNQmb9TmM40TuEX88olXnSCciXgjuSF9o+Fhk28DFYk=",
-            .asset_byte_info = {.manifest_store_location = {.offset = 3,
-                                                            .length = 6}},
+            .asset_byte_info = {.manifest_store_box_location = {.offset = 3,
+                                                                .length = 6}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
               successes {
                 code: "assertion.dataHash.match"
@@ -543,8 +543,8 @@ INSTANTIATE_TEST_SUITE_P(
               exclusions: { start: -1, length: 10 }
             )pb"),
             .hash = std::nullopt,
-            .asset_byte_info = {.manifest_store_location = {.offset = 2,
-                                                            .length = 6}},
+            .asset_byte_info = {.manifest_store_box_location = {.offset = 2,
+                                                                .length = 6}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
               failures {
                 code: "assertion.dataHash.malformed"
@@ -562,8 +562,8 @@ INSTANTIATE_TEST_SUITE_P(
               exclusions: { start: 1, length: -10 }
             )pb"),
             .hash = std::nullopt,
-            .asset_byte_info = {.manifest_store_location = {.offset = 2,
-                                                            .length = 6}},
+            .asset_byte_info = {.manifest_store_box_location = {.offset = 2,
+                                                                .length = 6}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
               failures {
                 code: "assertion.dataHash.malformed"
@@ -582,8 +582,8 @@ INSTANTIATE_TEST_SUITE_P(
               exclusions: { start: 9, length: 5 }
             )pb"),
             .hash = std::nullopt,
-            .asset_byte_info = {.manifest_store_location = {.offset = 2,
-                                                            .length = 6}},
+            .asset_byte_info = {.manifest_store_box_location = {.offset = 2,
+                                                                .length = 6}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
               failures {
                 code: "assertion.dataHash.mismatch"
@@ -602,8 +602,8 @@ INSTANTIATE_TEST_SUITE_P(
               exclusions: { start: 2, length: 6 }
             )pb"),
             .hash = std::nullopt,
-            .asset_byte_info = {.manifest_store_location = {.offset = 2,
-                                                            .length = 6}},
+            .asset_byte_info = {.manifest_store_box_location = {.offset = 2,
+                                                                .length = 6}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
               failures {
                 code: "assertion.dataHash.malformed"
@@ -623,8 +623,8 @@ INSTANTIATE_TEST_SUITE_P(
               exclusions: { start: 4, length: 6 }
             )pb"),
             .hash = "iNQmb9TmM40TuEX88olXnSCciXgjuSF9o+Fhk28DFYk=",
-            .asset_byte_info = {.manifest_store_location = {.offset = 4,
-                                                            .length = 6}},
+            .asset_byte_info = {.manifest_store_box_location = {.offset = 4,
+                                                                .length = 6}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
               successes {
                 code: "assertion.dataHash.match"
@@ -648,8 +648,8 @@ INSTANTIATE_TEST_SUITE_P(
               exclusions: { start: 4, length: 6 }
             )pb"),
             .hash = "iNQmb9TmM40TuEX88olXnSCciXgjuSF9o+Fhk28DFYk=",
-            .asset_byte_info = {.manifest_store_location = {.offset = 4,
-                                                            .length = 6}},
+            .asset_byte_info = {.manifest_store_box_location = {.offset = 4,
+                                                                .length = 6}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
               failures {
                 code: "assertion.dataHash.malformed"

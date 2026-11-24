@@ -41,6 +41,9 @@ constexpr uint32_t kTiffLittleEndianHeader = 0x49492a00;
 // This is the tag for the C2PA IFD Entry.
 constexpr uint16_t kTiffTagC2pa = 0xcd41;
 
+// This is the tag for the DNG Version.
+constexpr uint16_t kTiffTagDngVersion = 0xC612;
+
 // These are the tag pairs that are used for offsets and byte counts.
 constexpr uint16_t kTiffTagStripOffsets = 0x0111;
 constexpr uint16_t kTiffTagStripByteCounts = 0x0117;

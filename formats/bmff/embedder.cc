@@ -236,11 +236,9 @@ absl::Status ProcessBox(const BmffBoxHeader& box, riegeli::Reader& source,
   if (box.IsContainerBox()) {
     // The box is a container, so we need to hash the header then continue for
     // the data.
-    int64_t data_start = source.pos();
-
     source.Seek(box.start);
     std::string header_data;
-    source.Read(data_start - box.start, header_data);
+    source.Read(box.header_size + box.version_and_flags_size, header_data);
     hasher.Update(header_data);
 
     return absl::OkStatus();

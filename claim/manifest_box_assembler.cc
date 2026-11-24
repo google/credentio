@@ -57,6 +57,22 @@ absl::Status ValidateRequest(const GenerateManifestStoreRequest& request) {
     return absl::InvalidArgumentError(
         "The request does not have a hard binding.");
   }
+  if (request.hard_binding().extra_pad_bytes() < 0) {
+    return absl::InvalidArgumentError(
+        "hard_binding.extra_pad_bytes must be non-negative.");
+  }
+  if (request.hard_binding().extra_pad_bytes() > 0 &&
+      !request.hard_binding().has_data_hash()) {
+    return absl::InvalidArgumentError(
+        "hard_binding.extra_pad_bytes is only supported for data_hash hard "
+        "bindings.");
+  }
+  if (request.hard_binding().extra_pad_bytes() >
+      static_cast<int64_t>(kMaxDataHashExtraPadBytes)) {
+    return absl::InvalidArgumentError(absl::Substitute(
+        "hard_binding.extra_pad_bytes ($0) exceeds maximum ($1).",
+        request.hard_binding().extra_pad_bytes(), kMaxDataHashExtraPadBytes));
+  }
   for (const auto& gathered : request.gathered_assertions()) {
     if (gathered.label().empty()) {
       return absl::InvalidArgumentError(
@@ -300,7 +316,8 @@ class StandardManifestBoxAssembler::AssembleOp {
       } else if (request_.hard_binding().has_data_hash()) {
         hard_binding.set_label(kDataHashAssertionLabel);
         *hard_binding.mutable_data_hash() = request_.hard_binding().data_hash();
-        PadDataHashAssertion(*hard_binding.mutable_data_hash());
+        PadDataHashAssertion(*hard_binding.mutable_data_hash(),
+                             request_.hard_binding().extra_pad_bytes());
       } else if (request_.hard_binding().has_collection_data_hash()) {
         hard_binding.set_label(kCollectionDataHashAssertionLabel);
         *hard_binding.mutable_collection_data_hash() =

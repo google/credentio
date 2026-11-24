@@ -22,13 +22,13 @@ namespace credentio {
 
 // Constants corresponding to C2PA status codes.
 // See
-// https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_standard_status_codes
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_standard_status_codes
 // for more information. about the C2PA status codes. Integer ranges for
 // success/informational/failure are disjoint to be safe.
 
 // Success status codes.
 // See
-// https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_success_codes.
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_success_codes.
 enum class SuccessStatusCode {
   kClaimSignatureValidated = 201,  // claimSignature.validated
   kClaimSignatureInsideValidity,   // claimSignature.insideValidity
@@ -57,7 +57,7 @@ enum class SuccessStatusCode {
 
 // Informational status codes.
 // See
-// https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_informational_codes.
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_informational_codes.
 enum class InformationalStatusCode {
   // Custom informational codes, specific to this validator
   // go/keep-sorted start
@@ -95,7 +95,7 @@ enum class InformationalStatusCode {
 
 // Failure status codes.
 // See
-// https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_failure_codes.
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_failure_codes.
 enum class FailureStatusCode {
   kGeneralError = 401,  // (custom, name TBD)
 

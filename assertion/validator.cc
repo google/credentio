@@ -26,7 +26,6 @@
 #include "absl/base/no_destructor.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
-#include "absl/log/log.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -166,11 +165,9 @@ bool ValidateIngredientAssertion(const IngredientAssertionV3& ingredient,
                         "activeManifest and digitalSourceType"});
     return false;
   }
-  // Note that while
-  // https://spec.c2pa.org/specifications/specifications/2.1/specs/C2PA_Specification.html#_performing_explicit_validation
-  // only calls for relationship validation on v3 ingredient assertions, this
-  // was subsequently corrected for C2PA 2.2 in
-  // https://github.com/c2pa-org/specs-core/pull/1513.
+  // Per
+  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_performing_explicit_validation,
+  // relationship validation applies to all ingredient assertions.
   if (ingredient.relationship().empty()) {
     validation_tracker.RecordFailure(
         FailureStatusCode::kAssertionIngredientMalformed,
@@ -241,7 +238,7 @@ struct AssertionCounter {
   }
 
   // See:
-  // https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_validate_the_assertions
+  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_validate_the_assertions
   void ValidateStandardManifestCounts(absl::string_view claim_box_url,
                                       ValidationTracker& validation_tracker) {
     if (hard_bindings == 0) {
@@ -266,7 +263,7 @@ struct AssertionCounter {
   }
 
   // See:
-  // https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_validate_the_assertions
+  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_validate_the_assertions
   void ValidateUpdateManifestCounts(absl::string_view claim_box_url,
                                     ValidationTracker& validation_tracker) {
     if (hard_bindings != 0) {
@@ -459,9 +456,11 @@ bool ValidateRedactedAssertion(absl::string_view path,
                                const jumbf::UriResolver& uri_resolver,
                                ValidationTracker& validation_tracker) {
   // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_claim_signature_hash_validation_method
-  // "if the referenced assertion is present and its data consists of anything
-  // other than zero or more 0x00 bytes, the claim shall be rejected with a
-  // failure code of assertion.notRedacted."
+  // "if the referenced assertion is present and any JUMBF Content box or
+  // padding box within it contains anything other than zero or more 0x00
+  // bytes, the claim shall be rejected with a failure code of
+  // assertion.notRedacted."
+  // TODO: b/378483189 - Also verify JUMBF padding boxes are all zero bytes.
 
   auto box = uri_resolver.ResolvePath(path);
   if (!box.ok()) {
@@ -559,7 +558,6 @@ void ValidateAssertion(
   auto assertion_box = uri_resolver.ResolvePath(*assertion_path);
   if (!assertion_box.ok()) {
     // Can't happen -- assertion_uri_validator.Validate would have failed.
-    DLOG(FATAL) << "unexpected missing assertion: " << assertion_box.status();
     validation_tracker.RecordFailure(
         FailureStatusCode::kGoogleInternalError,
         {.url = claim.label(), .explanation = "unexpected missing assertion"});

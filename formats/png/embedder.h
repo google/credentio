@@ -18,6 +18,7 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/string_view.h"
+#include "async/async_context.h"
 #include "formats/png/hasher.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
@@ -43,7 +44,8 @@ class PngEmbedder {
   absl::Status CopyAndEmbed(riegeli::Reader& reader,
                             absl::string_view manifest_store,
                             const DigestPngResult& digest_result,
-                            riegeli::Writer& writer) const;
+                            riegeli::Writer& writer,
+                            const AsyncContext& context = AsyncContext()) const;
 };
 
 }  // namespace credentio

@@ -24,10 +24,13 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "assertion/validator.h"
+#include "claim/manifest_store_view.h"
 #include "claim/validator.h"
 #include "constants/labels.h"
+#include "constants/spec_version.h"
 #include "constants/status_codes.h"
 #include "cose/verifier.h"
 #include "crypto/default/hasher.h"
@@ -54,12 +57,6 @@ using ::jumbf::SuperBox;
 bool IsManifestStore(const SuperBox& superbox) {
   return superbox.description.label == kManifestStoreLabel &&
          superbox.description.type_uuid == kManifestStoreUuid;
-}
-
-bool IsManifest(const SuperBox& superbox) {
-  const auto& uuid = superbox.description.type_uuid;
-  return uuid == kStandardManifestUuid || uuid == kUpdateManifestUuid ||
-         uuid == kCompressedManifestUuid || uuid == kTimestampManifestUuid;
 }
 
 absl::StatusOr<std::unique_ptr<PartialValidationResultProto>>
@@ -92,7 +89,7 @@ ValidateManifestStore(absl::string_view manifest_store,
   std::optional<SuperBox> active_manifest;
   for (auto it = ms_superbox.contents.rbegin();
        it != ms_superbox.contents.rend(); ++it) {
-    if (it->Holds<SuperBox>() && IsManifest(it->Get<SuperBox>())) {
+    if (it->Holds<SuperBox>() && IsManifestBox(it->Get<SuperBox>())) {
       active_manifest = it->Get<SuperBox>();
       break;
     }
@@ -123,6 +120,7 @@ ManifestStoreValidatorImpl::ManifestStoreValidatorImpl(ValidatorOptions options)
     : cose_verifier_(CreateCoseVerifier({
           .crypto_read_handler = std::move(options.crypto_read_handler),
           .clock = options.clock,
+          .spec_version = options.spec_version,
       })),
       options_(std::move(options)),
       claim_validator_(cose_verifier_.get()),
@@ -140,7 +138,7 @@ ManifestStoreValidatorImpl::Validate(absl::string_view manifest_store) const {
 
   if (options_.spec_version >= SpecVersion::kC2pa_2_4) {
     partial_validation_result->set_spec_version(
-        SpecVersionToString(options_.spec_version));
+        absl::StrCat(options_.spec_version));
     if (!options_.trust_list_uri.empty()) {
       partial_validation_result->set_trust_list_uri(options_.trust_list_uri);
     }

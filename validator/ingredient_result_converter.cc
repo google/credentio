@@ -85,18 +85,26 @@ using ValidationStatusHashSet =
     absl::flat_hash_set<ValidationStatus, ValidationStatusHash,
                         ValidationStatusEqual>;
 
-ValidationStatusHashSet GetIngredientAssertionValidationStatus(
+// The validation statuses recorded in an ingredient assertion, kept per bucket
+// so that deltas are only computed between matching buckets.
+struct IngredientAssertionStatuses {
+  ValidationStatusHashSet successes;
+  ValidationStatusHashSet failures;
+  ValidationStatusHashSet informationals;
+};
+
+IngredientAssertionStatuses GetIngredientAssertionValidationStatus(
     const Assertion& assertion) {
-  ValidationStatusHashSet statuses;
+  IngredientAssertionStatuses statuses;
   if (assertion.has_ingredient_v3()) {
     const ValidationStatusSet& assertion_results =
         assertion.ingredient_v3().validation_results().active_manifest();
-    statuses.insert(assertion_results.successes().begin(),
-                    assertion_results.successes().end());
-    statuses.insert(assertion_results.failures().begin(),
-                    assertion_results.failures().end());
-    statuses.insert(assertion_results.informationals().begin(),
-                    assertion_results.informationals().end());
+    statuses.successes.insert(assertion_results.successes().begin(),
+                              assertion_results.successes().end());
+    statuses.failures.insert(assertion_results.failures().begin(),
+                             assertion_results.failures().end());
+    statuses.informationals.insert(assertion_results.informationals().begin(),
+                                   assertion_results.informationals().end());
   }
   return statuses;
 }
@@ -129,14 +137,14 @@ google::protobuf::RepeatedPtrField<ValidationStatus> ComputeStatusDeltas(
 
 ValidationStatusSet ComputeValidationDeltas(
     const ValidationStatusSet& current_results,
-    const ValidationStatusHashSet& assertion_results) {
+    const IngredientAssertionStatuses& assertion_results) {
   ValidationStatusSet status_set_deltas;
-  *status_set_deltas.mutable_successes() =
-      ComputeStatusDeltas(current_results.successes(), assertion_results);
-  *status_set_deltas.mutable_failures() =
-      ComputeStatusDeltas(current_results.failures(), assertion_results);
-  *status_set_deltas.mutable_informationals() =
-      ComputeStatusDeltas(current_results.informationals(), assertion_results);
+  *status_set_deltas.mutable_successes() = ComputeStatusDeltas(
+      current_results.successes(), assertion_results.successes);
+  *status_set_deltas.mutable_failures() = ComputeStatusDeltas(
+      current_results.failures(), assertion_results.failures);
+  *status_set_deltas.mutable_informationals() = ComputeStatusDeltas(
+      current_results.informationals(), assertion_results.informationals);
   return status_set_deltas;
 }
 

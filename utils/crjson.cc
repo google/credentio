@@ -305,6 +305,7 @@ Json ConvertClaimGeneratorInfo(const cbor::MapView& map) {
   RecordString(map, "version", false, crjson);
   RecordMap(map, "icon", false, ConvertHashedUri, crjson);
   RecordString(map, "operating_system", false, crjson);
+  RecordString(map, "specVersion", false, crjson);
   return crjson;
 }
 

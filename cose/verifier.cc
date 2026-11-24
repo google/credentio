@@ -63,6 +63,7 @@ class CoseVerifierImpl : public CoseVerifier {
                                     CoseVerifierRevocationChecks::kEnabled,
             .verify_signature = options_.signature_checks ==
                                 CoseVerifierSignatureChecks::kEnabled,
+            .spec_version = options_.spec_version,
         });
     std::optional<SignatureInfo> signature_info = cose_sign1_verifier->Verify(
         *std::move(cose_sign1_struct), data, status_set);

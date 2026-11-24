@@ -16,18 +16,27 @@
 #include "formats/gif/embedder.h"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "riegeli/bytes/limiting_writer.h"
 #include "riegeli/bytes/string_reader.h"
 #include "riegeli/bytes/string_writer.h"
+#include "tracing/labels.h"
+#include "tracing/scoped_tracer_factory.h"
+#include "tracing/test_tracing.h"
 
 namespace credentio {
 namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
 
 TEST(EmbedderTest, Write10BytePayload) {
   std::string image = "insert_@underscore";
@@ -75,6 +84,69 @@ TEST(EmbedderTest, ReplaceExistingPayload) {
   ASSERT_TRUE(output.Close());
 
   EXPECT_EQ(output_s, expected);
+}
+
+TEST(EmbedderTest, CopyAndEmbedRecordsTracingSpanAndAttributes) {
+  auto tracer_factory =
+      std::make_shared<credentio_tracing::TestTracerFactory>();
+  credentio_tracing::ScopedTracerFactory scoped_tracer(tracer_factory);
+
+  std::string image = "insert_@underscore";
+  riegeli::StringReader<> input(image);
+  std::string manifest_store = "0123456789";
+  std::string output_s;
+  riegeli::StringWriter<> output(&output_s);
+
+  GifEmbedder embedder;
+  EXPECT_THAT(
+      embedder.CopyAndEmbed(input, manifest_store, 6, std::nullopt, output),
+      IsOk());
+  ASSERT_TRUE(output.Close());
+
+  std::shared_ptr<credentio_tracing::TestTracer> tracer =
+      tracer_factory->GetTestTracer(credentio_tracing::kTracerGifEmbedder);
+  ASSERT_NE(tracer, nullptr);
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> span =
+      tracer->GetSpan(credentio_tracing::kSpanCopyAndEmbed);
+  ASSERT_NE(span, nullptr);
+  EXPECT_TRUE(span->ended());
+  EXPECT_THAT(span->status(), IsOk());
+  EXPECT_EQ(
+      span->GetAttributeAs<uint64_t>(credentio_tracing::kAttrInputAssetSize),
+      image.size());
+  EXPECT_EQ(
+      span->GetAttributeAs<uint64_t>(credentio_tracing::kAttrBytesWritten),
+      output_s.size());
+  EXPECT_EQ(
+      span->GetAttributeAs<uint64_t>(credentio_tracing::kAttrOutputAssetSize),
+      output_s.size());
+}
+
+TEST(EmbedderTest, CopyAndEmbedRecordsErrorStatusOnFailure) {
+  auto tracer_factory =
+      std::make_shared<credentio_tracing::TestTracerFactory>();
+  credentio_tracing::ScopedTracerFactory scoped_tracer(tracer_factory);
+
+  std::string image = "insert_@underscore";
+  riegeli::StringReader<> input(image);
+  std::string output_s;
+  riegeli::LimitingWriter output(
+      riegeli::StringWriter(&output_s),
+      riegeli::LimitingWriterBase::Options().set_max_length(3));
+
+  GifEmbedder embedder;
+  EXPECT_THAT(
+      embedder.CopyAndEmbed(input, "0123456789", 6, std::nullopt, output),
+      StatusIs(absl::StatusCode::kInternal));
+
+  std::shared_ptr<credentio_tracing::TestTracer> tracer =
+      tracer_factory->GetTestTracer(credentio_tracing::kTracerGifEmbedder);
+  ASSERT_NE(tracer, nullptr);
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> span =
+      tracer->GetSpan(credentio_tracing::kSpanCopyAndEmbed);
+  ASSERT_NE(span, nullptr);
+  EXPECT_TRUE(span->ended());
+  EXPECT_THAT(span->status(), StatusIs(absl::StatusCode::kInternal));
 }
 
 }  // namespace

@@ -32,7 +32,6 @@
 #include "formats/byte_range.h"
 #include "jumbf/utils.h"
 #include "riegeli/bytes/reader.h"
-#include "utils/riegeli.h"
 
 namespace credentio {
 namespace {
@@ -41,14 +40,6 @@ constexpr absl::string_view kZeroFlags("\x00\x00\x00", 3);
 constexpr uint64_t kMaxPayloadSize = 1024 * 1024 * 10;  // 10 MiB
 constexpr uint64_t kNullTerminatorSize = 1;
 constexpr uint64_t kMerkleOffsetSize = sizeof(uint64_t);
-
-absl::StatusOr<std::string> ReadPurpose(riegeli::Reader& contents) {
-  std::string purpose;
-  if (!ReadNullTerminatedString(contents, 20, purpose)) {
-    return contents.StatusOrAnnotate(absl::DataLossError("kUnexpectedEof"));
-  }
-  return purpose;
-}
 
 struct Result {
   ByteRange location;
@@ -66,12 +57,11 @@ struct BmffC2paBoxLocations {
 };
 
 absl::StatusOr<std::string> ReadC2paBoxPayload(riegeli::Reader& input,
-                                               const BmffBoxHeader& box,
-                                               absl::string_view purpose) {
+                                               const BmffBoxHeader& box) {
   const uint64_t box_end = box.start + box.box_size;
-  const uint64_t payload_start = box.start + box.header_size +
-                                 box.version_and_flags_size + purpose.size() +
-                                 kNullTerminatorSize + kMerkleOffsetSize;
+  const uint64_t payload_start =
+      box.start + box.header_size + box.version_and_flags_size +
+      box.purpose.size() + kNullTerminatorSize + kMerkleOffsetSize;
   // Guard against boxes too small to hold the purpose and merkle offset, which
   // would otherwise underflow `payload_size` below.
   if (payload_start > box_end) {
@@ -100,8 +90,7 @@ absl::StatusOr<std::string> ReadC2paBoxPayload(riegeli::Reader& input,
   return payload;
 }
 
-absl::Status RecordHeadersForC2pa(riegeli::Reader& input,
-                                  const BmffBoxHeader& header,
+absl::Status RecordHeadersForC2pa(const BmffBoxHeader& header,
                                   BmffC2paBoxLocations& c2pa_boxes) {
   if (header.type == "ftyp") {
     c2pa_boxes.ftyp_box = header;
@@ -132,18 +121,19 @@ absl::Status RecordHeadersForC2pa(riegeli::Reader& input,
           absl::Substitute("unsupported C2PA box flags ($0)",
                            absl::BytesToHexString(header.flags)));
     }
-
-    ABSL_ASSIGN_OR_RETURN(auto purpose, ReadPurpose(input));
-    if (purpose == "manifest") {
+    if (header.purpose.empty()) {
+      return absl::DataLossError("kUnexpectedEof");
+    }
+    if (header.purpose == "manifest") {
       if (c2pa_boxes.manifest.has_value()) {
         return absl::NotFoundError("multiple manifest boxes found");
       }
       c2pa_boxes.manifest = header;
       return absl::OkStatus();
     }
-    if (purpose == "original" || purpose == "update") {
-      return absl::InvalidArgumentError(
-          absl::Substitute("unsupported C2PA metadata purpose ($0)", purpose));
+    if (header.purpose == "original" || header.purpose == "update") {
+      return absl::InvalidArgumentError(absl::Substitute(
+          "unsupported C2PA metadata purpose ($0)", header.purpose));
     }
     return absl::OkStatus();
   }
@@ -176,9 +166,8 @@ absl::StatusOr<Result> ValidateLocationAndExtractManifest(
         "No manifest store found; manifest resides after mdat");
   }
 
-  ABSL_ASSIGN_OR_RETURN(
-      auto manifest,
-      ReadC2paBoxPayload(input, *c2pa_boxes.manifest, "manifest"));
+  ABSL_ASSIGN_OR_RETURN(auto manifest,
+                        ReadC2paBoxPayload(input, *c2pa_boxes.manifest));
   if (manifest.empty()) {
     return absl::NotFoundError(
         "No manifest store found; manifest store is empty");
@@ -188,32 +177,15 @@ absl::StatusOr<Result> ValidateLocationAndExtractManifest(
                 .manifest = std::move(manifest)};
 }
 
-absl::StatusOr<Result> ExtractManifest(riegeli::Reader& input,
-                                       int64_t end_offset) {
-  if (!input.SupportsSize() || !input.Size().has_value()) {
-    return absl::InvalidArgumentError(
-        "manifest store not embedded: reader size cannot be determined");
-  }
-
-  uint64_t eof_offset =
-      end_offset < 0 ? *input.Size() : static_cast<uint64_t>(end_offset);
-
+absl::StatusOr<Result> ExtractManifest(riegeli::Reader& input) {
   BmffC2paBoxLocations c2pa_boxes;
   auto status = IterateOverBmffBoxes(
       input,
-      [&input, eof_offset,
+      [&input,
        &c2pa_boxes](const BmffBoxHeader& header) -> absl::StatusOr<bool> {
         uint64_t box_end = header.start + header.box_size;
 
-        if (box_end > eof_offset) {
-          return absl::DataLossError("kUnexpectedEof; truncated BMFF box");
-        }
-
-        ABSL_RETURN_IF_ERROR(RecordHeadersForC2pa(input, header, c2pa_boxes));
-
-        if (box_end == eof_offset) {
-          return false;  // Terminate loop
-        }
+        ABSL_RETURN_IF_ERROR(RecordHeadersForC2pa(header, c2pa_boxes));
 
         if (!input.Seek(box_end)) {
           return input.StatusOrAnnotate(
@@ -233,14 +205,14 @@ absl::StatusOr<Result> ExtractManifest(riegeli::Reader& input,
 
 absl::StatusOr<std::string> BmffExtractor::ExtractManifestStore(
     riegeli::Reader& input) const {
-  ABSL_ASSIGN_OR_RETURN(auto result, ExtractManifest(input, /*end_offset=*/-1));
+  ABSL_ASSIGN_OR_RETURN(auto result, ExtractManifest(input));
   return result.manifest;
 }
 
 absl::StatusOr<std::optional<ByteRange>>
 BmffExtractor::ExtractManifestStoreLocation(riegeli::Reader& input,
                                             ExtractOptions options) const {
-  auto result = ExtractManifest(input, options.end_offset);
+  auto result = ExtractManifest(input);
   if (!result.ok()) {
     if (options.requires_c2pa) {
       return result.status();

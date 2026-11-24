@@ -27,12 +27,13 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/types/span.h"
+#include "absl/strings/string_view.h"
 #include "bindings/input_hasher.h"
 #include "crypto/algorithms.h"
 #include "formats/hasher_data.h"
 #include "formats/riff/constants.h"
 #include "formats/riff/reader.h"
+#include "generator/generator.h"
 #include "proto/generator.pb.h"
 #include "riegeli/base/byte_fill.h"
 #include "riegeli/bytes/reader.h"
@@ -93,8 +94,8 @@ absl::Status AddRiffSizeInstruction(
   return absl::OkStatus();
 }
 
-absl::Status AddC2paManifestInstructionPlaceholder(
-    uint64_t c2pa_insertion_point, uint64_t manifest_store_size,
+absl::Status AddC2paChunkInstruction(
+    uint64_t c2pa_insertion_point, absl::string_view manifest_store,
     uint64_t pad_size, std::vector<ByteInstruction>& byte_instructions) {
   byte_instructions.push_back({
       .operation = ByteInstruction::Operation::kInsert,
@@ -105,9 +106,12 @@ absl::Status AddC2paManifestInstructionPlaceholder(
   if (!c2pa_writer.Write(kRiffChunkIdC2pa)) {
     return absl::InternalError("failed to write C2PA chunk ID");
   }
-  if (!riegeli::WriteLittleEndian<uint32_t>(manifest_store_size + pad_size,
+  if (!riegeli::WriteLittleEndian<uint32_t>(manifest_store.size(),
                                             c2pa_writer)) {
     return absl::InternalError("failed to write C2PA chunk size");
+  }
+  if (!c2pa_writer.Write(manifest_store)) {
+    return absl::InternalError("failed to write C2PA manifest store");
   }
   if (pad_size > 0) {
     if (!c2pa_writer.Write(riegeli::ByteFill(pad_size, '\0'))) {
@@ -122,7 +126,7 @@ absl::Status AddC2paManifestInstructionPlaceholder(
 
 absl::StatusOr<std::string> ComputeHash(
     riegeli::Reader& source, uint64_t file_size,
-    absl::Span<const ByteInstruction> instructions) {
+    const ByteInstruction& riff_size_instruction) {
   if (!source.Seek(0) || source.pos() != 0) {
     return absl::InternalError("failed to seek to start of source");
   }
@@ -130,19 +134,29 @@ absl::StatusOr<std::string> ComputeHash(
   ABSL_ASSIGN_OR_RETURN(std::unique_ptr<InputHasher> hasher,
                         InputHasher::Create(HashAlgorithm::kSha256));
   // Hash the RIFF header.
-  ABSL_RETURN_IF_ERROR(hasher->Update(source, 0, instructions[0].offset));
+  ABSL_RETURN_IF_ERROR(hasher->Update(source, 0, riff_size_instruction.offset));
   // Hash the updated RIFF size.
-  hasher->Update(instructions[0].bytes);
-  // Hash up to the C2PA chunk insertion point.
-  ABSL_RETURN_IF_ERROR(hasher->Update(source, 8, instructions[1].offset - 8));
-
-  // Hash the C2PA chunk placeholder.
-  hasher->Update(instructions[1].bytes);
-
-  // Hash the remainder of the file.
-  ABSL_RETURN_IF_ERROR(hasher->Update(source, instructions[1].offset,
-                                      file_size - instructions[1].offset));
+  hasher->Update(riff_size_instruction.bytes);
+  // Hash the remainder of the file (the inserted C2PA chunk is excluded in its
+  // entirety).
+  ABSL_RETURN_IF_ERROR(hasher->Update(source, 8, file_size - 8));
   return hasher->Digest();
+}
+
+absl::StatusOr<ManifestStoreTemplate> GenerateValidTemplate(
+    const ManifestStoreGenerator& generator,
+    const GenerateManifestStoreRequest& request) {
+  ABSL_ASSIGN_OR_RETURN(ManifestStoreTemplate manifest_store_template,
+                        generator.GenerateManifestStoreTemplate(request));
+  constexpr int64_t kMaxManifestStoreSizeBytes = 100 * 1024 * 1024;  // 100 MiB
+  if (manifest_store_template.manifest_store_size() <= 0 ||
+      manifest_store_template.manifest_store_size() >
+          kMaxManifestStoreSizeBytes) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("invalid manifest store template size: ",
+                     manifest_store_template.manifest_store_size()));
+  }
+  return manifest_store_template;
 }
 
 }  // namespace
@@ -160,23 +174,26 @@ absl::StatusOr<std::vector<ByteInstruction>> RiffWriter::WriteInternal(
     return absl::InvalidArgumentError("source is empty");
   }
 
-  // The two-phase approach is required for RIFF: The box hash can't be computed
-  // correctly until the manifest store size is known, because the manifest size
-  // affects the top-level RIFF chunk size.
+  // The two-phase approach is required for RIFF: The data hash can't be
+  // computed correctly until the manifest store size is known, because the
+  // manifest size affects the top-level RIFF chunk size.
 
-  // Phase 1: Compute preliminary hard binding, produce a manifest store
-  // template, and embed a zero-filled placeholder in the asset.
+  // Phase 1: Compute preliminary hard binding and produce a manifest store
+  // template.
   ABSL_ASSIGN_OR_RETURN(*request.mutable_hard_binding()->mutable_data_hash(),
                         DataHashTemplate(HashAlgorithm::kSha256));
   ABSL_ASSIGN_OR_RETURN(ManifestStoreTemplate manifest_store_template,
-                        generator_.GenerateManifestStoreTemplate(request));
-  constexpr int64_t kMaxManifestStoreSizeBytes = 100 * 1024 * 1024;  // 100 MiB
-  if (manifest_store_template.manifest_store_size() <= 0 ||
-      manifest_store_template.manifest_store_size() >
-          kMaxManifestStoreSizeBytes) {
-    return absl::InvalidArgumentError(
-        absl::StrCat("invalid manifest store template size: ",
-                     manifest_store_template.manifest_store_size()));
+                        GenerateValidTemplate(generator_, request));
+  if (request.options().pad_riff_manifest_store_to_even_size() &&
+      manifest_store_template.manifest_store_size() % 2 == 1) {
+    // Pad the manifest store to an even byte length so the RIFF C2PA chunk
+    // requires no trailing 1-byte alignment pad, ensuring compatibility with
+    // validators that require exclusions to cover only the unpadded chunk
+    // payload length.
+    // See https://github.com/contentauth/c2pa-rs/issues/3133.
+    request.mutable_hard_binding()->set_extra_pad_bytes(1);
+    ABSL_ASSIGN_OR_RETURN(manifest_store_template,
+                          GenerateValidTemplate(generator_, request));
   }
 
   // The insertion point is the end of the first RIFF chunk, or an error if the
@@ -196,24 +213,27 @@ absl::StatusOr<std::vector<ByteInstruction>> RiffWriter::WriteInternal(
   std::vector<ByteInstruction> byte_instructions;
   ABSL_RETURN_IF_ERROR(
       AddRiffSizeInstruction(updated_riff_size, byte_instructions));
-  ABSL_RETURN_IF_ERROR(AddC2paManifestInstructionPlaceholder(
-      c2pa_insertion_point, manifest_store_size, pad_size, byte_instructions));
 
-  ABSL_ASSIGN_OR_RETURN(std::string hash,
-                        ComputeHash(*source, file_size, byte_instructions));
+  // Phase 2: Compute final data hash, finalize the manifest store, and add a
+  // byte instruction for writing the manifest store.
+  ABSL_ASSIGN_OR_RETURN(
+      std::string hash,
+      ComputeHash(*source, file_size, byte_instructions.front()));
 
   FinalizeManifestStoreRequest finalize_request;
   *finalize_request.mutable_manifest_store_template() =
       std::move(manifest_store_template);
   *finalize_request.mutable_hard_binding() = std::move(request.hard_binding());
+  // Exclude the full C2PA chunk, including header and padding.
   finalize_request.mutable_hard_binding()
       ->mutable_data_hash()
       ->mutable_exclusions(0)
-      ->set_start(c2pa_insertion_point + 8);
+      ->set_start(c2pa_insertion_point);
   finalize_request.mutable_hard_binding()
       ->mutable_data_hash()
       ->mutable_exclusions(0)
-      ->set_length(manifest_store_size);
+      ->set_length(kRiffIdSize + kRiffSizeSize + manifest_store_size +
+                   pad_size);
   finalize_request.mutable_hard_binding()->mutable_data_hash()->set_hash(
       std::move(hash));
 
@@ -227,10 +247,9 @@ absl::StatusOr<std::vector<ByteInstruction>> RiffWriter::WriteInternal(
     return absl::InternalError("manifest store size does not match template");
   }
 
-  // Update the C2PA chunk with the manifest store and padding.
-  byte_instructions.back().bytes = absl::StrCat(
-      byte_instructions.back().bytes.substr(0, 8), response.manifest_store(),
-      pad_size > 0 ? std::string(pad_size, '\0') : "");
+  ABSL_RETURN_IF_ERROR(AddC2paChunkInstruction(c2pa_insertion_point,
+                                               response.manifest_store(),
+                                               pad_size, byte_instructions));
 
   return std::move(byte_instructions);
 }

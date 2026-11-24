@@ -26,11 +26,19 @@
 #include "proto/multi_asset_hash_assertion.pb.h"
 
 namespace credentio {
+// Maximum number of caller-requested extra padding bytes for DataHashAssertion.
+inline constexpr size_t kMaxDataHashExtraPadBytes = 1024;
+
 // Adds padding to DataHashAssertion to account for the variable encoding sizes
 // of integers when serializing to CBOR. Given any two DataHashAssertion(s) that
 // are identical except for the specific lengths/offsets in each exclusion,
 // their CBOR-serialized sizes after applying this padding will be the same.
-void PadDataHashAssertion(DataHashAssertion& data_hash);
+//
+// If `extra_pad_bytes` is non-zero, appends that many additional zero bytes to
+// `pad` and adjusts `pad2` if the resulting `pad` length crosses a CBOR length
+// prefix boundary.
+void PadDataHashAssertion(DataHashAssertion& data_hash,
+                          size_t extra_pad_bytes = 0);
 
 // Set an empty `pad` field for compatibility with other third-party validators.
 void PadBoxesHashAssertion(BoxesHashAssertion& boxes_hash);

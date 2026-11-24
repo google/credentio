@@ -92,7 +92,7 @@ message ActionTemplate {
 // Parameters for actions.
 //
 // See `parameters-map-v2` in
-// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_schema_and_example_9
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_schema_and_example_11
 // for more details.
 message ActionParameters {
   // UUID of the modified (output) resource.
@@ -105,7 +105,7 @@ message ActionParameters {
   // will be moved to the `ingredients` field, so it should always be empty.
   HashedUri ingredient = 7;
   // See `parameters-common-map-v2` in
-  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_schema_and_example_9
+  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_schema_and_example_11
   // for more details.
   message Data {
     string key = 1;

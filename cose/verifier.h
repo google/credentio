@@ -21,6 +21,7 @@
 #include "absl/base/nullability.h"
 #include "absl/strings/string_view.h"
 #include "absl/time/clock_interface.h"
+#include "constants/spec_version.h"
 #include "crypto/crypto_read_handler.h"
 #include "proto/cose_verification_result.pb.h"
 #include "proto/signature_info.pb.h"
@@ -58,6 +59,8 @@ struct CoseVerifierOptions {
   // Option to enable/disable OCSP revocation checks.
   CoseVerifierRevocationChecks revocation_checks =
       CoseVerifierRevocationChecks::kEnabled;
+  // C2PA specification version to validate against.
+  SpecVersion spec_version = SpecVersion::kUnspecified;
 };
 
 // Creates a COSE verifier.

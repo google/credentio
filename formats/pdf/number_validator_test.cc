@@ -118,5 +118,25 @@ TEST(HexadecimalStringValidatorTest, InvalidHexadecimalStrings) {
   EXPECT_FALSE(IsValidHexadecimalString("abc/def"));
 }
 
+TEST(LiteralStringValidatorTest, ValidLiteralStrings) {
+  EXPECT_TRUE(IsValidLiteralString(""));
+  EXPECT_TRUE(IsValidLiteralString("abc"));
+  EXPECT_TRUE(IsValidLiteralString("a(b)c"));
+  EXPECT_TRUE(IsValidLiteralString("a(b(c))d"));
+  EXPECT_TRUE(IsValidLiteralString(R"(a\)b)"));
+  EXPECT_TRUE(IsValidLiteralString(R"(a\(b)"));
+  EXPECT_TRUE(IsValidLiteralString(R"(a\\)"));
+  EXPECT_TRUE(IsValidLiteralString(R"(\376\377\000R)"));
+}
+
+TEST(LiteralStringValidatorTest, InvalidLiteralStrings) {
+  EXPECT_FALSE(IsValidLiteralString("a(b"));
+  EXPECT_FALSE(IsValidLiteralString("a)b"));
+  EXPECT_FALSE(IsValidLiteralString(")("));
+  EXPECT_FALSE(IsValidLiteralString(R"(a\)"));
+  EXPECT_FALSE(IsValidLiteralString(R"(a\\\)"));
+  EXPECT_FALSE(IsValidLiteralString(R"(a\\))"));
+}
+
 }  // namespace
 }  // namespace credentio

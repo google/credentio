@@ -35,7 +35,6 @@
 #include "formats/extractor_result.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/string_reader.h"
 #include "testing/jumbf_utils.h"
 #include "testing/test_string_utils.h"
@@ -85,7 +84,7 @@ INSTANTIATE_TEST_SUITE_P(
                                      ManifestBox(/*merkle_offset=*/0, "foo")),
             .result = ExtractorResult{.manifest_store = "foo",
                                       .asset_byte_info =
-                                          {.manifest_store_location =
+                                          {.manifest_store_box_location =
                                                ByteRange{.offset = 26,
                                                          .length = 48}}},
         },
@@ -96,7 +95,7 @@ INSTANTIATE_TEST_SUITE_P(
                                                     "foo")),
             .result = ExtractorResult{.manifest_store = "foo",
                                       .asset_byte_info =
-                                          {.manifest_store_location =
+                                          {.manifest_store_box_location =
                                                ByteRange{.offset = 26,
                                                          .length = 56}}},
         },
@@ -123,7 +122,7 @@ INSTANTIATE_TEST_SUITE_P(
                 Box("moov", "movie metadata"), Box("mdat", "media data")),
             .result = ExtractorResult{.manifest_store = "foo",
                                       .asset_byte_info =
-                                          {.manifest_store_location =
+                                          {.manifest_store_box_location =
                                                ByteRange{.offset = 16,
                                                          .length = 48}}},
         },
@@ -132,12 +131,11 @@ INSTANTIATE_TEST_SUITE_P(
             .contents = absl::StrCat(
                 Box("ftyp", "isomisom"), C2paUuidBox("foo"),
                 Box("mdat", "media data"), Box("moov", "movie metadata")),
-            .result =
-                ExtractorResult{
-                    .manifest_store = "foo",
-                    .asset_byte_info = {.manifest_store_location =
-                                            ByteRange{
-                                                .offset = 16, .length = 48}}},
+            .result = ExtractorResult{.manifest_store = "foo",
+                                      .asset_byte_info =
+                                          {.manifest_store_box_location =
+                                               ByteRange{.offset = 16,
+                                                         .length = 48}}},
         },
         TestCase{
             .name = "ManifestAfterFreeBeforeMoov",
@@ -145,23 +143,22 @@ INSTANTIATE_TEST_SUITE_P(
                                      Box("free", "padding"), C2paUuidBox("foo"),
                                      Box("moov", "movie metadata"),
                                      Box("mdat", "media data")),
-            .result =
-                ExtractorResult{
-                    .manifest_store = "foo",
-                    .asset_byte_info = {.manifest_store_location =
-                                            ByteRange{
-                                                .offset = 31, .length = 48}}},
+            .result = ExtractorResult{.manifest_store = "foo",
+                                      .asset_byte_info =
+                                          {.manifest_store_box_location =
+                                               ByteRange{.offset = 31,
+                                                         .length = 48}}},
         },
         TestCase{
             .name = "ManifestWithoutFtyp",
             .contents = absl::StrCat(C2paUuidBox("foo"),
                                      Box("moov", "movie metadata"),
                                      Box("mdat", "media data")),
-            .result =
-                ExtractorResult{.manifest_store = "foo",
-                                .asset_byte_info =
-                                    {.manifest_store_location =
-                                         ByteRange{.offset = 0, .length = 48}}},
+            .result = ExtractorResult{.manifest_store = "foo",
+                                      .asset_byte_info =
+                                          {.manifest_store_box_location =
+                                               ByteRange{
+                                                   .offset = 0, .length = 48}}},
         },
         TestCase{
             .name = "MerkleBoxAfterMdatIgnored",
@@ -169,24 +166,22 @@ INSTANTIATE_TEST_SUITE_P(
                 Box("ftyp", "isomisom"), C2paUuidBox("foo"),
                 Box("moov", "movie metadata"), Box("mdat", "media data"),
                 Box("uuid", C2paBoxPayload("merkle", "merkle data"))),
-            .result =
-                ExtractorResult{
-                    .manifest_store = "foo",
-                    .asset_byte_info = {.manifest_store_location =
-                                            ByteRange{
-                                                .offset = 16, .length = 48}}},
+            .result = ExtractorResult{.manifest_store = "foo",
+                                      .asset_byte_info =
+                                          {.manifest_store_box_location =
+                                               ByteRange{.offset = 16,
+                                                         .length = 48}}},
         },
         TestCase{
             .name = "UnknownC2paPurposeAfterMdatIgnored",
             .contents = absl::StrCat(
                 Box("ftyp", "isomisom"), C2paUuidBox("foo"),
                 Box("mdat", "media data"), C2paUuidBox("bar", "unknown")),
-            .result =
-                ExtractorResult{
-                    .manifest_store = "foo",
-                    .asset_byte_info = {.manifest_store_location =
-                                            ByteRange{
-                                                .offset = 16, .length = 48}}},
+            .result = ExtractorResult{.manifest_store = "foo",
+                                      .asset_byte_info =
+                                          {.manifest_store_box_location =
+                                               ByteRange{.offset = 16,
+                                                         .length = 48}}},
         },
         TestCase{
             .name = "NonC2paUuidBoxAfterMdatIgnored",
@@ -194,12 +189,11 @@ INSTANTIATE_TEST_SUITE_P(
                                      C2paUuidBox("foo"),
                                      Box("mdat", "media data"),
                                      Box("uuid", "abcdefghijklmnop data")),
-            .result =
-                ExtractorResult{
-                    .manifest_store = "foo",
-                    .asset_byte_info = {.manifest_store_location =
-                                            ByteRange{
-                                                .offset = 16, .length = 48}}},
+            .result = ExtractorResult{.manifest_store = "foo",
+                                      .asset_byte_info =
+                                          {.manifest_store_box_location =
+                                               ByteRange{.offset = 16,
+                                                         .length = 48}}},
         },
         TestCase{
             .name = "ManifestBeforeFtyp",
@@ -406,7 +400,7 @@ INSTANTIATE_TEST_SUITE_P(
         TestCase{
             // Quoting
             // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_embedded_2:
-            // "If there are multiple C2PA Manifest Stores present in an asset,
+            // "If there are multiple C2PA Manifest Stores embedded in an asset,
             // they shall all be considered as invalid and the validation should
             // treat this as if no manifests were located."
             .name = "MultipleC2paBoxesIgnored",
@@ -419,12 +413,11 @@ INSTANTIATE_TEST_SUITE_P(
             .contents = absl::StrCat(Box("uuid",
                                          "abcdefghijklmnop not a C2PA box"),
                                      ManifestBox(/*merkle_offset=*/0, "foo")),
-            .result =
-                ExtractorResult{
-                    .manifest_store = "foo",
-                    .asset_byte_info = {.manifest_store_location =
-                                            ByteRange{
-                                                .offset = 39, .length = 48}}},
+            .result = ExtractorResult{.manifest_store = "foo",
+                                      .asset_byte_info =
+                                          {.manifest_store_box_location =
+                                               ByteRange{.offset = 39,
+                                                         .length = 48}}},
         },
         TestCase{
             .name = "TruncatedBoxHeader",
@@ -483,12 +476,11 @@ INSTANTIATE_TEST_SUITE_P(
             .contents = absl::StrCat(
                 Box("uuid", C2paBoxPayload("merkle", "ignored data")),
                 ManifestBox(/*merkle_offset=*/0, "foo")),
-            .result =
-                ExtractorResult{
-                    .manifest_store = "foo",
-                    .asset_byte_info = {.manifest_store_location =
-                                            ByteRange{
-                                                .offset = 47, .length = 48}}},
+            .result = ExtractorResult{.manifest_store = "foo",
+                                      .asset_byte_info =
+                                          {.manifest_store_box_location =
+                                               ByteRange{.offset = 47,
+                                                         .length = 48}}},
         },
         TestCase{
             // Not enough bytes for the merkle offset.
@@ -545,8 +537,9 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocation) {
   absl::StatusOr<ExtractorResult> expected_result = GetParam().result;
   if (expected_result.ok()) {
     ABSL_ASSERT_OK(result);
-    EXPECT_THAT(*result,
-                Eq(expected_result->asset_byte_info.manifest_store_location));
+    EXPECT_THAT(
+        *result,
+        Eq(expected_result->asset_byte_info.manifest_store_box_location));
   } else {
     EXPECT_THAT(result,
                 StatusIs(expected_result.status().code(),
@@ -571,32 +564,7 @@ TEST(BmffExtractorTest, IsManifestStore) {
       CreateStartOfManifestStorePayload()));
 }
 
-TEST(BmffExtractorTest, EndOffsetStopsScanningBeforeTrailingData) {
-  const std::string media = absl::StrCat(
-      Box("ftyp", "isomisom"), C2paUuidBox("foo"), Box("mdat", "media data"));
-  // Data past `end_offset` would otherwise fail extraction.
-  const std::string contents =
-      absl::StrCat(media, BadBox("free", "padding", 16), C2paUuidBox("bar"));
-  riegeli::StringReader<> input(contents);
-
-  EXPECT_THAT(
-      BmffExtractor().ExtractManifestStoreLocation(
-          input, {.end_offset = static_cast<int64_t>(media.size())}),
-      IsOkAndHolds(Optional(Eq(ByteRange{.offset = 16, .length = 48}))));
-}
-
-TEST(BmffExtractorTest, EndOffsetWithoutLimitScansWholeFile) {
-  const std::string contents =
-      absl::StrCat(Box("ftyp", "isomisom"), C2paUuidBox("foo"),
-                   Box("mdat", "media data"), BadBox("free", "padding", 16));
-  riegeli::StringReader<> input(contents);
-
-  EXPECT_THAT(
-      BmffExtractor().ExtractManifestStoreLocation(input, {}),
-      StatusIs(absl::StatusCode::kNotFound, HasSubstr("truncated BMFF box")));
-}
-
-TEST(BmffExtractorTest, EndOffsetInsideBoxFails) {
+TEST(BmffExtractorTest, EndOffsetIsIgnored) {
   const std::string contents = absl::StrCat(
       Box("ftyp", "isomisom"), C2paUuidBox("foo"), Box("mdat", "media data"));
   riegeli::StringReader<> input(contents);
@@ -604,20 +572,7 @@ TEST(BmffExtractorTest, EndOffsetInsideBoxFails) {
   EXPECT_THAT(
       BmffExtractor().ExtractManifestStoreLocation(
           input, {.end_offset = static_cast<int64_t>(contents.size() - 1)}),
-      StatusIs(absl::StatusCode::kNotFound, HasSubstr("truncated BMFF box")));
-}
-
-TEST(BmffExtractorTest, UpdateBoxEndingAtEndOffsetIsLast) {
-  const std::string media =
-      absl::StrCat(C2paUuidBox("orig", "original"), Box("mdat", "media data"),
-                   Box("uuid", C2paBoxPayload("update", "upd")));
-  const std::string contents = absl::StrCat(media, Box("free", "padding"));
-  riegeli::StringReader<> input(contents);
-
-  EXPECT_THAT(BmffExtractor().ExtractManifestStoreLocation(
-                  input, {.end_offset = static_cast<int64_t>(media.size())}),
-              StatusIs(absl::StatusCode::kNotFound,
-                       HasSubstr("No manifest store found")));
+      IsOkAndHolds(Optional(Eq(ByteRange{.offset = 16, .length = 48}))));
 }
 
 TEST(BmffExtractorTest, LocationReturnsNulloptWhenC2paNotRequired) {
@@ -628,41 +583,6 @@ TEST(BmffExtractorTest, LocationReturnsNulloptWhenC2paNotRequired) {
   EXPECT_THAT(BmffExtractor().ExtractManifestStoreLocation(
                   input, {.requires_c2pa = false}),
               IsOkAndHolds(Eq(std::nullopt)));
-}
-
-class NoSizeStringReader : public riegeli::StringReader<> {
- public:
-  using riegeli::StringReader<>::StringReader;
-  bool SupportsSize() override { return false; }
-};
-
-class SizeNotValuedStringReader : public riegeli::StringReader<> {
- public:
-  using riegeli::StringReader<>::StringReader;
-  bool SupportsSize() override { return true; }
-
- protected:
-  std::optional<riegeli::Position> SizeImpl() override { return std::nullopt; }
-};
-
-TEST(BmffExtractorTest, ReaderWithoutSizeFails) {
-  const std::string contents = absl::StrCat(
-      Box("ftyp", "isomisom"), C2paUuidBox("foo"), Box("mdat", "media data"));
-  NoSizeStringReader input(contents);
-
-  EXPECT_THAT(BmffExtractor().ExtractManifestStore(input),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("reader size cannot be determined")));
-}
-
-TEST(BmffExtractorTest, ReaderWithUnknownSizeFails) {
-  const std::string contents = absl::StrCat(
-      Box("ftyp", "isomisom"), C2paUuidBox("foo"), Box("mdat", "media data"));
-  SizeNotValuedStringReader input(contents);
-
-  EXPECT_THAT(BmffExtractor().ExtractManifestStore(input),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("reader size cannot be determined")));
 }
 
 }  // namespace

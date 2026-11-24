@@ -18,7 +18,6 @@
 
 #include <cstdint>
 
-#include "absl/log/log.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 
@@ -56,7 +55,6 @@ inline void AbslStringify(Sink& sink, TspPkiStatus status) {
       sink.Append("revocationNotification");
       return;
   }
-  LOG(DFATAL) << "unknown TspPkiStatus enum: " << static_cast<int>(status);
   sink.Append(
       absl::StrCat("UNKNOWN_TSP_PKI_STATUS_", static_cast<int>(status)));
 }

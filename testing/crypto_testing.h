@@ -31,7 +31,7 @@
 namespace credentio {
 
 // OID of the C2PA claim signing EKU. See
-// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_trust_lists.
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_c2pa_signers.
 inline constexpr absl::string_view kC2paClaimSigningEkuOid =
     "1.3.6.1.4.1.62558.2.1";
 // OID of the `id-kp-timeStamping` EKU (RFC 5280).

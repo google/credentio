@@ -24,7 +24,7 @@ namespace credentio {
 
 // GIF format: https://giflib.sourceforge.net/whatsinagif/bits_and_bytes.html
 // C2PA only supports GIF89a format:
-// https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_gif_specific_handling
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_gif_specific_handling
 constexpr absl::string_view kGifHeaderBlock = "GIF89a";
 
 // Header Block (6) + Logical Screen Descriptor (7) + Trailer (1)
@@ -54,7 +54,7 @@ constexpr absl::string_view kGifAfterLabel = "c2pa.after";
 
 // C2PA Block Information
 // Embedding Information:
-// https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_embedding_manifests_into_gifs
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_embedding_manifests_into_gifs
 constexpr uint8_t kGifC2paExtensionInfoSize = 0x0B;
 constexpr absl::string_view kGifC2paIdentifier = "C2PA_GIF";
 constexpr uint16_t kGifC2paAuthenticationCode = 0x0100;

@@ -41,6 +41,11 @@
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/string_writer.h"
 #include "riegeli/bytes/writer.h"
+#include "tracing/labels.h"
+#include "tracing/scoped_span.h"
+#include "tracing/span.h"
+#include "tracing/tracer.h"
+#include "tracing/tracer_factory.h"
 #include "utils/byte_instruction.h"
 
 namespace credentio {
@@ -68,7 +73,7 @@ void AdjustDataHashExclusions(DataHashAssertion* absl_nonnull assertion,
 
 JpegWriter::JpegWriter(const ManifestStoreGenerator* absl_nonnull generator,
                        Options options)
-    : generator_(*ABSL_DIE_IF_NULL(generator)), options_(std::move(options)) {}
+    : generator_(ABSL_DIE_IF_NULL(generator)), options_(std::move(options)) {}
 
 absl::Status JpegWriter::Write(
     GenerateManifestStoreRequest request, riegeli::Reader* absl_nonnull source,
@@ -91,18 +96,32 @@ void JpegWriter::Write(GenerateManifestStoreRequest request,
                        OutputMetadata* absl_nullable output_metadata,
                        AsyncContext context,
                        absl::AnyInvocable<void(absl::Status) &&> cb) const {
+  std::shared_ptr<credentio_tracing::Tracer> tracer =
+      credentio_tracing::GetTracer(credentio_tracing::kTracerJpegWriter,
+                                   context);
+  std::unique_ptr<credentio_tracing::Span> span =
+      tracer->StartSpan(credentio_tracing::kSpanWrite, {});
+
   auto byte_instructions = std::make_shared<std::vector<ByteInstruction>>();
-  WriteInternal(
-      std::move(request), source, output_metadata, byte_instructions, context,
-      [resolver = AsyncResolver<void>(context, std::move(cb)), source,
-       destination, byte_instructions](absl::Status status) mutable {
-        if (!status.ok()) {
-          resolver.Return(std::move(status));
-          return;
-        }
-        status = ApplyByteInstructions(source, *byte_instructions, destination);
-        resolver.Return(std::move(status));
-      });
+  credentio_tracing::ScopedSpan scoped_span(span.get());
+  WriteInternal(std::move(request), source, output_metadata, byte_instructions,
+                context,
+                [resolver = AsyncResolver<void>(context, std::move(cb)), source,
+                 destination, byte_instructions, context,
+                 span = std::move(span)](absl::Status status) mutable {
+                  if (!status.ok()) {
+                    span->EndWithStatus(status);
+                    resolver.Return(std::move(status));
+                    return;
+                  }
+                  {
+                    credentio_tracing::ScopedSpan scoped_span(span.get());
+                    status = ApplyByteInstructions(source, *byte_instructions,
+                                                   destination, context);
+                  }
+                  span->EndWithStatus(status);
+                  resolver.Return(std::move(status));
+                });
 }
 
 absl::Status JpegWriter::Write(
@@ -124,42 +143,61 @@ void JpegWriter::Write(GenerateManifestStoreRequest request,
                        OutputMetadata* absl_nullable output_metadata,
                        AsyncContext context,
                        absl::AnyInvocable<void(absl::Status) &&> cb) const {
+  std::shared_ptr<credentio_tracing::Tracer> tracer =
+      credentio_tracing::GetTracer(credentio_tracing::kTracerJpegWriter,
+                                   context);
+  std::unique_ptr<credentio_tracing::Span> span =
+      tracer->StartSpan(credentio_tracing::kSpanWrite, {});
+
   AsyncResolver<void> resolver(context, std::move(cb));
   if (!asset->SupportsRandomAccess()) {
-    resolver.Return(
-        absl::InvalidArgumentError("asset does not support random access"));
+    absl::Status status =
+        absl::InvalidArgumentError("asset does not support random access");
+    span->EndWithStatus(status);
+    resolver.Return(std::move(status));
     return;
   }
   if (!asset->SupportsReadMode()) {
-    resolver.Return(
-        absl::InvalidArgumentError("asset does not support read mode"));
+    absl::Status status =
+        absl::InvalidArgumentError("asset does not support read mode");
+    span->EndWithStatus(status);
+    resolver.Return(std::move(status));
     return;
   }
 
   riegeli::Reader* source = asset->ReadMode(0);
   if (source == nullptr) {
-    resolver.Return(asset->ok()
-                        ? absl::InternalError("failed to create source reader")
-                        : asset->status());
+    absl::Status status = asset->StatusOrAnnotate(
+        absl::InternalError("failed to create source reader"));
+    span->EndWithStatus(status);
+    resolver.Return(std::move(status));
     return;
   }
   if (!source->ok()) {
-    resolver.Return(source->status());
+    absl::Status status = source->status();
+    span->EndWithStatus(status);
+    resolver.Return(std::move(status));
     return;
   }
 
   auto byte_instructions = std::make_shared<std::vector<ByteInstruction>>();
-  WriteInternal(std::move(request), source, output_metadata, byte_instructions,
-                context,
-                [resolver = std::move(resolver), asset,
-                 byte_instructions](absl::Status status) mutable {
-                  if (!status.ok()) {
-                    resolver.Return(std::move(status));
-                    return;
-                  }
-                  status = ApplyByteInstructions(*byte_instructions, asset);
-                  resolver.Return(std::move(status));
-                });
+  credentio_tracing::ScopedSpan scoped_span(span.get());
+  WriteInternal(
+      std::move(request), source, output_metadata, byte_instructions, context,
+      [resolver = std::move(resolver), asset, byte_instructions, context,
+       span = std::move(span)](absl::Status status) mutable {
+        if (!status.ok()) {
+          span->EndWithStatus(status);
+          resolver.Return(std::move(status));
+          return;
+        }
+        {
+          credentio_tracing::ScopedSpan scoped_span(span.get());
+          status = ApplyByteInstructions(*byte_instructions, asset, context);
+        }
+        span->EndWithStatus(status);
+        resolver.Return(std::move(status));
+      });
 }
 
 void JpegWriter::WriteInternal(
@@ -168,10 +206,21 @@ void JpegWriter::WriteInternal(
     std::shared_ptr<std::vector<ByteInstruction>> byte_instructions,
     AsyncContext context, absl::AnyInvocable<void(absl::Status) &&> cb) const {
   AsyncResolver<void> resolver(context, std::move(cb));
+  std::shared_ptr<credentio_tracing::Tracer> tracer =
+      credentio_tracing::GetTracer(credentio_tracing::kTracerJpegWriter,
+                                   context);
+  std::unique_ptr<credentio_tracing::Span> span =
+      tracer->StartSpan(credentio_tracing::kSpanWriteInternal, {});
+  credentio_tracing::ScopedSpan scoped_span(span.get());
+  uint64_t input_size = source->SupportsSize() ? source->Size().value_or(0) : 0;
+  span->SetAttribute(credentio_tracing::kAttrInputAssetSize, input_size);
+
   if (request.has_hard_binding()) {
-    resolver.Return(absl::InvalidArgumentError(
+    absl::Status status = absl::InvalidArgumentError(
         "request must not include `hard_binding` (binding is computed by "
-        "JpegWriter)"));
+        "JpegWriter)");
+    span->EndWithStatus(status);
+    resolver.Return(std::move(status));
     return;
   }
 
@@ -183,10 +232,12 @@ void JpegWriter::WriteInternal(
   if (options_.exclusion_processor != nullptr) {
     exclusion_processor.emplace(std::move(exclusion_fn));
   }
-  auto digest_result = DigestJpeg(*source, HashAlgorithm::kSha256,
-                                  request.options().generate_multi_asset_hash(),
-                                  exclusion_processor);
+  absl::StatusOr<DigestJpegResult> digest_result =
+      DigestJpeg(*source, HashAlgorithm::kSha256,
+                 request.options().generate_multi_asset_hash(),
+                 exclusion_processor, context);
   if (!digest_result.ok()) {
+    span->EndWithStatus(digest_result.status());
     resolver.Return(digest_result.status());
     return;
   }
@@ -198,9 +249,10 @@ void JpegWriter::WriteInternal(
       request, context,
       [this, request, insertion_point = std::move(insertion_point),
        output_metadata, byte_instructions, context,
-       resolver = std::move(resolver)](
+       resolver = std::move(resolver), span = std::move(span)](
           absl::StatusOr<ManifestStoreTemplate> template_response) mutable {
         if (!template_response.ok()) {
+          span->EndWithStatus(template_response.status());
           resolver.Return(template_response.status());
           return;
         }
@@ -211,18 +263,22 @@ void JpegWriter::WriteInternal(
         if (template_response->manifest_store_size() <= 0 ||
             template_response->manifest_store_size() >
                 kMaxManifestStoreSizeBytes) {
-          resolver.Return(absl::InvalidArgumentError(
+          absl::Status status = absl::InvalidArgumentError(
               absl::StrCat("invalid manifest store template size: ",
-                           template_response->manifest_store_size())));
+                           template_response->manifest_store_size()));
+          span->EndWithStatus(status);
+          resolver.Return(std::move(status));
           return;
         }
 
         uint64_t embedded_size = CalculateTotalJpegApp11SegmentsSize(
             template_response->manifest_store_size());
         if (embedded_size > UINT32_MAX) {
-          resolver.Return(
-              absl::InternalError("estimated manifest store size is too large "
-                                  "to fit in a uint32_t"));
+          absl::Status status = absl::InternalError(
+              "estimated manifest store size is too large to fit in a "
+              "uint32_t");
+          span->EndWithStatus(status);
+          resolver.Return(std::move(status));
           return;
         }
 
@@ -256,13 +312,15 @@ void JpegWriter::WriteInternal(
           }
         }
 
+        credentio_tracing::ScopedSpan scoped_span(span.get());
         generator_.FinalizeManifestStore(
             finalize_request, context,
             [insertion_point, output_metadata, byte_instructions,
-             resolver = std::move(resolver)](
+             resolver = std::move(resolver), span = std::move(span)](
                 absl::StatusOr<FinalizeManifestStoreResponse>
                     finalize_response) mutable {
               if (!finalize_response.ok()) {
+                span->EndWithStatus(finalize_response.status());
                 resolver.Return(finalize_response.status());
                 return;
               }
@@ -273,11 +331,14 @@ void JpegWriter::WriteInternal(
                   insertion_point.segment_id,
                   finalize_response->manifest_store(), app11_writer);
               if (!write_status.ok()) {
+                span->EndWithStatus(write_status);
                 resolver.Return(std::move(write_status));
                 return;
               }
               if (!app11_writer.Close()) {
-                resolver.Return(app11_writer.status());
+                absl::Status close_status = app11_writer.status();
+                span->EndWithStatus(close_status);
+                resolver.Return(std::move(close_status));
                 return;
               }
 
@@ -290,6 +351,7 @@ void JpegWriter::WriteInternal(
                 output_metadata->timestamp_included =
                     finalize_response->is_timestamped();
               }
+              span->End();
               resolver.Return(absl::OkStatus());
             });
       });

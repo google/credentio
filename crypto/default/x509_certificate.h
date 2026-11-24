@@ -31,6 +31,7 @@
 #include "openssl/x509.h"
 #include "tink/signature/ecdsa_parameters.h"
 #include "tink/signature/ed25519_parameters.h"
+#include "tink/signature/ml_dsa_parameters.h"
 #include "tink/signature/rsa_ssa_pss_parameters.h"
 
 namespace credentio {
@@ -38,9 +39,9 @@ namespace credentio {
 // Class encapsulating the OpenSSL X.509 certificate.
 class X509Certificate {
  public:
-  using TinkKeyParameters = std::variant<crypto::tink::EcdsaParameters,
-                                         crypto::tink::RsaSsaPssParameters,
-                                         crypto::tink::Ed25519Parameters>;
+  using TinkKeyParameters = std::variant<
+      crypto::tink::EcdsaParameters, crypto::tink::RsaSsaPssParameters,
+      crypto::tink::Ed25519Parameters, crypto::tink::MlDsaParameters>;
 
   explicit X509Certificate(bssl::UniquePtr<X509> cert)
       : cert_(std::move(cert)) {}

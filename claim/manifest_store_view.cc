@@ -34,18 +34,18 @@ bool IsManifestStore(const jumbf::SuperBox& superbox) {
          superbox.description.label == kManifestStoreLabel;
 }
 
-bool IsManifest(const jumbf::SuperBox& superbox) {
-  return superbox.description.type_uuid == kStandardManifestUuid ||
-         superbox.description.type_uuid == kUpdateManifestUuid ||
-         superbox.description.type_uuid == kTimestampManifestUuid ||
-         superbox.description.type_uuid == kCompressedManifestUuid;
-}
-
 bool IsClaimSignature(const jumbf::SuperBox& superbox) {
   return superbox.description.type_uuid == kClaimSignatureUuid &&
          superbox.description.label == kClaimSignatureLabel;
 }
 }  // namespace
+
+bool IsManifestBox(const jumbf::SuperBox& superbox) {
+  return superbox.description.type_uuid == kStandardManifestUuid ||
+         superbox.description.type_uuid == kUpdateManifestUuid ||
+         superbox.description.type_uuid == kTimestampManifestUuid ||
+         superbox.description.type_uuid == kCompressedManifestUuid;
+}
 
 absl::StatusOr<ManifestStoreView> ManifestStoreView::Create(
     absl::string_view manifest_store) {
@@ -64,7 +64,7 @@ absl::StatusOr<ManifestView> ManifestStoreView::GetActiveManifest() const {
   for (const auto& box : superbox_.contents) {
     if (box.Holds<jumbf::SuperBox>()) {
       const auto& superbox = box.Get<jumbf::SuperBox>();
-      if (IsManifest(superbox)) {
+      if (IsManifestBox(superbox)) {
         active_manifest = &superbox;
       }
     }
@@ -76,7 +76,7 @@ absl::StatusOr<ManifestView> ManifestStoreView::GetActiveManifest() const {
 }
 
 absl::StatusOr<ManifestView> ManifestView::Create(jumbf::SuperBox superbox) {
-  if (!IsManifest(superbox)) {
+  if (!IsManifestBox(superbox)) {
     return absl::InvalidArgumentError("Not a manifest box");
   }
   if (superbox.description.type_uuid == kCompressedManifestUuid) {

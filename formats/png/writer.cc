@@ -16,6 +16,7 @@
 #include "formats/png/writer.h"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -36,12 +37,17 @@
 #include "proto/generator.pb.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
+#include "tracing/labels.h"
+#include "tracing/scoped_span.h"
+#include "tracing/span.h"
+#include "tracing/tracer.h"
+#include "tracing/tracer_factory.h"
 
 namespace credentio {
 
 PngWriter::PngWriter(const ManifestStoreGenerator* absl_nonnull generator,
                      Options options)
-    : generator_(*ABSL_DIE_IF_NULL(generator)), options_(std::move(options)) {}
+    : generator_(ABSL_DIE_IF_NULL(generator)), options_(std::move(options)) {}
 
 absl::Status PngWriter::Write(GenerateManifestStoreRequest request,
                               riegeli::Reader* absl_nonnull source,
@@ -65,10 +71,21 @@ void PngWriter::Write(GenerateManifestStoreRequest request,
                       AsyncContext context,
                       absl::AnyInvocable<void(absl::Status) &&> cb) {
   AsyncResolver<void> resolver(context, std::move(cb));
+  std::shared_ptr<credentio_tracing::Tracer> tracer =
+      credentio_tracing::GetTracer(credentio_tracing::kTracerPngWriter,
+                                   context);
+  std::unique_ptr<credentio_tracing::Span> span =
+      tracer->StartSpan(credentio_tracing::kSpanWrite, {});
+  credentio_tracing::ScopedSpan scoped_span(span.get());
+  uint64_t input_size = source->SupportsSize() ? source->Size().value_or(0) : 0;
+  span->SetAttribute(credentio_tracing::kAttrInputAssetSize, input_size);
+
   if (request.has_hard_binding()) {
-    resolver.Return(absl::InvalidArgumentError(
+    absl::Status status = absl::InvalidArgumentError(
         "request must not include `hard_binding` (binding is computed by "
-        "PngWriter)"));
+        "PngWriter)");
+    span->EndWithStatus(status);
+    resolver.Return(std::move(status));
     return;
   }
 
@@ -86,17 +103,20 @@ void PngWriter::Write(GenerateManifestStoreRequest request,
   // hash covers the asset as it will look once that chunk is in place: the
   // chunk itself is recorded as a zero-length exclusion for now, and is sized
   // below once the manifest store template tells us how big it will be.
-  auto digest_result =
-      DigestPng(*source, HashAlgorithm::kSha256, exclusion_processor);
+  absl::StatusOr<DigestPngResult> digest_result =
+      DigestPng(*source, HashAlgorithm::kSha256, exclusion_processor, context);
   if (!digest_result.ok()) {
+    span->EndWithStatus(digest_result.status());
     resolver.Return(digest_result.status());
     return;
   }
 
   if (digest_result->existing_c2pa_length.has_value() &&
       (!request.has_actions() || !request.actions().has_opened())) {
-    resolver.Return(absl::AlreadyExistsError(
-        "C2PA chunk already exists, but no `opened` action was provided"));
+    absl::Status status = absl::AlreadyExistsError(
+        "C2PA chunk already exists, but no `opened` action was provided");
+    span->EndWithStatus(status);
+    resolver.Return(std::move(status));
     return;
   }
 
@@ -109,9 +129,11 @@ void PngWriter::Write(GenerateManifestStoreRequest request,
   generator_.GenerateManifestStoreTemplate(
       request, context,
       [this, source, request, digest_result = std::move(*digest_result),
-       destination, output_metadata, context, resolver = std::move(resolver)](
+       destination, output_metadata, context, resolver = std::move(resolver),
+       span = std::move(span)](
           absl::StatusOr<ManifestStoreTemplate> template_response) mutable {
         if (!template_response.ok()) {
+          span->EndWithStatus(template_response.status());
           resolver.Return(template_response.status());
           return;
         }
@@ -121,9 +143,11 @@ void PngWriter::Write(GenerateManifestStoreRequest request,
         if (template_response->manifest_store_size() <= 0 ||
             template_response->manifest_store_size() >
                 kMaxManifestStoreSizeBytes) {
-          resolver.Return(absl::InvalidArgumentError(
+          absl::Status status = absl::InvalidArgumentError(
               absl::StrCat("invalid manifest store template size: ",
-                           template_response->manifest_store_size())));
+                           template_response->manifest_store_size()));
+          span->EndWithStatus(status);
+          resolver.Return(std::move(status));
           return;
         }
 
@@ -153,13 +177,16 @@ void PngWriter::Write(GenerateManifestStoreRequest request,
           }
         }
 
+        credentio_tracing::ScopedSpan scoped_span(span.get());
         generator_.FinalizeManifestStore(
             finalize_request, context,
             [source, digest_result = std::move(digest_result), destination,
-             output_metadata, resolver = std::move(resolver)](
-                absl::StatusOr<FinalizeManifestStoreResponse>
-                    finalize_response) mutable {
+             output_metadata, context, resolver = std::move(resolver),
+             span =
+                 std::move(span)](absl::StatusOr<FinalizeManifestStoreResponse>
+                                      finalize_response) mutable {
               if (!finalize_response.ok()) {
+                span->EndWithStatus(finalize_response.status());
                 resolver.Return(finalize_response.status());
                 return;
               }
@@ -169,11 +196,16 @@ void PngWriter::Write(GenerateManifestStoreRequest request,
                     finalize_response->is_timestamped();
               }
 
-              PngEmbedder embedder;
-              auto status = embedder.CopyAndEmbed(
-                  *source, finalize_response->manifest_store(), digest_result,
-                  *destination);
-              resolver.Return(status);
+              absl::Status status;
+              {
+                credentio_tracing::ScopedSpan scoped_span(span.get());
+                PngEmbedder embedder;
+                status = embedder.CopyAndEmbed(
+                    *source, finalize_response->manifest_store(), digest_result,
+                    *destination, context);
+              }
+              span->EndWithStatus(status);
+              resolver.Return(std::move(status));
             });
       });
 }

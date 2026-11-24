@@ -27,6 +27,29 @@ cc_library(
 )
 
 cc_library(
+    name = "test_executor",
+    testonly = True,
+    srcs = ["test_executor.cc"],
+    hdrs = ["test_executor.h"],
+    deps = [
+        ":executor",
+        "@abseil-cpp//absl/base:core_headers",
+        "@abseil-cpp//absl/functional:any_invocable",
+        "@abseil-cpp//absl/synchronization",
+    ],
+)
+
+cc_test(
+    name = "test_executor_test",
+    srcs = ["test_executor_test.cc"],
+    deps = [
+        ":test_executor",
+        "@abseil-cpp//absl/synchronization",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "async_context",
     hdrs = ["async_context.h"],
     deps = [

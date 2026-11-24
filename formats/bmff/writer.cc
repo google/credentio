@@ -43,6 +43,11 @@
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/string_writer.h"
 #include "riegeli/bytes/writer.h"
+#include "tracing/labels.h"
+#include "tracing/scoped_span.h"
+#include "tracing/span.h"
+#include "tracing/tracer.h"
+#include "tracing/tracer_factory.h"
 #include "utils/byte_instruction.h"
 
 namespace credentio {
@@ -57,18 +62,31 @@ constexpr int64_t kCreateFreeBoxThreshold = 30;
 // ranges of atoms which require offset adjustment before being written to the
 // destination.
 absl::StatusOr<std::vector<ByteInstruction>> InspectAndHash(
-    riegeli::Reader& source, uint64_t manifest_store_size,
-    const ByteRange& insertion_point, bool can_replace_manifest,
-    BmffBasedHashAssertion& assertion) {
+    credentio_tracing::Tracer& tracer, riegeli::Reader& source,
+    uint64_t manifest_store_size, const ByteRange& insertion_point,
+    bool can_replace_manifest, BmffBasedHashAssertion& assertion) {
+  credentio_tracing::ScopedSpan scoped_span(
+      tracer.StartSpan(credentio_tracing::kSpanInspectAndHash));
+
   if (!source.Seek(0) || source.pos() != 0) {
-    return absl::InvalidArgumentError("cannot seek to start of input");
+    absl::Status status =
+        absl::InvalidArgumentError("cannot seek to start of input");
+    scoped_span.SetStatus(status);
+    return status;
   }
+
+  scoped_span->SetAttribute(credentio_tracing::kAttrInputAssetSize,
+                            source.Size().value_or(0));
+
   BmffEmbedder embedder;
-  ABSL_ASSIGN_OR_RETURN(
-      std::vector<ByteInstruction> instructions,
+  auto instructions =
       embedder.InspectAndHash(source, manifest_store_size, insertion_point,
-                              can_replace_manifest, assertion));
-  return std::move(instructions);
+                              can_replace_manifest, assertion);
+  scoped_span.SetStatus(instructions.status());
+  if (!instructions.ok()) {
+    return instructions;
+  }
+  return std::move(*instructions);
 }
 
 // Wraps the manifest store in an atom.
@@ -204,26 +222,40 @@ void BmffWriter::Write(GenerateManifestStoreRequest request,
                        OutputMetadata* absl_nullable output_metadata,
                        AsyncContext context,
                        absl::AnyInvocable<void(absl::Status) &&> cb) const {
+  auto tracer = credentio_tracing::GetTracer(
+      credentio_tracing::kTracerBmffWriter, context);
+  auto span = tracer->StartSpan(credentio_tracing::kSpanWrite, {});
+
   if (!source->SupportsRandomAccess()) {
+    absl::Status status =
+        absl::InvalidArgumentError("source does not support random access");
+    span->EndWithStatus(status);
     AsyncResolver<void>(std::move(context), std::move(cb))
-        .Return(absl::InvalidArgumentError(
-            "source does not support random access"));
+        .Return(std::move(status));
     return;
   }
 
   auto byte_instructions = std::make_shared<std::vector<ByteInstruction>>();
 
-  WriteInternal(
-      std::move(request), source, output_metadata, byte_instructions, context,
-      [resolver = AsyncResolver<void>(context, std::move(cb)), source,
-       byte_instructions, destination](absl::Status status) mutable {
-        if (!status.ok()) {
-          resolver.Return(std::move(status));
-          return;
-        }
-        status = ApplyByteInstructions(source, *byte_instructions, destination);
-        resolver.Return(std::move(status));
-      });
+  credentio_tracing::ScopedSpan scoped_span(span.get());
+  WriteInternal(std::move(request), source, output_metadata, byte_instructions,
+                context,
+                [resolver = AsyncResolver<void>(context, std::move(cb)), source,
+                 byte_instructions, destination, context,
+                 span = std::move(span)](absl::Status status) mutable {
+                  if (!status.ok()) {
+                    span->EndWithStatus(status);
+                    resolver.Return(std::move(status));
+                    return;
+                  }
+
+                  credentio_tracing::ScopedSpan scoped_span(span.get());
+                  status = ApplyByteInstructions(source, *byte_instructions,
+                                                 destination, context);
+
+                  span->EndWithStatus(status);
+                  resolver.Return(std::move(status));
+                });
 }
 
 absl::Status BmffWriter::Write(
@@ -245,35 +277,63 @@ void BmffWriter::Write(GenerateManifestStoreRequest request,
                        OutputMetadata* absl_nullable output_metadata,
                        AsyncContext context,
                        absl::AnyInvocable<void(absl::Status) &&> cb) const {
+  auto tracer = credentio_tracing::GetTracer(
+      credentio_tracing::kTracerBmffWriter, context);
+  auto span = tracer->StartSpan(credentio_tracing::kSpanWrite, {});
+
   if (!asset->SupportsRandomAccess()) {
+    absl::Status status =
+        absl::InvalidArgumentError("asset does not support random access");
+    span->EndWithStatus(status);
     AsyncResolver<void>(std::move(context), std::move(cb))
-        .Return(
-            absl::InvalidArgumentError("asset does not support random access"));
+        .Return(std::move(status));
     return;
   }
   if (!asset->SupportsReadMode()) {
+    absl::Status status =
+        absl::InvalidArgumentError("asset does not support read mode");
+    span->EndWithStatus(status);
     AsyncResolver<void>(std::move(context), std::move(cb))
-        .Return(absl::InvalidArgumentError("asset does not support read mode"));
+        .Return(std::move(status));
     return;
   }
   if (request.options().has_max_bytes_to_shift() &&
       request.options().max_bytes_to_shift() < 0) {
+    absl::Status status =
+        absl::InvalidArgumentError("max_bytes_to_shift must be non-negative");
+    span->EndWithStatus(status);
     AsyncResolver<void>(std::move(context), std::move(cb))
-        .Return(absl::InvalidArgumentError(
-            "max_bytes_to_shift must be non-negative"));
+        .Return(std::move(status));
     return;
   }
 
   auto options = request.options();
   riegeli::Reader* source = asset->ReadMode(0);
+  if (source == nullptr) {
+    absl::Status status = asset->StatusOrAnnotate(
+        absl::InternalError("failed to read from asset"));
+    span->EndWithStatus(status);
+    AsyncResolver<void>(std::move(context), std::move(cb))
+        .Return(std::move(status));
+    return;
+  }
+  if (!source->ok()) {
+    absl::Status status = source->status();
+    span->EndWithStatus(status);
+    AsyncResolver<void>(std::move(context), std::move(cb))
+        .Return(std::move(status));
+    return;
+  }
   auto byte_instructions = std::make_shared<std::vector<ByteInstruction>>();
 
+  credentio_tracing::ScopedSpan scoped_span(span.get());
   WriteInternal(
       std::move(request), source, output_metadata, byte_instructions, context,
       [resolver = AsyncResolver<void>(context, std::move(cb)), asset,
-       options = std::move(options),
-       byte_instructions](absl::Status status) mutable {
+       options = std::move(options), byte_instructions, context,
+       span = std::move(span)](absl::Status status) mutable {
         if (!status.ok()) {
+          span->EndWithStatus(status);
           resolver.Return(std::move(status));
           return;
         }
@@ -312,21 +372,29 @@ void BmffWriter::Write(GenerateManifestStoreRequest request,
           uint64_t manifest_atom_size =
               overwritable_bytes +
               (*byte_instructions)[*insert_idx].bytes.size();
-          resolver.Return(absl::InvalidArgumentError(absl::StrCat(
+          absl::Status shift_status = absl::InvalidArgumentError(absl::StrCat(
               "embedding requires shifting ", bytes_shifted,
               " bytes, which exceeds the limit of ",
               options.max_bytes_to_shift(),
               " bytes (pre-allocated manifest size: ", overwritable_bytes,
-              " bytes, final manifest size: ", manifest_atom_size, " bytes)")));
+              " bytes, final manifest size: ", manifest_atom_size, " bytes)"));
+          span->EndWithStatus(shift_status);
+          resolver.Return(std::move(shift_status));
           return;
         }
 
         if (!asset->Seek(0)) {
-          resolver.Return(
-              absl::InternalError("failed to seek to start of asset"));
+          absl::Status seek_status =
+              absl::InternalError("failed to seek to start of asset");
+          span->EndWithStatus(seek_status);
+          resolver.Return(std::move(seek_status));
           return;
         }
-        status = ApplyByteInstructions(*byte_instructions, asset);
+
+        credentio_tracing::ScopedSpan scoped_span(span.get());
+        status = ApplyByteInstructions(*byte_instructions, asset, context);
+
+        span->EndWithStatus(status);
         resolver.Return(std::move(status));
       });
 }
@@ -337,33 +405,49 @@ void BmffWriter::WriteInternal(
     std::shared_ptr<std::vector<ByteInstruction>> byte_instructions,
     AsyncContext context, absl::AnyInvocable<void(absl::Status) &&> cb) const {
   AsyncResolver<void> resolver(context, std::move(cb));
+
+  auto tracer = credentio_tracing::GetTracer(
+      credentio_tracing::kTracerBmffWriter, context);
+  auto span = tracer->StartSpan(credentio_tracing::kSpanWriteInternal, {});
+  credentio_tracing::ScopedSpan scoped_span =
+      credentio_tracing::ScopedSpan(span.get());
+
+  span->SetAttribute(credentio_tracing::kAttrInputAssetSize,
+                     source->Size().value_or(0));
+
   if (source->pos() != 0) {
-    resolver.Return(absl::InvalidArgumentError(
-        "source must be positioned at the start of the file"));
+    absl::Status status = absl::InvalidArgumentError(
+        "source must be positioned at the start of the file");
+    span->EndWithStatus(status);
+    resolver.Return(std::move(status));
     return;
   }
   auto can_replace_manifest = CanReplaceManifest(request);
   if (!can_replace_manifest.ok()) {
-    resolver.Return(
-        absl::Status(can_replace_manifest.status().code(),
-                     absl::StrCat(can_replace_manifest.status().message(),
-                                  "; verifying request has valid actions")));
+    absl::Status status(can_replace_manifest.status().code(),
+                        absl::StrCat(can_replace_manifest.status().message(),
+                                     "; verifying request has valid actions"));
+    span->EndWithStatus(status);
+    resolver.Return(std::move(status));
     return;
   }
 
   if (request.has_hard_binding() &&
       !request.hard_binding().has_bmff_based_hash()) {
-    resolver.Return(absl::InvalidArgumentError(
-        "request `hard_binding` must be a `bmff_based_hash` assertion"));
+    absl::Status status = absl::InvalidArgumentError(
+        "request `hard_binding` must be a `bmff_based_hash` assertion");
+    span->EndWithStatus(status);
+    resolver.Return(std::move(status));
     return;
   }
 
   auto insertion_point = LocateManifestInsertionPoint(*source);
   if (!insertion_point.ok()) {
-    resolver.Return(
-        absl::Status(insertion_point.status().code(),
-                     absl::StrCat(insertion_point.status().message(),
-                                  "; locating manifest insertion point")));
+    absl::Status status(insertion_point.status().code(),
+                        absl::StrCat(insertion_point.status().message(),
+                                     "; locating manifest insertion point"));
+    span->EndWithStatus(status);
+    resolver.Return(std::move(status));
     return;
   }
 
@@ -371,9 +455,10 @@ void BmffWriter::WriteInternal(
     generator_.GenerateManifestStore(
         std::move(request), context,
         [output_metadata, byte_instructions, insertion_point = *insertion_point,
-         resolver = std::move(resolver)](
+         resolver = std::move(resolver), span = std::move(span)](
             absl::StatusOr<GenerateManifestStoreResponse> response) mutable {
           if (!response.ok()) {
+            span->EndWithStatus(response.status());
             resolver.Return(response.status());
             return;
           }
@@ -382,9 +467,11 @@ void BmffWriter::WriteInternal(
               100 * 1024 * 1024;  // 100 MiB
           if (response->manifest_store().empty() ||
               response->manifest_store().size() > kMaxManifestStoreSizeBytes) {
-            resolver.Return(absl::InvalidArgumentError(
+            absl::Status status = absl::InvalidArgumentError(
                 absl::StrCat("invalid manifest store size: ",
-                             response->manifest_store().size())));
+                             response->manifest_store().size()));
+            span->EndWithStatus(status);
+            resolver.Return(std::move(status));
             return;
           }
 
@@ -394,6 +481,7 @@ void BmffWriter::WriteInternal(
               insertion_point, response->manifest_store(), *byte_instructions,
               /*client_supplied_hard_binding=*/true);
           if (!gen_status.ok()) {
+            span->EndWithStatus(gen_status);
             resolver.Return(std::move(gen_status));
             return;
           }
@@ -407,6 +495,7 @@ void BmffWriter::WriteInternal(
           if (output_metadata != nullptr) {
             output_metadata->timestamp_included = response->is_timestamped();
           }
+          span->End();
           resolver.Return(absl::OkStatus());
         });
     return;
@@ -419,6 +508,7 @@ void BmffWriter::WriteInternal(
   if (options_.exclusion_processor != nullptr) {
     auto status = options_.exclusion_processor(*source, request);
     if (!status.ok()) {
+      span->EndWithStatus(status);
       resolver.Return(std::move(status));
       return;
     }
@@ -428,9 +518,10 @@ void BmffWriter::WriteInternal(
       request, context,
       [this, source, request, can_replace_manifest = *can_replace_manifest,
        output_metadata, byte_instructions, insertion_point = *insertion_point,
-       context, resolver = std::move(resolver)](
+       context, resolver = std::move(resolver), span = std::move(span), tracer](
           absl::StatusOr<ManifestStoreTemplate> template_response) mutable {
         if (!template_response.ok()) {
+          span->EndWithStatus(template_response.status());
           resolver.Return(template_response.status());
           return;
         }
@@ -441,9 +532,11 @@ void BmffWriter::WriteInternal(
         if (template_response->manifest_store_size() <= 0 ||
             template_response->manifest_store_size() >
                 kMaxManifestStoreSizeBytes) {
-          resolver.Return(absl::InvalidArgumentError(
+          absl::Status status = absl::InvalidArgumentError(
               absl::StrCat("invalid manifest store template size: ",
-                           template_response->manifest_store_size())));
+                           template_response->manifest_store_size()));
+          span->EndWithStatus(status);
+          resolver.Return(std::move(status));
           return;
         }
 
@@ -453,20 +546,27 @@ void BmffWriter::WriteInternal(
         *finalize_request.mutable_hard_binding()->mutable_bmff_based_hash() =
             request.hard_binding().bmff_based_hash();
 
+        // Re-bind `span` on the current thread so that `InspectAndHash` and
+        // `FinalizeManifestStore` (and its child spans) nest under
+        // `WriteInternal` even if this continuation ran on an executor thread.
+        credentio_tracing::ScopedSpan scoped_span(span.get());
+
         // Step 3: Determine where the manifest should be inserted, where atoms
         // which need adjustment are located, and compute the hash of the
         // applicable bytes.
         auto inspect_res = InspectAndHash(
-            *source,
+            *tracer, *source,
             finalize_request.manifest_store_template().manifest_store_size(),
             insertion_point, can_replace_manifest,
             *finalize_request.mutable_hard_binding()
                  ->mutable_bmff_based_hash());
         if (!inspect_res.ok()) {
-          resolver.Return(absl::Status(
+          absl::Status status(
               inspect_res.status().code(),
               absl::StrCat(inspect_res.status().message(),
-                           "; embedding manifest store template")));
+                           "; embedding manifest store template"));
+          span->EndWithStatus(status);
+          resolver.Return(std::move(status));
           return;
         }
         *byte_instructions = std::move(*inspect_res);
@@ -478,18 +578,22 @@ void BmffWriter::WriteInternal(
         generator_.FinalizeManifestStore(
             std::move(finalize_request), context,
             [expected_manifest_store_size, insertion_point, output_metadata,
-             byte_instructions, resolver = std::move(resolver)](
-                absl::StatusOr<FinalizeManifestStoreResponse>
-                    response) mutable {
+             byte_instructions, resolver = std::move(resolver),
+             span =
+                 std::move(span)](absl::StatusOr<FinalizeManifestStoreResponse>
+                                      response) mutable {
               if (!response.ok()) {
+                span->EndWithStatus(response.status());
                 resolver.Return(response.status());
                 return;
               }
 
               if (response->manifest_store().size() !=
                   expected_manifest_store_size) {
-                resolver.Return(absl::InternalError(
-                    "manifest store size does not match template"));
+                absl::Status status = absl::InternalError(
+                    "manifest store size does not match template");
+                span->EndWithStatus(status);
+                resolver.Return(std::move(status));
                 return;
               }
 
@@ -499,6 +603,7 @@ void BmffWriter::WriteInternal(
                   insertion_point, response->manifest_store(),
                   *byte_instructions);
               if (!gen_status.ok()) {
+                span->EndWithStatus(gen_status);
                 resolver.Return(std::move(gen_status));
                 return;
               }
@@ -513,6 +618,7 @@ void BmffWriter::WriteInternal(
                 output_metadata->timestamp_included =
                     response->is_timestamped();
               }
+              span->End();
               resolver.Return(absl::OkStatus());
             });
       });

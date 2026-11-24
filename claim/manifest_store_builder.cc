@@ -37,13 +37,6 @@
 namespace credentio {
 
 namespace {
-bool IsManifestBox(const jumbf::SuperBox& super_box) {
-  return super_box.description.type_uuid == kStandardManifestUuid ||
-         super_box.description.type_uuid == kCompressedManifestUuid ||
-         super_box.description.type_uuid == kUpdateManifestUuid ||
-         super_box.description.type_uuid == kTimestampManifestUuid;
-}
-
 absl::StatusOr<HashedUri> CreateHashedUriForBox(
     absl::string_view url, absl::string_view box_raw_bytes,
     const HasherFactory& hasher_factory) {

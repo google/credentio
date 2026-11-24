@@ -23,7 +23,8 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
-#include "formats/asset_byte_info.h"
+#include "formats/asset_box.h"
+#include "formats/byte_range.h"
 #include "formats/extractor.h"
 #include "riegeli/bytes/reader.h"
 
@@ -38,6 +39,7 @@ class BmffExtractor : public FormatExtractor {
   absl::StatusOr<std::string> ExtractManifestStore(
       riegeli::Reader& input) const override;
 
+  // `options.end_offset` is ignored.
   absl::StatusOr<std::optional<ByteRange>> ExtractManifestStoreLocation(
       riegeli::Reader& input, ExtractOptions options) const override;
 

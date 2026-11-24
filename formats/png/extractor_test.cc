@@ -135,8 +135,8 @@ INSTANTIATE_TEST_SUITE_P(
                     .manifest_store = "A C2PA manifest store",
                     .asset_byte_info =
                         {
-                            .manifest_store_location = {.offset = 38,
-                                                        .length = 33},
+                            .manifest_store_box_location = {.offset = 38,
+                                                            .length = 33},
                             .boxes = CreateBoxes({{"PNGh", /*size=*/8},
                                                   {"IDAT", /*size=*/30},
                                                   {"C2PA", /*size=*/33},
@@ -228,8 +228,8 @@ INSTANTIATE_TEST_SUITE_P(
                     .manifest_store = "A C2PA manifest store",
                     .asset_byte_info =
                         {
-                            .manifest_store_location = {.offset = 38,
-                                                        .length = 33},
+                            .manifest_store_box_location = {.offset = 38,
+                                                            .length = 33},
                             .boxes = CreateBoxes({{"PNGh", /*size=*/8},
                                                   {"IDAT", /*size=*/30},
                                                   {"C2PA", /*size=*/33},
@@ -291,7 +291,8 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocationWithSuffixPadded) {
   if (expected_result.ok()) {
     EXPECT_THAT(
         result,
-        IsOkAndHolds(expected_result->asset_byte_info.manifest_store_location));
+        IsOkAndHolds(
+            expected_result->asset_byte_info.manifest_store_box_location));
   } else {
     EXPECT_THAT(result,
                 StatusIs(expected_result.status().code(),
@@ -328,7 +329,8 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocationRequiresC2pa) {
   if (expected_result.ok()) {
     EXPECT_THAT(
         result,
-        IsOkAndHolds(expected_result->asset_byte_info.manifest_store_location));
+        IsOkAndHolds(
+            expected_result->asset_byte_info.manifest_store_box_location));
   } else {
     EXPECT_THAT(result,
                 StatusIs(expected_result.status().code(),
@@ -348,7 +350,8 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocationDoesNotRequireC2pa) {
   if (expected_result.ok()) {
     EXPECT_THAT(
         result,
-        IsOkAndHolds(expected_result->asset_byte_info.manifest_store_location));
+        IsOkAndHolds(
+            expected_result->asset_byte_info.manifest_store_box_location));
   } else if (expected_result.status().code() == absl::StatusCode::kNotFound &&
              expected_result.status().message() !=
                  "Multiple manifest stores found") {

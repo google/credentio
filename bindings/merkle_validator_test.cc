@@ -221,7 +221,7 @@ INSTANTIATE_TEST_SUITE_P(
             .expected_failures =
                 {{.code = FailureStatusCode::kGoogleInternalError,
                   .url = "assertion_uri",
-                  .explanation = "truncated BMFF box; at byte 8"}},
+                  .explanation = "truncated BMFF box; at byte 0"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsMdatCountNotMatching",
@@ -553,7 +553,7 @@ INSTANTIATE_TEST_SUITE_P(
                 {{.code = FailureStatusCode::kGoogleInternalError,
                   .url = "assertion_uri",
                   .explanation = "kInvalidData; box size too small for header; "
-                                 "at byte 16"}},
+                                 "at byte 0"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsTruncatedMerkleCrashPrevention",
@@ -650,7 +650,88 @@ INSTANTIATE_TEST_SUITE_P(
               }
             )pb"),
             .expected_status = absl::OkStatus(),
-            .expected_failures = {}}),
+            .expected_failures = {}},
+        MerkleValidatorTestCase{
+            // Regression test for b/578969748: leaf 1 is replaced by the
+            // contents of leaf 0, and the auxiliary box for leaf 0 is copied
+            // into the slot for leaf 1. Without binding the auxiliary location
+            // to the leaf index, this would recompute a valid root.
+            .name = "FailsDuplicatedLeafWithCopiedAuxiliaryData",
+            .file_contents = []() -> std::string {
+              std::string aux_box_1 = cbor::FromJson(R"json({
+  "hashes": [ "b64'ZGVm'" ],
+  "localId": 1,
+  "location": 0,
+  "uniqueId": 1
+})json");
+              return absl::StrCat(credentio_testing::Box("mdat", "abcabc"),
+                                  credentio_testing::Box(
+                                      "uuid", credentio_testing::C2paBoxPayload(
+                                                  "merkle", aux_box_1)),
+                                  credentio_testing::Box(
+                                      "uuid", credentio_testing::C2paBoxPayload(
+                                                  "merkle", aux_box_1)));
+            }(),
+            .assertion = ParseTextProtoOrDie<BmffBasedHashAssertion>(R"pb(
+              alg: "sha256"
+              hash: "unused"
+              merkles {
+                unique_id: 1
+                local_id: 1
+                count: 2
+                fixed_block_size: 3
+                hashes: "abcdef"
+              }
+            )pb"),
+            .expected_status = absl::InternalError(
+                "auxiliary merkle map location does not match leaf index"),
+            .expected_failures =
+                {{.code = FailureStatusCode::kAssertionBmffHashMismatch,
+                  .url = "assertion_uri",
+                  .explanation = "auxiliary merkle map location 0 does not "
+                                 "match leaf: 1"}}},
+        MerkleValidatorTestCase{
+            // Leaves are swapped along with their auxiliary boxes.
+            .name = "FailsSwappedLeavesWithSwappedAuxiliaryData",
+            .file_contents = []() -> std::string {
+              std::string aux_box_1 = cbor::FromJson(R"json({
+  "hashes": [ "b64'ZGVm'" ],
+  "localId": 1,
+  "location": 0,
+  "uniqueId": 1
+})json");
+              std::string aux_box_2 = cbor::FromJson(R"json({
+  "hashes": [ "b64'YWJj'" ],
+  "localId": 1,
+  "location": 1,
+  "uniqueId": 1
+})json");
+              return absl::StrCat(credentio_testing::Box("mdat", "defabc"),
+                                  credentio_testing::Box(
+                                      "uuid", credentio_testing::C2paBoxPayload(
+                                                  "merkle", aux_box_2)),
+                                  credentio_testing::Box(
+                                      "uuid", credentio_testing::C2paBoxPayload(
+                                                  "merkle", aux_box_1)));
+            }(),
+            .assertion = ParseTextProtoOrDie<BmffBasedHashAssertion>(R"pb(
+              alg: "sha256"
+              hash: "unused"
+              merkles {
+                unique_id: 1
+                local_id: 1
+                count: 2
+                fixed_block_size: 3
+                hashes: "abcdef"
+              }
+            )pb"),
+            .expected_status = absl::InternalError(
+                "auxiliary merkle map location does not match leaf index"),
+            .expected_failures =
+                {{.code = FailureStatusCode::kAssertionBmffHashMismatch,
+                  .url = "assertion_uri",
+                  .explanation = "auxiliary merkle map location 1 does not "
+                                 "match leaf: 0"}}}),
     [](const testing::TestParamInfo<MerkleValidatorTestCase>& info) {
       return info.param.name;
     });

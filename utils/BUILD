@@ -148,6 +148,10 @@ cc_library(
     srcs = ["byte_instruction.cc"],
     hdrs = ["byte_instruction.h"],
     deps = [
+        "//async:async_context",
+        "//tracing:labels",
+        "//tracing:span",
+        "//tracing:tracer",
         "@abseil-cpp//absl/base:nullability",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:status_macros",
@@ -166,13 +170,60 @@ cc_test(
     srcs = ["byte_instruction_test.cc"],
     deps = [
         ":byte_instruction",
+        "//async:async_context",
+        "//tracing:labels",
+        "//tracing:span",
+        "//tracing:test_tracing",
+        "//tracing:tracer",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:status_matchers",
         "@abseil-cpp//absl/strings:string_view",
         "@abseil-cpp//absl/types:span",
         "@googletest//:gtest_main",
+        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:string_reader",
         "@riegeli//riegeli/bytes:string_writer",
+    ],
+)
+
+cc_library(
+    name = "format_type",
+    hdrs = ["format_type.h"],
+    deps = [
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
+    name = "media_type_assessor",
+    srcs = ["media_type_assessor.cc"],
+    hdrs = ["media_type_assessor.h"],
+    deps = [
+        ":format_type",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/types:span",
+        "@riegeli//riegeli/bytes:reader",
+    ],
+)
+
+cc_test(
+    name = "media_type_assessor_test",
+    srcs = ["media_type_assessor_test.cc"],
+    deps = [
+        ":format_type",
+        ":media_type_assessor",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/types:span",
+        "@googletest//:gtest_main",
+        "@riegeli//riegeli/bytes:reader",
+        "@riegeli//riegeli/bytes:string_reader",
     ],
 )
 
@@ -241,7 +292,7 @@ cc_library(
         "//validator:result",
         "//validator:tracker",
         "@abseil-cpp//absl/base:nullability",
-        "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/log:absl_log",
         "@abseil-cpp//absl/memory",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",

@@ -35,6 +35,25 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 
+TEST(IsManifestBoxTest, AllManifestTypes) {
+  for (const Uuid& uuid : {kStandardManifestUuid, kUpdateManifestUuid,
+                           kCompressedManifestUuid, kTimestampManifestUuid}) {
+    std::string encoded_box =
+        jumbf::EncodeSuperBox(uuid, "label", {jumbf::EncodeCborBox("")});
+    EXPECT_TRUE(IsManifestBox(ParseSuperBoxOrDie(&encoded_box)));
+  }
+}
+
+TEST(IsManifestBoxTest, NotManifest) {
+  std::string manifest_store = jumbf::EncodeSuperBox(
+      kManifestStoreUuid, kManifestStoreLabel, {jumbf::EncodeCborBox("")});
+  EXPECT_FALSE(IsManifestBox(ParseSuperBoxOrDie(&manifest_store)));
+  std::string other_box =
+      jumbf::EncodeSuperBox(UuidGenerator::Default().Generate(), "other_box",
+                            {jumbf::EncodeCborBox("")});
+  EXPECT_FALSE(IsManifestBox(ParseSuperBoxOrDie(&other_box)));
+}
+
 TEST(ManifestStoreViewTest, WrongManifestStoreUuid) {
   std::string manifest_store = jumbf::EncodeSuperBox(
       kClaimUuid, kManifestStoreLabel, {jumbf::EncodeCborBox("")});

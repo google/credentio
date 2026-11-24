@@ -23,9 +23,11 @@
 #include <variant>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/clock.h"
@@ -51,12 +53,38 @@ class TestRecordedSpan {
  public:
   TestRecordedSpan() = default;
 
-  std::string name_;
+  std::string trace_name_;
+  std::string span_name_;
   std::string trace_id_;
   std::string span_id_;
   std::string parent_span_id_;
   const Span* parent_ = nullptr;
+  std::weak_ptr<TestRecordedSpan> parent_recorded_span_;
   absl::Time start_time_ = absl::Now();
+
+  // Returns the parent TestRecordedSpan if the parent was a TestSpan, or
+  // nullptr.
+  absl_nullable std::shared_ptr<TestRecordedSpan> parent_recorded_span() const {
+    return parent_recorded_span_.lock();
+  }
+
+  // Returns true if this span is a child of the specified parent span.
+  bool IsChildOf(const TestRecordedSpan& parent) const {
+    return parent_span_id_ == parent.span_id_;
+  }
+
+  // Returns true if this span is a root span (has no parent span ID).
+  bool is_root() const { return parent_span_id_.empty(); }
+
+  // Support AbslStringify for logging, absl::StrFormat, and GoogleTest.
+  template <typename Sink>
+  friend void AbslStringify(Sink& sink, const TestRecordedSpan& span) {
+    absl::Format(&sink,
+                 "{trace_name: \"%v\", span_name: \"%v\", span_id: \"%v\", "
+                 "parent_span_id: \"%v\", status: %v, ended: %v}",
+                 span.trace_name_, span.span_name_, span.span_id_,
+                 span.parent_span_id_, span.status(), span.ended());
+  }
 
   // Set or update an attribute key-value pair.
   void SetAttribute(absl::string_view key, AttributeValue value);
@@ -132,7 +160,7 @@ class TestTracer : public Tracer {
  public:
   using Tracer::StartSpan;
 
-  TestTracer() = default;
+  explicit TestTracer(absl::string_view name) : name_(std::string(name)) {};
 
   std::unique_ptr<Span> StartSpanImpl(
       absl::string_view span_name,
@@ -148,10 +176,15 @@ class TestTracer : public Tracer {
   std::vector<std::shared_ptr<TestRecordedSpan>> GetSpansByName(
       absl::string_view name) const;
 
+  // Returns all child spans of the given parent span.
+  std::vector<absl_nonnull std::shared_ptr<TestRecordedSpan>> GetChildSpans(
+      const TestRecordedSpan& parent) const;
+
   // Clears all recorded spans.
   void Clear();
 
  private:
+  const std::string name_;
   mutable absl::Mutex mutex_;
   mutable std::vector<std::shared_ptr<TestRecordedSpan>> spans_
       ABSL_GUARDED_BY(mutex_);
@@ -188,6 +221,10 @@ class TestTracerFactory
   // Returns all recorded spans across all managed tracers.
   std::vector<std::shared_ptr<TestRecordedSpan>> GetAllSpans() const;
 
+  // Returns all child spans of the given parent span across all tracers.
+  std::vector<absl_nonnull std::shared_ptr<TestRecordedSpan>> GetChildSpans(
+      const TestRecordedSpan& parent) const;
+
   // Clears all registered tracers and their recorded spans.
   void Clear();
 
@@ -196,6 +233,16 @@ class TestTracerFactory
   mutable absl::flat_hash_map<std::string, std::shared_ptr<TestTracer>> tracers_
       ABSL_GUARDED_BY(mutex_);
 };
+
+template <typename Sink>
+void AbslStringify(Sink& sink, const
+                   absl_nullable std::shared_ptr<TestRecordedSpan>& span) {
+  if (span == nullptr) {
+    sink.Append("nullptr");
+  } else {
+    absl::Format(&sink, "%v", *span);
+  }
+}
 
 }  // namespace credentio_tracing
 

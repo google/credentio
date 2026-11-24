@@ -23,10 +23,12 @@
 #include "gtest/gtest.h"
 #include "openssl/asn1.h"
 #include "openssl/base.h"
+#include "openssl/evp.h"
 #include "openssl/nid.h"
 #include "openssl/obj.h"
 #include "openssl/x509.h"
 #include "testing/crypto_testing.h"
+#include "testing/ml_dsa_testing.h"
 
 namespace credentio {
 namespace {
@@ -140,6 +142,45 @@ TEST(ComplianceCheckerTest, Ed) {
   bssl::UniquePtr<X509> cert(X509_new());
   X509_set_version(cert.get(), X509_VERSION_3);
   bssl::UniquePtr<EVP_PKEY> evp_key = CreateTestEdKey();
+  X509_set_pubkey(cert.get(), evp_key.get());
+  EXPECT_THAT(
+      ComplianceChecker::IsValidC2paCertificate(cert.get(), /*is_leaf=*/true),
+      IsOk());
+  EXPECT_THAT(
+      ComplianceChecker::IsValidC2paCertificate(cert.get(), /*is_leaf=*/false),
+      IsOk());
+}
+
+TEST(ComplianceCheckerTest, MlDsa44) {
+  bssl::UniquePtr<X509> cert(X509_new());
+  X509_set_version(cert.get(), X509_VERSION_3);
+  bssl::UniquePtr<EVP_PKEY> evp_key = CreateTestMlDsaKey(EVP_pkey_ml_dsa_44());
+  X509_set_pubkey(cert.get(), evp_key.get());
+  EXPECT_THAT(
+      ComplianceChecker::IsValidC2paCertificate(cert.get(), /*is_leaf=*/true),
+      IsOk());
+  EXPECT_THAT(
+      ComplianceChecker::IsValidC2paCertificate(cert.get(), /*is_leaf=*/false),
+      IsOk());
+}
+
+TEST(ComplianceCheckerTest, MlDsa65) {
+  bssl::UniquePtr<X509> cert(X509_new());
+  X509_set_version(cert.get(), X509_VERSION_3);
+  bssl::UniquePtr<EVP_PKEY> evp_key = CreateTestMlDsaKey(EVP_pkey_ml_dsa_65());
+  X509_set_pubkey(cert.get(), evp_key.get());
+  EXPECT_THAT(
+      ComplianceChecker::IsValidC2paCertificate(cert.get(), /*is_leaf=*/true),
+      IsOk());
+  EXPECT_THAT(
+      ComplianceChecker::IsValidC2paCertificate(cert.get(), /*is_leaf=*/false),
+      IsOk());
+}
+
+TEST(ComplianceCheckerTest, MlDsa87) {
+  bssl::UniquePtr<X509> cert(X509_new());
+  X509_set_version(cert.get(), X509_VERSION_3);
+  bssl::UniquePtr<EVP_PKEY> evp_key = CreateTestMlDsaKey(EVP_pkey_ml_dsa_87());
   X509_set_pubkey(cert.get(), evp_key.get());
   EXPECT_THAT(
       ComplianceChecker::IsValidC2paCertificate(cert.get(), /*is_leaf=*/true),

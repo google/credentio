@@ -44,9 +44,7 @@ class FakeAssessor : public FormatAssessor {
   FakeAssessor() = default;
   ~FakeAssessor() override = default;
 
-  absl::StatusOr<bool> IsSupported(riegeli::Reader& input) const override {
-    return absl::UnimplementedError("Not implemented");
-  }
+  bool IsSupported(riegeli::Reader& input) const override { return false; }
 };
 
 class FakeExtractor : public FormatExtractor {

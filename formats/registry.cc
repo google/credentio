@@ -55,12 +55,9 @@ absl::StatusOr<const Format*> FormatRegistry::GetFormat(
 absl::StatusOr<const Format*> FormatRegistry::GetFormat(
     riegeli::Reader& asset) const {
   for (const std::unique_ptr<Format>& format : formats_) {
-    absl::StatusOr<bool> is_supported = format->assessor()->IsSupported(asset);
-    if (is_supported.ok() && *is_supported) {
-      // Asset is supported by this format.
+    if (format->assessor()->IsSupported(asset)) {
       return format.get();
     }
-    // Errors are treated as unsupported by the format.
   }
   return absl::UnimplementedError("No applicable Format found");
 }
@@ -80,12 +77,9 @@ absl::StatusOr<const Format*> FormatRegistry::GetFormat(
     return it->second[0];
   }
   for (const Format* format : it->second) {
-    absl::StatusOr<bool> is_supported = format->assessor()->IsSupported(asset);
-    if (is_supported.ok() && *is_supported) {
-      // Asset is supported by this format.
+    if (format->assessor()->IsSupported(asset)) {
       return format;
     }
-    // Errors are treated as unsupported by the format.
   }
   return absl::UnimplementedError("No applicable Format found");
 }

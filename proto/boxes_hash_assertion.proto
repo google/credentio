@@ -20,7 +20,7 @@ package credentio;
 import "cbor/tags.proto";
 
 // Based on `box-hash-map`:
-// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_general_boxes_hash.
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_general_box_hash.
 message BoxesHashAssertion {
   repeated BoxHash boxes = 1
       [(cbor.tags) = { is_required: true, disallow_empty: true }];

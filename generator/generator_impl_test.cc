@@ -944,6 +944,93 @@ TEST_F(ManifestStoreGeneratorTest, GenerateTemplateWithDataHash) {
   EXPECT_THAT(finalized->manifest_store(), HasSubstr(new_hash));
 };
 
+TEST_F(ManifestStoreGeneratorTest, GenerateTemplateWithDataHashExtraPadBytes) {
+  DataHashAssertion data_hash;
+  data_hash.set_alg("sha256");
+  data_hash.set_hash(std::string(HashSizeBytes(HashAlgorithm::kSha256), '\0'));
+  auto* exclusion = data_hash.add_exclusions();
+  exclusion->set_start(0);
+  exclusion->set_length(0);
+
+  GenerateManifestStoreRequest base_request;
+  *base_request.mutable_hard_binding()->mutable_data_hash() = data_hash;
+  *base_request.mutable_actions() = ParseTextProtoOrDie(R"pb(
+    created {
+      action_metadata {
+        software_agent { name: "test generator" }
+        description: "created for testing"
+      }
+      digital_source_type: "https://cv.iptc.org/newscodes/digitalsourcetype/computationalCapture"
+    }
+  )pb");
+  absl::StatusOr<ManifestStoreTemplate> base_template =
+      GenerateManifestStoreTemplate(*store_generator_, base_request);
+  ABSL_ASSERT_OK(base_template);
+
+  GenerateManifestStoreRequest padded_request = base_request;
+  padded_request.mutable_hard_binding()->set_extra_pad_bytes(1);
+  absl::StatusOr<ManifestStoreTemplate> padded_template =
+      GenerateManifestStoreTemplate(*store_generator_, padded_request);
+  ABSL_ASSERT_OK(padded_template);
+  EXPECT_EQ(padded_template->manifest_store_size(),
+            base_template->manifest_store_size() + 1);
+
+  std::string new_hash(HashSizeBytes(HashAlgorithm::kSha256), '\1');
+  data_hash.set_hash(new_hash);
+  data_hash.mutable_exclusions(0)->set_start(1000);
+  data_hash.mutable_exclusions(0)->set_length(
+      padded_template->manifest_store_size() + 8);
+
+  // Finalize with mismatched extra_pad_bytes fails.
+  FinalizeManifestStoreRequest mismatched_request;
+  *mismatched_request.mutable_manifest_store_template() = *padded_template;
+  *mismatched_request.mutable_hard_binding()->mutable_data_hash() = data_hash;
+  EXPECT_THAT(FinalizeManifestStore(*store_generator_, mismatched_request),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+
+  // Finalize with matching extra_pad_bytes succeeds with exact size.
+  FinalizeManifestStoreRequest finalize_request;
+  *finalize_request.mutable_manifest_store_template() = *padded_template;
+  *finalize_request.mutable_hard_binding()->mutable_data_hash() = data_hash;
+  finalize_request.mutable_hard_binding()->set_extra_pad_bytes(1);
+  absl::StatusOr<FinalizeManifestStoreResponse> finalized =
+      FinalizeManifestStore(*store_generator_, finalize_request);
+  ABSL_ASSERT_OK(finalized);
+  EXPECT_EQ(finalized->manifest_store().size(),
+            padded_template->manifest_store_size());
+  EXPECT_THAT(ValidateManifestStore(finalized->manifest_store()), IsOk());
+}
+
+TEST_F(ManifestStoreGeneratorTest,
+       FinalizeWithExtraPadBytesOnNonDataHashFails) {
+  BmffBasedHashAssertion bmff_based_hash =
+      GetBmffHashTemplate(HashAlgorithm::kSha256);
+  GenerateManifestStoreRequest request;
+  *request.mutable_hard_binding()->mutable_bmff_based_hash() = bmff_based_hash;
+  *request.mutable_actions() = ParseTextProtoOrDie(R"pb(
+    created {
+      action_metadata {
+        software_agent { name: "test generator" }
+        description: "created for testing"
+      }
+      digital_source_type: "https://cv.iptc.org/newscodes/digitalsourcetype/computationalCapture"
+    }
+  )pb");
+  absl::StatusOr<ManifestStoreTemplate> manifest_store_template =
+      GenerateManifestStoreTemplate(*store_generator_, request);
+  ABSL_ASSERT_OK(manifest_store_template);
+
+  FinalizeManifestStoreRequest finalize_request;
+  *finalize_request.mutable_manifest_store_template() =
+      *manifest_store_template;
+  *finalize_request.mutable_hard_binding()->mutable_bmff_based_hash() =
+      bmff_based_hash;
+  finalize_request.mutable_hard_binding()->set_extra_pad_bytes(1);
+  EXPECT_THAT(FinalizeManifestStore(*store_generator_, finalize_request),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("only supported for data_hash")));
+}
+
 TEST_F(ManifestStoreGeneratorTest, GenerateTemplateWithBoxesHash) {
   BoxesHashAssertion box_hash;
   BoxHash* box = box_hash.add_boxes();

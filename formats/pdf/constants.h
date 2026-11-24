@@ -43,6 +43,9 @@ constexpr absl::string_view kPdfEfKey = "EF";
 constexpr absl::string_view kPdfParamsKey = "Params";
 constexpr absl::string_view kPdfModDateKey = "ModDate";
 
+// Embedded file stream dictionary constants, see ISO 32000-2 Section 7.11.4.
+constexpr absl::string_view kPdfEmbeddedFileType = "EmbeddedFile";
+
 // Page and annotation dictionary constants, see ISO 32000-2 Sections 7.7.3.3
 // and 12.5.6.15.
 constexpr absl::string_view kPdfAnnotsKey = "Annots";
@@ -53,6 +56,10 @@ constexpr absl::string_view kPdfFsKey = "FS";
 // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_adding_the_manifest_to_a_pdf.
 constexpr absl::string_view kPdfC2paManifestMimeType = "application/c2pa";
 constexpr absl::string_view kPdfC2paManifestAfRelationship = "C2PA_Manifest";
+// File name of the manifest store, and its base name and extension, which name
+// further manifest stores, e.g. "content_credential_2.c2pa".
+constexpr absl::string_view kPdfC2paEmbeddedFileBaseName = "content_credential";
+constexpr absl::string_view kPdfC2paEmbeddedFileExtension = ".c2pa";
 constexpr absl::string_view kPdfC2paEmbeddedFileName =
     "content_credential.c2pa";
 }  // namespace credentio

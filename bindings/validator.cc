@@ -214,11 +214,13 @@ ContentBindingValidator::ExtractAssetStructure(riegeli::Reader& contents,
   // The determined format does not support multiple assets at this point,
   // attempt to find the manifest store location and treat the remainder of
   // the file as the last asset.
-  absl::StatusOr<std::optional<ByteRange>> manifest_store_location =
+  absl::StatusOr<std::optional<ByteRange>> manifest_store_box_location =
       format->extractor()->ExtractManifestStoreLocation(
           contents, {.requires_c2pa = false, .end_offset = end_offset});
-  if (manifest_store_location.ok() && manifest_store_location->has_value()) {
-    structure.manifest_store_location = *std::move(manifest_store_location);
+  if (manifest_store_box_location.ok() &&
+      manifest_store_box_location->has_value()) {
+    structure.manifest_store_box_location =
+        *std::move(manifest_store_box_location);
   }
 
   return structure;
@@ -238,7 +240,7 @@ absl::StatusOr<int64_t> ContentBindingValidator::PopulateStructureFromBoxes(
     last_box = &box;
 
     if (box.identifier == "C2PA") {
-      structure.manifest_store_location = ByteRange{
+      structure.manifest_store_box_location = ByteRange{
           .offset = box.byte_range.offset, .length = box.byte_range.length};
     }
   }
@@ -372,7 +374,7 @@ absl::Status ContentBindingValidator::ValidateAssertion(
           contents, assertion_uri, assertion->data_hash(),
           asset_structure.empty()
               ? std::nullopt
-              : asset_structure.front().manifest_store_location,
+              : asset_structure.front().manifest_store_box_location,
           requires_c2pa, tracker, assertion_in_ingredient_manifest, end_offset);
     case Assertion::kCollectionDataHash:
       return ValidateCollectionDataHash(contents, assertion_uri,
@@ -397,11 +399,11 @@ absl::Status ContentBindingValidator::ValidateAssertion(
 absl::Status ContentBindingValidator::ValidateDataHash(
     riegeli::Reader& contents, absl::string_view assertion_uri,
     const DataHashAssertion& assertion,
-    std::optional<ByteRange> manifest_store_location, bool requires_c2pa,
+    std::optional<ByteRange> manifest_store_box_location, bool requires_c2pa,
     StatusTracker& tracker, bool assertion_in_ingredient_manifest,
     int64_t end_offset) const {
   DataHashHardBindingValidator().Validate(
-      contents, manifest_store_location, assertion, assertion_uri, tracker,
+      contents, manifest_store_box_location, assertion, assertion_uri, tracker,
       assertion_in_ingredient_manifest, contents.pos(), end_offset);
   return absl::OkStatus();
 }
@@ -538,9 +540,7 @@ absl::Status ContentBindingValidator::ValidateMultiAssetHash(
         return contents.StatusOrAnnotate(
             absl::InternalError("failed to seek to start of asset"));
       }
-      ABSL_ASSIGN_OR_RETURN(bool is_supported,
-                            BmffAssessor().IsSupported(contents));
-      if (!is_supported) {
+      if (!BmffAssessor().IsSupported(contents)) {
         return absl::InvalidArgumentError(
             "Uses a BMFF locator, but file is not a BMFF file");
       }

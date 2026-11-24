@@ -23,6 +23,7 @@
 #include "absl/base/nullability.h"
 #include "absl/strings/string_view.h"
 #include "absl/time/clock_interface.h"
+#include "constants/spec_version.h"
 #include "cose/sig_structure.h"
 #include "crypto/crypto_read_handler.h"
 #include "crypto/hash.h"
@@ -44,6 +45,8 @@ class CoseSign1Verifier {
     // Whether to verify the signature.
     // NOTE: signer's certificate chain trust checks are always performed.
     bool verify_signature = true;
+    // C2PA specification version to validate against.
+    SpecVersion spec_version = SpecVersion::kUnspecified;
   };
 
   // Creates a CoseSign1Verifier instance.

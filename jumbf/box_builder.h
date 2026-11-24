@@ -28,7 +28,6 @@
 #include <string>
 #include <utility>
 
-#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/cord.h"
@@ -132,7 +131,6 @@ void AbslStringify(Sink& sink, SuperBoxBuildingState state) {
       sink.Append("CONTAINS_CONTENT");
       return;
   };
-  LOG(DFATAL) << "Fell through end of exhaustive switch statement.";
   sink.Append(absl::StrCat("UNKNOWN_STATE_", static_cast<int>(state)));
 }
 

@@ -16,6 +16,8 @@
 #ifndef THIRD_PARTY_CREDENTIO_FORMATS_BMFF_TEST_UTILS_H_
 #define THIRD_PARTY_CREDENTIO_FORMATS_BMFF_TEST_UTILS_H_
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -23,6 +25,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "constants/labels.h"
+#include "riegeli/base/types.h"
+#include "riegeli/bytes/reader.h"
 #include "testing/test_string_utils.h"
 
 namespace credentio_testing {
@@ -101,6 +105,42 @@ inline std::string C2paUuidBox(absl::string_view data,
              C2paBoxPayload(box_purpose,
                             absl::StrCat(Uint64Str(merkle_offset), data)));
 }
+
+// A `riegeli::Reader` that does not support random access, rewind, or upfront
+// size queries, and exposes data in small chunks starting from the current
+// read position so backward seeks fail.
+class StreamingTestReader : public riegeli::Reader {
+ public:
+  explicit StreamingTestReader(absl::string_view data,
+                               size_t max_chunk_size = 1)
+      : data_(data), max_chunk_size_(max_chunk_size) {}
+
+  bool SupportsRandomAccess() override { return false; }
+  bool SupportsRewind() override { return false; }
+  bool SupportsSize() override { return false; }
+  bool SupportsNewReader() override { return false; }
+
+ protected:
+  bool PullSlow(size_t min_length, size_t recommended_length) override {
+    if (available() >= min_length) return true;
+    const riegeli::Position current_pos = pos();
+    if (current_pos >= data_.size()) {
+      set_buffer(data_.data() + data_.size(), 0);
+      set_limit_pos(data_.size());
+      return false;
+    }
+    const size_t remaining = data_.size() - current_pos;
+    const size_t chunk = std::min(
+        remaining, std::max({min_length, recommended_length, max_chunk_size_}));
+    set_buffer(data_.data() + current_pos, chunk, 0);
+    set_limit_pos(current_pos + chunk);
+    return chunk >= min_length;
+  }
+
+ private:
+  std::string data_;
+  size_t max_chunk_size_;
+};
 
 }  // namespace credentio_testing
 

@@ -16,10 +16,12 @@
 #include "formats/png/embedder.h"
 
 #include <cstdint>
+#include <memory>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/string_view.h"
+#include "async/async_context.h"
 #include "formats/png/constants.h"
 #include "formats/png/crc.h"
 #include "formats/png/hasher.h"
@@ -27,6 +29,11 @@
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
 #include "riegeli/endian/endian_writing.h"
+#include "tracing/labels.h"
+#include "tracing/scoped_span.h"
+#include "tracing/span.h"
+#include "tracing/tracer.h"
+#include "tracing/tracer_factory.h"
 
 namespace credentio {
 namespace {
@@ -54,12 +61,10 @@ absl::Status WriteChunk(absl::string_view type, absl::string_view data,
   return absl::OkStatus();
 }
 
-}  // namespace
-
-absl::Status PngEmbedder::CopyAndEmbed(riegeli::Reader& reader,
-                                       absl::string_view manifest_store,
-                                       const DigestPngResult& digest_result,
-                                       riegeli::Writer& writer) const {
+absl::Status CopyAndEmbedInternal(riegeli::Reader& reader,
+                                  absl::string_view manifest_store,
+                                  const DigestPngResult& digest_result,
+                                  riegeli::Writer& writer) {
   if (!reader.Seek(0) || reader.pos() != 0) {
     return reader.StatusOrAnnotate(
         absl::InternalError("failed to seek to beginning of reader"));
@@ -80,6 +85,33 @@ absl::Status PngEmbedder::CopyAndEmbed(riegeli::Reader& reader,
 
   // Write the rest of the file.
   return riegeli::CopyAll(reader, writer);
+}
+
+}  // namespace
+
+absl::Status PngEmbedder::CopyAndEmbed(riegeli::Reader& reader,
+                                       absl::string_view manifest_store,
+                                       const DigestPngResult& digest_result,
+                                       riegeli::Writer& writer,
+                                       const AsyncContext& context) const {
+  std::shared_ptr<credentio_tracing::Tracer> tracer =
+      credentio_tracing::GetTracer(credentio_tracing::kTracerPngEmbedder,
+                                   context);
+  credentio_tracing::ScopedSpan span(
+      tracer->StartSpan(credentio_tracing::kSpanCopyAndEmbed));
+  uint64_t input_size = reader.SupportsSize() ? reader.Size().value_or(0) : 0;
+  span->SetAttribute(credentio_tracing::kAttrInputAssetSize, input_size);
+  uint64_t start_pos = static_cast<uint64_t>(writer.pos());
+
+  absl::Status status =
+      CopyAndEmbedInternal(reader, manifest_store, digest_result, writer);
+
+  uint64_t output_pos = static_cast<uint64_t>(writer.pos());
+  span->SetAttribute(credentio_tracing::kAttrBytesWritten,
+                     output_pos >= start_pos ? output_pos - start_pos : 0);
+  span->SetAttribute(credentio_tracing::kAttrOutputAssetSize, output_pos);
+  span.SetStatus(status);
+  return status;
 }
 
 }  // namespace credentio

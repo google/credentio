@@ -26,7 +26,7 @@ class EkuVerifier {
   ~EkuVerifier() = default;
 
   // Performs the EKU checks described in
-  // https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_general_requirements
+  // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#certificate-requirements
   // for claim signing certificates. Returns true if the leaf certificate
   // asserts the `digitalSignature` key usage bit, it has the C2PA claim signing
   // EKU and the `anyExtendedKeyUsage` EKU is not present. Returns false

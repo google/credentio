@@ -15,30 +15,50 @@
 
 #include "formats/pdf/assessor.h"
 
-#include <cstdint>
-#include <string>
+#include <optional>
 
-#include "absl/status/status.h"
-#include "absl/status/statusor.h"
+#include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "formats/pdf/constants.h"
 #include "riegeli/bytes/reader.h"
+#include "utils/media_type_assessor.h"
 
 namespace credentio {
 
-absl::StatusOr<bool> PdfAssessor::IsSupported(riegeli::Reader& input) const {
-  int64_t starting_position = input.pos();
+namespace {
 
-  std::string file_header;
-  if (!input.Read(kPdfFileHeader.size(), file_header)) {
-    input.Seek(starting_position);
-    return input.StatusOrAnnotate(
-        absl::DataLossError("kUnexpectedEof; header"));
-  }
-  if (!input.Seek(starting_position) || input.pos() != starting_position) {
-    return input.StatusOrAnnotate(absl::DataLossError("kUnexpectedEof; seek"));
-  }
+// Media type for PDF.
+constexpr absl::string_view kPdfMediaType = "application/pdf";
 
-  return file_header == kPdfFileHeader;
+// File extension for PDF.
+constexpr absl::string_view kPdfExtension = "pdf";
+
+// Registry of file extensions to media types for PDF.
+constexpr MediaTypeProcessor::ExtensionRegistryEntry kPdfRegistry[] = {
+    {.extension = kPdfExtension, .default_media_type = kPdfMediaType},
+};
+
+}  // namespace
+
+bool PdfAssessor::IsSupported(riegeli::Reader& input) const {
+  return DetermineMediaType(input).has_value();
+}
+
+absl::Span<const MediaTypeProcessor::ExtensionRegistryEntry>
+PdfAssessor::GetExtensionRegistry() const {
+  return kPdfRegistry;
+}
+
+std::optional<absl::string_view> PdfAssessor::DetermineMediaType(
+    riegeli::Reader& asset) const {
+  if (!asset.Pull(kPdfFileHeader.size())) {
+    return std::nullopt;
+  }
+  if (absl::string_view(asset.cursor(), kPdfFileHeader.size()) ==
+      kPdfFileHeader) {
+    return kPdfMediaType;
+  }
+  return std::nullopt;
 }
 
 }  // namespace credentio

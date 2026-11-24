@@ -172,6 +172,52 @@ TEST(IngredientResultConverterTest, ConvertIngredientDeltas) {
       )pb"));
 }
 
+TEST(IngredientResultConverterTest,
+     ConvertIngredientDeltasDoesNotMatchStatusesAcrossBuckets) {
+  ValidationResultProto input = ParseTextProtoOrDie(R"pb(
+    active_manifest {
+      label: "urn:c2pa:active"
+      assertions {
+        label: "ingredient_assertion"
+        ingredient_v3 {
+          active_manifest { url: "self#jumbf=/c2pa/urn:c2pa:ingredient1" }
+          validation_results {
+            active_manifest {
+              successes { code: "ingredient_failure" url: "test://failure" }
+              informationals { code: "ingredient_success" }
+            }
+          }
+        }
+      }
+    }
+    ingredient_manifests {
+      label: "urn:c2pa:ingredient1"
+      validation {
+        successes { code: "ingredient_success" }
+        failures { code: "ingredient_failure" url: "test://failure" }
+      }
+    }
+  )pb");
+
+  auto result = IngredientResultConverter().Convert(
+      ValidationResult(std::move(input), ""));
+  ABSL_ASSERT_OK(result);
+
+  EXPECT_THAT(
+      (*result)->proto(), EqualsProto(R"pb(
+        ingredient_validation_results {
+          ingredient_deltas {
+            ingredient_assertion_uri: "self#jumbf=/c2pa/urn:c2pa:active/c2pa.assertions/ingredient_assertion"
+            validation_deltas {
+              successes { code: "ingredient_success" url: "" }
+              failures { code: "ingredient_failure" url: "test://failure" }
+            }
+          }
+        }
+        logging_metadata { active_manifest {} }
+      )pb"));
+}
+
 TEST(IngredientResultConverterTest, ConvertIngredientDeltasHardBinding) {
   ValidationResultProto input = ParseTextProtoOrDie(R"pb(
     active_manifest {

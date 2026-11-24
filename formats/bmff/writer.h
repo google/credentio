@@ -26,6 +26,7 @@
 #include "absl/status/status.h"
 #include "async/async_context.h"
 #include "generator/generator.h"
+#include "generator/tracing_manifest_store_generator.h"
 #include "proto/generator.pb.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
@@ -58,8 +59,7 @@ class BmffWriter {
 
   BmffWriter(const ManifestStoreGenerator* absl_nonnull generator,
              Options options)
-      : generator_(*ABSL_DIE_IF_NULL(generator)),
-        options_(std::move(options)) {}
+      : generator_(ABSL_DIE_IF_NULL(generator)), options_(std::move(options)) {}
 
   // Generates a C2PA manifest store and embeds it into a copy of the given
   // asset. The riegeli::Reader and riegeli::Writer cannot be pointed to the
@@ -103,7 +103,7 @@ class BmffWriter {
       std::shared_ptr<std::vector<ByteInstruction>> byte_instructions,
       AsyncContext context, absl::AnyInvocable<void(absl::Status) &&> cb) const;
 
-  const ManifestStoreGenerator& generator_;
+  TracingManifestStoreGenerator generator_;
   Options options_;
 };
 

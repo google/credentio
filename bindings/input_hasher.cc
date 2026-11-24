@@ -16,6 +16,7 @@
 #include "bindings/input_hasher.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -46,15 +47,18 @@ absl::Status AddToHash(Hasher& hasher, riegeli::Reader& asset,
         read_start, asset.pos()));
   }
 
-  for (uint64_t i = 0; i < read_length; i += kMaxChunkBytes) {
-    uint64_t length = std::min(read_length - i, kMaxChunkBytes);
-
-    std::string contents;
-    if (!asset.Read(length, contents)) {
+  uint64_t remaining = read_length;
+  while (remaining > 0) {
+    size_t chunk_hint = std::min(remaining, kMaxChunkBytes);
+    if (!asset.Pull(1, chunk_hint)) {
       return asset.StatusOrAnnotate(
           absl::DataLossError("Failed to read from source"));
     }
-    hasher.Update(contents);
+    size_t length =
+        std::min<uint64_t>({remaining, asset.available(), kMaxChunkBytes});
+    hasher.Update(absl::string_view(asset.cursor(), length));
+    asset.move_cursor(length);
+    remaining -= length;
   }
   return absl::OkStatus();
 }

@@ -23,7 +23,6 @@ cc_library(
     srcs = ["status_codes.cc"],
     hdrs = ["status_codes.h"],
     deps = [
-        "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",

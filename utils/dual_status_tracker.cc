@@ -18,7 +18,7 @@
 #include <memory>
 
 #include "absl/base/nullability.h"
-#include "absl/log/log.h"
+#include "absl/log/absl_log.h"
 #include "absl/memory/memory.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -46,7 +46,7 @@ SuccessStatusCode ConvertIngredientCodeToActiveCode(SuccessStatusCode code) {
     case SuccessStatusCode::kAssertionMultiAssetHashMatch:
       return SuccessStatusCode::kGoogleAssertionMultiAssetHashMatch;
     default:
-      LOG(DFATAL) << "Unexpected success code: " << code;
+      ABSL_LOG(DFATAL) << "Unexpected success code: " << code;
       return code;
   }
 }

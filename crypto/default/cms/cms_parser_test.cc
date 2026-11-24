@@ -297,7 +297,7 @@ TEST(ParseCms, OpenSSLTwoSignaturesDetached) {
 
 TEST(ParseCms, ThunderbirdSigned) {
   std::string cms = GetCms(GetFileContents("signed-thunderbird.msg"));
-  std::string ca_cert = PemToDer(GetFileContents("ca.pem"));
+  [[maybe_unused]] std::string ca_cert = PemToDer(GetFileContents("ca.pem"));
   std::string user_cert = PemToDer(GetFileContents("user1_no_cn.pem"));
   Content signed_data;
   std::string error_message;
@@ -427,8 +427,9 @@ TEST(ParseCms, DoDCustomSingerSignedLong) {
 
 TEST(ParseCms, OutlookMac2011Encrypted) {
   std::string cms = GetCms(GetFileContents("encrypted-outlook-mac-2011.msg"));
-  std::string ca_cert = PemToDer(GetFileContents("ca.pem"));
-  std::string user_cert = PemToDer(GetFileContents("user1_no_cn.pem"));
+  [[maybe_unused]] std::string ca_cert = PemToDer(GetFileContents("ca.pem"));
+  [[maybe_unused]] std::string user_cert =
+      PemToDer(GetFileContents("user1_no_cn.pem"));
   Content enveloped_data;
   std::string error_message;
   EXPECT_EQ(ErrorCode::OK,
@@ -562,8 +563,9 @@ TEST(ParseCms, ThunderbirdEncrypted) {
 
 TEST(ParseCms, OpenSslEncrypted) {
   std::string cms = GetCms(GetFileContents("encrypted-openssl.msg"));
-  std::string ca_cert = PemToDer(GetFileContents("ca.pem"));
-  std::string user_cert = PemToDer(GetFileContents("user1_no_cn.pem"));
+  [[maybe_unused]] std::string ca_cert = PemToDer(GetFileContents("ca.pem"));
+  [[maybe_unused]] std::string user_cert =
+      PemToDer(GetFileContents("user1_no_cn.pem"));
   Content enveloped_data;
   std::string error_message;
   EXPECT_EQ(ErrorCode::OK,

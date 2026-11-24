@@ -21,7 +21,7 @@ import "cbor/tags.proto";
 import "proto/hashed_uri.proto";
 
 // Based on `multi-asset-hash-map`:
-// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_general_box_hash.
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_multi_asset_hash.
 message MultiAssetHashAssertion {
   repeated MultiAssetPart parts = 1
       [(cbor.tags) = { is_required: true, disallow_empty: true }];
@@ -33,7 +33,7 @@ message MultiAssetHashAssertion {
 }
 
 // Based on `locator-map`:
-// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_schema_and_example_6.
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_schema_and_example_7.
 // Either the `byte_offset` and `length` of a byte range or the `bmff_box` of a
 // BMFF box.
 message MultiAssetPartLocation {

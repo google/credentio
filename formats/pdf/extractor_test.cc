@@ -776,5 +776,114 @@ TEST(PdfExtractorTest, ExtractManifestStoreFailsIfNamesObjectNotFound) {
                        HasSubstr("No offset found for object number: 9")));
 }
 
+// Builds a minimal PDF from sequential indirect objects (numbered 1..N) with
+// `root_object_number` as `/Root`.
+std::string BuildTestPdf(const std::vector<std::string>& objects,
+                         int root_object_number) {
+  std::string pdf = "%PDF-1.7\n";
+  std::vector<size_t> offsets;
+  offsets.reserve(objects.size());
+  for (size_t i = 0; i < objects.size(); ++i) {
+    offsets.push_back(pdf.size());
+    absl::StrAppend(&pdf, i + 1, " 0 obj\n", objects[i], "\nendobj\n");
+  }
+
+  size_t xref_pos = pdf.size();
+  absl::StrAppend(&pdf, "xref\n0 ", objects.size() + 1,
+                  "\n0000000000 65535 f \n");
+  for (size_t offset : offsets) {
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%010zu 00000 n \n", offset);
+    pdf += buf;
+  }
+  absl::StrAppend(&pdf, "trailer\n<</Root ", root_object_number,
+                  " 0 R>>\nstartxref\n", xref_pos, "\n%%EOF");
+  return pdf;
+}
+
+TEST(PdfExtractorTest, ExtractManifestStoreIndirectAf) {
+  const std::string stream_obj =
+      "<</Length 33 /Subtype /application#2fc2pa>>\n"
+      "stream\n"
+      "test_c2pa_manifest_raw_bytestream\n"
+      "endstream";
+  const std::string pdf = BuildTestPdf(
+      {
+          stream_obj,
+          "<</EF <</F 1 0 R>> /AFRelationship /C2PA_Manifest /Type /Filespec>>",
+          "<</Names [(content_credential.c2pa) 2 0 R]>>",
+          "<</EmbeddedFiles 3 0 R>>",
+          "[2 0 R]",
+          "<</AF 5 0 R /Type /Catalog /Names 4 0 R>>",
+      },
+      /*root_object_number=*/6);
+
+  riegeli::StringReader<> input(pdf);
+  PdfExtractor extractor;
+  EXPECT_THAT(extractor.ExtractManifestStore(input),
+              IsOkAndHolds("test_c2pa_manifest_raw_bytestream"));
+  EXPECT_THAT(
+      extractor.ExtractManifestStoreLocation(input, {.requires_c2pa = true}),
+      IsOkAndHolds(Optional(ByteRange{
+          .offset = 9,
+          .length =
+              absl::StrCat("1 0 obj\n", stream_obj, "\nendobj").size()})));
+}
+
+TEST(PdfExtractorTest, ExtractManifestStoreIndirectNameTreeNamesAndEf) {
+  const std::string pdf = BuildTestPdf(
+      {
+          "<</Length 33 /Subtype /application#2fc2pa>>\n"
+          "stream\n"
+          "test_c2pa_manifest_raw_bytestream\n"
+          "endstream",
+          "<</F 1 0 R>>",
+          "<</EF 2 0 R /AFRelationship /C2PA_Manifest /Type /Filespec>>",
+          "[(content_credential.c2pa) 3 0 R]",
+          "<</Names 4 0 R>>",
+          "<</EmbeddedFiles 5 0 R>>",
+          "<</AF [3 0 R] /Type /Catalog /Names 6 0 R>>",
+      },
+      /*root_object_number=*/7);
+
+  riegeli::StringReader<> input(pdf);
+  PdfExtractor extractor;
+  EXPECT_THAT(extractor.ExtractManifestStore(input),
+              IsOkAndHolds("test_c2pa_manifest_raw_bytestream"));
+}
+
+TEST(PdfExtractorTest, ExtractManifestStoreFailsIfAfObjectNotArray) {
+  const std::string pdf = BuildTestPdf(
+      {
+          "<</Names []>>",
+          "<</EmbeddedFiles 1 0 R>>",
+          "12345",
+          "<</AF 3 0 R /Type /Catalog /Names 2 0 R>>",
+      },
+      /*root_object_number=*/4);
+
+  riegeli::StringReader<> input(pdf);
+  PdfExtractor extractor;
+  EXPECT_THAT(extractor.ExtractManifestStore(input),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Object is not a credentio::Object::Array")));
+}
+
+TEST(PdfExtractorTest, ExtractManifestStoreFailsIfAfObjectNotFound) {
+  const std::string pdf = BuildTestPdf(
+      {
+          "<</Names []>>",
+          "<</EmbeddedFiles 1 0 R>>",
+          "<</AF 9 0 R /Type /Catalog /Names 2 0 R>>",
+      },
+      /*root_object_number=*/3);
+
+  riegeli::StringReader<> input(pdf);
+  PdfExtractor extractor;
+  EXPECT_THAT(extractor.ExtractManifestStore(input),
+              StatusIs(absl::StatusCode::kNotFound,
+                       HasSubstr("No offset found for object number: 9")));
+}
+
 }  // namespace
 }  // namespace credentio

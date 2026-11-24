@@ -19,18 +19,22 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <vector>
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
+#include "async/async_context.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/bytes/chain_reader.h"
 #include "riegeli/bytes/copy_all.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
+#include "tracing/labels.h"
+#include "tracing/scoped_span.h"
+#include "tracing/span.h"
+#include "tracing/tracer_factory.h"
 
 namespace credentio {
 
@@ -131,9 +135,7 @@ absl::Status PushData(riegeli::Writer& writer, riegeli::Chain& buffer,
   return absl::OkStatus();
 }
 
-}  // namespace
-
-absl::Status ApplyByteInstructions(
+absl::Status ApplyByteInstructionsInternal(
     riegeli::Reader* absl_nonnull source,
     absl::Span<const ByteInstruction> instructions,
     riegeli::Writer* absl_nonnull destination) {
@@ -207,7 +209,7 @@ absl::Status ApplyByteInstructions(
   return absl::OkStatus();
 }
 
-absl::Status ApplyByteInstructions(
+absl::Status ApplyByteInstructionsInternal(
     absl::Span<const credentio::ByteInstruction> instructions,
     riegeli::Writer* absl_nonnull writer) {
   if (!writer->Seek(0)) {
@@ -285,8 +287,56 @@ absl::Status ApplyByteInstructions(
   return absl::OkStatus();
 }
 
+}  // namespace
+
+absl::Status ApplyByteInstructions(
+    riegeli::Reader* absl_nonnull source,
+    absl::Span<const ByteInstruction> instructions,
+    riegeli::Writer* absl_nonnull destination, const AsyncContext& context) {
+  auto tracer = credentio_tracing::GetTracer(
+      credentio_tracing::kTracerByteInstruction, context);
+  credentio_tracing::ScopedSpan span(
+      tracer->StartSpan(credentio_tracing::kSpanApplyByteInstructions));
+  uint64_t input_size = source->SupportsSize() ? source->Size().value_or(0) : 0;
+  span->SetAttribute(credentio_tracing::kAttrInputAssetSize, input_size);
+  span->SetAttribute(
+      credentio_tracing::kAttrBytesWritten,
+      CalculateBytesWritten(instructions, input_size, /*is_copy=*/true));
+
+  absl::Status status =
+      ApplyByteInstructionsInternal(source, instructions, destination);
+
+  uint64_t output_size = destination->pos();
+  span->SetAttribute(credentio_tracing::kAttrOutputAssetSize, output_size);
+  span.SetStatus(status);
+  return status;
+}
+
+absl::Status ApplyByteInstructions(
+    absl::Span<const credentio::ByteInstruction> instructions,
+    riegeli::Writer* absl_nonnull writer, const AsyncContext& context) {
+  auto tracer = credentio_tracing::GetTracer(
+      credentio_tracing::kTracerByteInstruction, context);
+  credentio_tracing::ScopedSpan span(
+      tracer->StartSpan(credentio_tracing::kSpanApplyByteInstructions));
+  uint64_t input_size =
+      writer->SupportsRandomAccess() ? writer->Size().value_or(0) : 0;
+  span->SetAttribute(credentio_tracing::kAttrInputAssetSize, input_size);
+  span->SetAttribute(
+      credentio_tracing::kAttrBytesWritten,
+      CalculateBytesWritten(instructions, input_size, /*is_copy=*/false));
+
+  absl::Status status = ApplyByteInstructionsInternal(instructions, writer);
+
+  uint64_t output_size =
+      instructions.empty() ? input_size : static_cast<uint64_t>(writer->pos());
+  span->SetAttribute(credentio_tracing::kAttrOutputAssetSize, output_size);
+  span.SetStatus(status);
+  return status;
+}
+
 uint64_t CalculateBytesWritten(
-    const std::vector<ByteInstruction>& byte_instructions, uint64_t file_size,
+    absl::Span<const ByteInstruction> byte_instructions, uint64_t file_size,
     bool is_copy) {
   uint64_t sum_replace_before_insert = 0;
   uint64_t sum_insert = 0;

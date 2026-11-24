@@ -21,7 +21,7 @@
 namespace credentio {
 
 // Ingredient relationships see
-// https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_relationship.
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_relationship.
 inline constexpr absl::string_view kIngredientRelationshipParentOf = "parentOf";
 inline constexpr absl::string_view kIngredientRelationshipComponentOf =
     "componentOf";

@@ -16,6 +16,8 @@
 #include "utils/byte_instruction.h"
 
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -23,10 +25,16 @@
 #include "absl/status/status_matchers.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
+#include "async/async_context.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "riegeli/base/types.h"
 #include "riegeli/bytes/string_reader.h"
 #include "riegeli/bytes/string_writer.h"
+#include "tracing/labels.h"
+#include "tracing/scoped_span.h"
+#include "tracing/test_tracing.h"
+#include "tracing/tracer_factory.h"
 
 namespace credentio {
 namespace {
@@ -34,6 +42,8 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
+using ::testing::Optional;
+using ::testing::VariantWith;
 
 struct SuccessfulApplicationTestCase {
   std::string name;
@@ -670,6 +680,108 @@ TEST(CalculateBytesWrittenTest, InPlaceMultipleInsertsFirstPastEOF) {
   EXPECT_EQ(
       CalculateBytesWritten(instructions, /*file_size=*/100, /*is_copy=*/false),
       15);
+}
+
+TEST(ApplyByteInstructionsTracingTest, CopyRecordsSpanAndAttributes) {
+  credentio_tracing::TestTracerFactory tracer_factory;
+  AsyncContext context;
+  context.SetExtension<credentio_tracing::TracerFactory>(
+      std::shared_ptr<credentio_tracing::TracerFactory>(&tracer_factory,
+                                                        [](void*) {}));
+
+  auto parent_tracer = tracer_factory.GetTracer("ParentTracer");
+  credentio_tracing::ScopedSpan parent_span(
+      parent_tracer->StartSpan("ParentOperation", {}));
+
+  riegeli::StringReader<std::string> reader("hello world");
+  ABSL_ASSERT_OK(reader.status());
+  riegeli::StringWriter<std::string> writer;
+  ABSL_ASSERT_OK(writer.status());
+
+  EXPECT_THAT(
+      ApplyByteInstructions(&reader,
+                            {{.operation = ByteInstruction::Operation::kInsert,
+                              .offset = 5,
+                              .bytes = " there"}},
+                            &writer, context),
+      IsOk());
+
+  auto tracer =
+      tracer_factory.GetTestTracer(credentio_tracing::kTracerByteInstruction);
+  ASSERT_NE(tracer, nullptr);
+  auto span = tracer->GetSpan(credentio_tracing::kSpanApplyByteInstructions);
+  ASSERT_NE(span, nullptr);
+  EXPECT_TRUE(span->ended());
+  EXPECT_THAT(span->status(), IsOk());
+  auto recorded_parent =
+      tracer_factory.GetTestTracer("ParentTracer")->GetSpan("ParentOperation");
+  ASSERT_NE(recorded_parent, nullptr);
+  EXPECT_TRUE(span->IsChildOf(*recorded_parent));
+  EXPECT_THAT(span->GetAttribute(credentio_tracing::kAttrInputAssetSize),
+              Optional(VariantWith<uint64_t>(11)));
+  EXPECT_THAT(span->GetAttribute(credentio_tracing::kAttrBytesWritten),
+              Optional(VariantWith<uint64_t>(17)));
+  EXPECT_THAT(span->GetAttribute(credentio_tracing::kAttrOutputAssetSize),
+              Optional(VariantWith<uint64_t>(17)));
+}
+
+TEST(ApplyByteInstructionsTracingTest, InPlaceRecordsSpanAndAttributes) {
+  credentio_tracing::TestTracerFactory tracer_factory;
+  AsyncContext context;
+  context.SetExtension<credentio_tracing::TracerFactory>(
+      std::shared_ptr<credentio_tracing::TracerFactory>(&tracer_factory,
+                                                        [](void*) {}));
+
+  riegeli::StringWriter<std::string> writer(
+      "hello world", riegeli::StringWriterBase::Options().set_append(true));
+  ABSL_ASSERT_OK(writer.status());
+
+  EXPECT_THAT(
+      ApplyByteInstructions({{.operation = ByteInstruction::Operation::kInsert,
+                              .offset = 5,
+                              .bytes = " there"}},
+                            &writer, context),
+      IsOk());
+
+  auto tracer =
+      tracer_factory.GetTestTracer(credentio_tracing::kTracerByteInstruction);
+  ASSERT_NE(tracer, nullptr);
+  auto span = tracer->GetSpan(credentio_tracing::kSpanApplyByteInstructions);
+  ASSERT_NE(span, nullptr);
+  EXPECT_TRUE(span->ended());
+  EXPECT_THAT(span->status(), IsOk());
+  EXPECT_THAT(span->GetAttribute(credentio_tracing::kAttrInputAssetSize),
+              Optional(VariantWith<uint64_t>(11)));
+  // In-place insert at offset 5 shifts 6 bytes (" world") and inserts 6 bytes
+  // (" there") = 12 bytes written.
+  EXPECT_THAT(span->GetAttribute(credentio_tracing::kAttrBytesWritten),
+              Optional(VariantWith<uint64_t>(12)));
+  EXPECT_THAT(span->GetAttribute(credentio_tracing::kAttrOutputAssetSize),
+              Optional(VariantWith<uint64_t>(17)));
+}
+
+TEST(ApplyByteInstructionsTracingTest, ErrorRecordsSpanStatus) {
+  credentio_tracing::TestTracerFactory tracer_factory;
+  AsyncContext context;
+  context.SetExtension<credentio_tracing::TracerFactory>(
+      std::shared_ptr<credentio_tracing::TracerFactory>(&tracer_factory,
+                                                        [](void*) {}));
+
+  riegeli::StringWriter<std::string> writer(
+      "hello world", riegeli::StringWriterBase::Options().set_append(true));
+  ABSL_ASSERT_OK(writer.status());
+  writer.Close();
+
+  EXPECT_THAT(ApplyByteInstructions({}, &writer, context),
+              StatusIs(absl::StatusCode::kDataLoss));
+
+  auto tracer =
+      tracer_factory.GetTestTracer(credentio_tracing::kTracerByteInstruction);
+  ASSERT_NE(tracer, nullptr);
+  auto span = tracer->GetSpan(credentio_tracing::kSpanApplyByteInstructions);
+  ASSERT_NE(span, nullptr);
+  EXPECT_TRUE(span->ended());
+  EXPECT_THAT(span->status(), StatusIs(absl::StatusCode::kDataLoss));
 }
 
 }  // namespace

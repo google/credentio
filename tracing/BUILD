@@ -107,6 +107,14 @@ cc_test(
 )
 
 cc_library(
+    name = "labels",
+    hdrs = ["labels.h"],
+    deps = [
+        "@abseil-cpp//absl/strings:string_view",
+    ],
+)
+
+cc_library(
     name = "test_tracing",
     testonly = 1,
     srcs = ["test_tracing.cc"],
@@ -115,6 +123,7 @@ cc_library(
         ":span",
         ":tracer",
         "@abseil-cpp//absl/base:core_headers",
+        "@abseil-cpp//absl/base:nullability",
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/strings:str_format",
@@ -141,7 +150,9 @@ cc_test(
         ":span",
         ":test_tracing",
         ":tracer",
+        "@abseil-cpp//absl/base:nullability",
         "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:string_view",
         "@abseil-cpp//absl/time",
         "@googletest//:gtest_main",

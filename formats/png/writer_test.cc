@@ -15,6 +15,7 @@
 
 #include "formats/png/writer.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -28,6 +29,7 @@
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/notification.h"
 #include "async/async_context.h"
+#include "async/test_executor.h"
 #include "formats/byte_range.h"
 #include "formats/png/extractor.h"
 #include "formats/png/reader.h"
@@ -45,6 +47,8 @@
 #include "riegeli/bytes/string_writer.h"
 #include "testing/nonprod_generator.h"
 #include "testing/nonprod_validator.h"
+#include "tracing/labels.h"
+#include "tracing/test_tracing.h"
 #include "validator/asset_validator.h"
 #include "validator/ingredient_result.h"
 #include "validator/ingredient_result_converter.h"
@@ -53,6 +57,7 @@
 namespace credentio {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
@@ -61,6 +66,110 @@ using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Optional;
+using ::testing::UnorderedElementsAre;
+
+MATCHER_P(SpanNamed, name, "") {
+  return arg != nullptr && arg->span_name_ == name;
+}
+
+void VerifyPngWriteSpanTree(
+    const credentio_tracing::TestTracerFactory& tracer_factory,
+    uint64_t expected_input_size) {
+  std::shared_ptr<credentio_tracing::TestTracer> writer_tracer =
+      tracer_factory.GetTestTracer(credentio_tracing::kTracerPngWriter);
+  ASSERT_NE(writer_tracer, nullptr);
+
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> write_span =
+      writer_tracer->GetSpan(credentio_tracing::kSpanWrite);
+  ASSERT_NE(write_span, nullptr);
+  EXPECT_TRUE(write_span->is_root());
+  EXPECT_TRUE(write_span->ended());
+  EXPECT_THAT(write_span->status(), IsOk());
+  EXPECT_EQ(write_span->GetAttributeAs<uint64_t>(
+                credentio_tracing::kAttrInputAssetSize),
+            expected_input_size);
+
+  std::shared_ptr<credentio_tracing::TestTracer> hasher_tracer =
+      tracer_factory.GetTestTracer(credentio_tracing::kTracerPngHasher);
+  ASSERT_NE(hasher_tracer, nullptr);
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> digest_span =
+      hasher_tracer->GetSpan(credentio_tracing::kSpanDigestPng);
+  std::shared_ptr<credentio_tracing::TestTracer> generator_tracer =
+      tracer_factory.GetTestTracer(
+          credentio_tracing::kTracerManifestStoreGenerator);
+  ASSERT_NE(generator_tracer, nullptr);
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> template_span =
+      generator_tracer->GetSpan(
+          credentio_tracing::kSpanGenerateManifestStoreTemplate);
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> finalize_span =
+      generator_tracer->GetSpan(credentio_tracing::kSpanFinalizeManifestStore);
+  std::shared_ptr<credentio_tracing::TestTracer> embedder_tracer =
+      tracer_factory.GetTestTracer(credentio_tracing::kTracerPngEmbedder);
+  ASSERT_NE(embedder_tracer, nullptr);
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> copy_span =
+      embedder_tracer->GetSpan(credentio_tracing::kSpanCopyAndEmbed);
+
+  ASSERT_NE(digest_span, nullptr);
+  ASSERT_NE(template_span, nullptr);
+  ASSERT_NE(finalize_span, nullptr);
+  ASSERT_NE(copy_span, nullptr);
+  EXPECT_TRUE(digest_span->ended());
+  EXPECT_THAT(digest_span->status(), IsOk());
+  EXPECT_TRUE(copy_span->ended());
+  EXPECT_THAT(copy_span->status(), IsOk());
+
+  EXPECT_THAT(tracer_factory.GetChildSpans(*write_span),
+              UnorderedElementsAre(digest_span, template_span, finalize_span,
+                                   copy_span));
+  EXPECT_EQ(digest_span->GetAttributeAs<uint64_t>(
+                credentio_tracing::kAttrInputAssetSize),
+            expected_input_size);
+  EXPECT_THAT(template_span->GetAttributeAs<uint64_t>(
+                  credentio_tracing::kAttrManifestStoreSize),
+              Optional(Gt(0)));
+  EXPECT_THAT(finalize_span->GetAttributeAs<uint64_t>(
+                  credentio_tracing::kAttrManifestStoreSize),
+              Optional(Gt(0)));
+  EXPECT_EQ(copy_span->GetAttributeAs<uint64_t>(
+                credentio_tracing::kAttrInputAssetSize),
+            expected_input_size);
+  EXPECT_THAT(
+      copy_span->GetAttributeAs<uint64_t>(credentio_tracing::kAttrBytesWritten),
+      Optional(Gt(expected_input_size)));
+  EXPECT_THAT(copy_span->GetAttributeAs<uint64_t>(
+                  credentio_tracing::kAttrOutputAssetSize),
+              Optional(Gt(expected_input_size)));
+
+  EXPECT_THAT(
+      tracer_factory.GetChildSpans(*template_span),
+      UnorderedElementsAre(SpanNamed(credentio_tracing::kSpanSign),
+                           SpanNamed(credentio_tracing::kSpanCreateTimestamp)));
+  EXPECT_THAT(
+      tracer_factory.GetChildSpans(*finalize_span),
+      UnorderedElementsAre(SpanNamed(credentio_tracing::kSpanSign),
+                           SpanNamed(credentio_tracing::kSpanCreateTimestamp)));
+}
+
+void ExpectSpanEndedWithStatus(
+    const credentio_tracing::TestTracerFactory& tracer_factory,
+    absl::string_view tracer_name, absl::string_view span_name,
+    absl::StatusCode expected_code) {
+  std::shared_ptr<credentio_tracing::TestTracer> tracer =
+      tracer_factory.GetTestTracer(tracer_name);
+  ASSERT_NE(tracer, nullptr);
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> span =
+      tracer->GetSpan(span_name);
+  ASSERT_NE(span, nullptr);
+  EXPECT_TRUE(span->ended());
+  EXPECT_THAT(span->status(), StatusIs(expected_code));
+}
+
+void ExpectSpanEndedWithStatus(
+    const credentio_tracing::TestTracerFactory& tracer_factory,
+    absl::string_view span_name, absl::StatusCode expected_code) {
+  ExpectSpanEndedWithStatus(tracer_factory, credentio_tracing::kTracerPngWriter,
+                            span_name, expected_code);
+}
 
 // Returns a minimal 13x17 RGB PNG image: signature, IHDR, IDAT, IEND.
 //
@@ -97,6 +206,10 @@ class PngWriterTest : public ::testing::Test {
     auto validator = CreateNonProdValidator();
     ABSL_CHECK_OK(validator);
     validator_ = *std::move(validator);
+  }
+
+  void TearDown() override {
+    credentio_tracing::TestTracerFactory::Unregister();
   }
 
   // Validates `asset` and returns the ingredient validation result describing
@@ -163,9 +276,13 @@ TEST_F(PngWriterTest, ExistingC2paWithoutOpenedActionFails) {
       WriteCopy(*writer_, CreateRequest(), *image);
   ABSL_ASSERT_OK(png_with_c2pa);
 
+  std::shared_ptr<credentio_tracing::TestTracerFactory> tracer_factory =
+      credentio_tracing::TestTracerFactory::Register();
   EXPECT_THAT(
       WriteCopy(*writer_, CreateRequest(), *png_with_c2pa),
       StatusIs(absl::StatusCode::kAlreadyExists, HasSubstr("already exists")));
+  ExpectSpanEndedWithStatus(*tracer_factory, credentio_tracing::kSpanWrite,
+                            absl::StatusCode::kAlreadyExists);
 }
 
 TEST_F(PngWriterTest, ExistingC2paWithOpenedActionSucceeds) {
@@ -202,6 +319,8 @@ TEST_F(PngWriterTest, ExistingC2paWithOpenedActionSucceeds) {
 }
 
 TEST_F(PngWriterTest, WriteWithHardBindingFails) {
+  std::shared_ptr<credentio_tracing::TestTracerFactory> tracer_factory =
+      credentio_tracing::TestTracerFactory::Register();
   GenerateManifestStoreRequest request = CreateRequest();
   request.mutable_hard_binding();
   absl::StatusOr<std::string> image = CreatePngImage();
@@ -209,6 +328,8 @@ TEST_F(PngWriterTest, WriteWithHardBindingFails) {
   EXPECT_THAT(WriteCopy(*writer_, std::move(request), *image),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("must not include `hard_binding`")));
+  ExpectSpanEndedWithStatus(*tracer_factory, credentio_tracing::kSpanWrite,
+                            absl::StatusCode::kInvalidArgument);
 }
 
 TEST_F(PngWriterTest, WriteAsync) {
@@ -254,6 +375,73 @@ TEST_F(PngWriterTest, WriteWithCustomExclusionProcessor) {
 
   ABSL_ASSERT_OK(WriteCopy(writer, CreateRequest(), *image));
   EXPECT_GT(custom_processor_call_count, 0);
+}
+
+TEST_F(PngWriterTest, TracingSpansRecordedForWrite) {
+  std::shared_ptr<credentio_tracing::TestTracerFactory> tracer_factory =
+      credentio_tracing::TestTracerFactory::Register();
+
+  absl::StatusOr<std::string> image = CreatePngImage();
+  ABSL_ASSERT_OK(image);
+  ABSL_ASSERT_OK(WriteCopy(*writer_, CreateRequest(), *image));
+
+  SCOPED_TRACE("TracingSpansRecordedForWrite");
+  ASSERT_NO_FATAL_FAILURE(
+      VerifyPngWriteSpanTree(*tracer_factory, image->size()));
+}
+
+TEST_F(PngWriterTest, TracingSpanTreeSurvivesExecutorHops) {
+  std::shared_ptr<credentio_tracing::TestTracerFactory> tracer_factory =
+      credentio_tracing::TestTracerFactory::Register();
+
+  absl::StatusOr<std::string> image = CreatePngImage();
+  ABSL_ASSERT_OK(image);
+  riegeli::StringReader source(*image);
+  std::string result;
+  riegeli::StringWriter destination(&result);
+
+  ThreadPerTaskExecutor executor;
+  absl::Notification done;
+  absl::Status write_status;
+  writer_->Write(CreateRequest(), &source, &destination,
+                 /*output_metadata=*/nullptr, AsyncContext(&executor),
+                 [&write_status, &done](absl::Status status) {
+                   write_status = std::move(status);
+                   done.Notify();
+                 });
+  done.WaitForNotification();
+  EXPECT_THAT(write_status, IsOk());
+
+  SCOPED_TRACE("TracingSpanTreeSurvivesExecutorHops");
+  ASSERT_NO_FATAL_FAILURE(
+      VerifyPngWriteSpanTree(*tracer_factory, image->size()));
+}
+
+TEST_F(PngWriterTest, TracingSpanRecordsErrorStatusOnFailure) {
+  std::shared_ptr<credentio_tracing::TestTracerFactory> tracer_factory =
+      credentio_tracing::TestTracerFactory::Register();
+
+  absl::StatusOr<std::string> image = CreatePngImage();
+  ABSL_ASSERT_OK(image);
+  EXPECT_THAT(WriteCopy(*writer_, GenerateManifestStoreRequest{}, *image),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+
+  ExpectSpanEndedWithStatus(*tracer_factory, credentio_tracing::kSpanWrite,
+                            absl::StatusCode::kInvalidArgument);
+}
+
+TEST_F(PngWriterTest, TracingSpanRecordsErrorStatusOnDigestFailure) {
+  std::shared_ptr<credentio_tracing::TestTracerFactory> tracer_factory =
+      credentio_tracing::TestTracerFactory::Register();
+
+  EXPECT_THAT(WriteCopy(*writer_, CreateRequest(), "not a png"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+
+  ExpectSpanEndedWithStatus(*tracer_factory, credentio_tracing::kSpanWrite,
+                            absl::StatusCode::kInvalidArgument);
+  ExpectSpanEndedWithStatus(
+      *tracer_factory, credentio_tracing::kTracerPngHasher,
+      credentio_tracing::kSpanDigestPng, absl::StatusCode::kInvalidArgument);
 }
 
 }  // namespace

@@ -181,9 +181,9 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocation) {
 
   const absl::StatusOr<ExtractorResult>& expected = GetParam().expected;
   if (expected.ok()) {
-    EXPECT_THAT(
-        result,
-        IsOkAndHolds(Eq(expected->asset_byte_info.manifest_store_location)));
+    EXPECT_THAT(result,
+                IsOkAndHolds(
+                    Eq(expected->asset_byte_info.manifest_store_box_location)));
   } else {
     EXPECT_THAT(result, StatusIs(expected.status().code(),
                                  HasSubstr(expected.status().message())));
@@ -219,9 +219,9 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocationWithSuffix) {
 
   const absl::StatusOr<ExtractorResult>& expected = GetParam().expected;
   if (expected.ok()) {
-    EXPECT_THAT(
-        result,
-        IsOkAndHolds(Eq(expected->asset_byte_info.manifest_store_location)));
+    EXPECT_THAT(result,
+                IsOkAndHolds(
+                    Eq(expected->asset_byte_info.manifest_store_box_location)));
   } else {
     EXPECT_THAT(result, StatusIs(expected.status().code(),
                                  HasSubstr(expected.status().message())));
@@ -434,8 +434,8 @@ INSTANTIATE_TEST_SUITE_P(
                                                    .force_xlbox = true}),
                     .asset_byte_info =
                         {
-                            .manifest_store_location = ByteRange{.offset = 2,
-                                                                 .length = 78},
+                            .manifest_store_box_location =
+                                ByteRange{.offset = 2, .length = 78},
                             .boxes = CreateBoxes({
                                 {"SOI", /*size=*/2},
                                 {"C2PA", /*size=*/78},
@@ -488,8 +488,8 @@ INSTANTIATE_TEST_SUITE_P(
                     .manifest_store = CreateJumbf({.payload = "test"}),
                     .asset_byte_info =
                         {
-                            .manifest_store_location = ByteRange{.offset = 2,
-                                                                 .length = 62},
+                            .manifest_store_box_location =
+                                ByteRange{.offset = 2, .length = 62},
                             .boxes = CreateBoxes({
                                 {"SOI", /*size=*/2},
                                 {"C2PA", /*size=*/62},
@@ -517,8 +517,8 @@ INSTANTIATE_TEST_SUITE_P(
                     .manifest_store = CreateJumbf({.payload = "test"}),
                     .asset_byte_info =
                         {
-                            .manifest_store_location = ByteRange{.offset = 64,
-                                                                 .length = 62},
+                            .manifest_store_box_location =
+                                ByteRange{.offset = 64, .length = 62},
                             .boxes = CreateBoxes({
                                 {"SOI", /*size=*/2},
                                 {"APP3", /*size=*/62},
@@ -543,8 +543,8 @@ INSTANTIATE_TEST_SUITE_P(
                     .manifest_store = CreateJumbf({.payload = "longer test"}),
                     .asset_byte_info =
                         {
-                            .manifest_store_location = ByteRange{.offset = 2,
-                                                                 .length = 89},
+                            .manifest_store_box_location =
+                                ByteRange{.offset = 2, .length = 89},
                             .boxes = CreateBoxes({
                                 {"SOI", /*size=*/2},
                                 {"C2PA", /*size=*/89},
@@ -647,8 +647,8 @@ INSTANTIATE_TEST_SUITE_P(
                     .manifest_store = CreateJumbf({.payload = "store 1"}),
                     .asset_byte_info =
                         {
-                            .manifest_store_location = ByteRange{.offset = 2,
-                                                                 .length = 65},
+                            .manifest_store_box_location =
+                                ByteRange{.offset = 2, .length = 65},
                             .boxes = CreateBoxes({
                                 {"SOI", /*size=*/2},
                                 {"C2PA", /*size=*/65},
@@ -686,8 +686,8 @@ INSTANTIATE_TEST_SUITE_P(
                              "manifest store within the segment payload."}),
                     .asset_byte_info =
                         {
-                            .manifest_store_location = ByteRange{.offset = 2,
-                                                                 .length = 230},
+                            .manifest_store_box_location =
+                                ByteRange{.offset = 2, .length = 230},
                             .boxes = CreateBoxes({
                                 {"SOI", /*size=*/2},
                                 {"C2PA", /*size=*/230},

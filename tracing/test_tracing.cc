@@ -23,6 +23,8 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/nullability.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/string_view.h"
@@ -150,7 +152,8 @@ std::shared_ptr<TestRecordedSpan> TestSpan::recorded_span() const {
 std::unique_ptr<Span> TestTracer::StartSpanImpl(
     absl::string_view span_name, const StartSpanOptions& options) const {
   auto recorded = std::make_shared<TestRecordedSpan>();
-  recorded->name_ = std::string(span_name);
+  recorded->trace_name_ = name_;
+  recorded->span_name_ = std::string(span_name);
   recorded->start_time_ = absl::Now();
   recorded->span_id_ = GenerateSpanId();
 
@@ -168,6 +171,7 @@ std::unique_ptr<Span> TestTracer::StartSpanImpl(
   if (test_parent != nullptr && test_parent->recorded_span() != nullptr) {
     recorded->parent_span_id_ = test_parent->recorded_span()->span_id_;
     recorded->trace_id_ = test_parent->recorded_span()->trace_id_;
+    recorded->parent_recorded_span_ = test_parent->recorded_span();
   }
   if (recorded->trace_id_.empty()) {
     recorded->trace_id_ = GenerateTraceId();
@@ -187,7 +191,7 @@ std::shared_ptr<TestRecordedSpan> TestTracer::GetSpan(
     absl::string_view name) const {
   absl::MutexLock lock(mutex_);
   for (const auto& span : spans_) {
-    if (span->name_ == name) {
+    if (span->span_name_ == name) {
       return span;
     }
   }
@@ -199,7 +203,19 @@ std::vector<std::shared_ptr<TestRecordedSpan>> TestTracer::GetSpansByName(
   absl::MutexLock lock(mutex_);
   std::vector<std::shared_ptr<TestRecordedSpan>> result;
   for (const auto& span : spans_) {
-    if (span->name_ == name) {
+    if (span->span_name_ == name) {
+      result.push_back(span);
+    }
+  }
+  return result;
+}
+
+std::vector<absl_nonnull std::shared_ptr<TestRecordedSpan>>
+TestTracer::GetChildSpans(const TestRecordedSpan& parent) const {
+  absl::MutexLock lock(mutex_);
+  std::vector<absl_nonnull std::shared_ptr<TestRecordedSpan>> result;
+  for (const auto& span : spans_) {
+    if (span->parent_span_id_ == parent.span_id_) {
       result.push_back(span);
     }
   }
@@ -234,7 +250,7 @@ std::shared_ptr<Tracer> TestTracerFactory::GetTracer(
   absl::MutexLock lock(mutex_);
   auto& tracer = tracers_[tracer_name];
   if (tracer == nullptr) {
-    tracer = std::make_shared<TestTracer>();
+    tracer = std::make_shared<TestTracer>(tracer_name);
   }
   return tracer;
 }
@@ -251,21 +267,28 @@ std::shared_ptr<TestTracer> TestTracerFactory::GetTestTracer(
 
 std::vector<std::shared_ptr<TestRecordedSpan>> TestTracerFactory::GetAllSpans()
     const {
-  std::vector<std::shared_ptr<TestTracer>> tracers_copy;
+  std::vector<absl_nonnull std::shared_ptr<TestRecordedSpan>> all_spans;
   {
     absl::MutexLock lock(mutex_);
-    tracers_copy.reserve(tracers_.size());
     for (const auto& [name, tracer] : tracers_) {
-      tracers_copy.push_back(tracer);
+      for (auto& span : tracer->GetSpans()) {
+        span->trace_name_ = name;
+        all_spans.push_back(std::move(span));
+      }
     }
   }
-
-  std::vector<std::shared_ptr<TestRecordedSpan>> all_spans;
-  for (const auto& tracer : tracers_copy) {
-    auto spans = tracer->GetSpans();
-    all_spans.insert(all_spans.end(), spans.begin(), spans.end());
-  }
   return all_spans;
+}
+
+std::vector<absl_nonnull std::shared_ptr<TestRecordedSpan>>
+TestTracerFactory::GetChildSpans(const TestRecordedSpan& parent) const {
+  std::vector<absl_nonnull std::shared_ptr<TestRecordedSpan>> result;
+  for (const auto& span : GetAllSpans()) {
+    if (span->parent_span_id_ == parent.span_id_) {
+      result.push_back(span);
+    }
+  }
+  return result;
 }
 
 void TestTracerFactory::Clear() {

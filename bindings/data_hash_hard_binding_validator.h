@@ -42,13 +42,15 @@ class DataHashHardBindingValidator : public HardBindingValidator {
   // Validates the data hash assertion. The start_offset is the offset of the
   // first byte of the data to validate. The end_offset is the offset of the
   // last byte of the data to validate, -1 means the end of the file. The
-  // manifest_store_location is the offset and length of the manifest store
-  // based on the entire asset. The offsets specified within the assertion's
-  // exclusions are offsets based upon the start of the portion of the asset
-  // corresponding to the binding. The offset to exclude that is sent to the
-  // hasher is the assertion's exclusion offset PLUS the start_offset.
+  // manifest_store_box_location is the offset and length of the box/segment
+  // containing the manifest store (including format-specific headers,
+  // trailers, and padding) based on the entire asset. The offsets specified
+  // within the assertion's exclusions are offsets based upon the start of the
+  // portion of the asset corresponding to the binding. The offset to exclude
+  // that is sent to the hasher is the assertion's exclusion offset PLUS the
+  // start_offset.
   void Validate(riegeli::Reader& contents,
-                std::optional<ByteRange> manifest_store_location,
+                std::optional<ByteRange> manifest_store_box_location,
                 const DataHashAssertion& assertion,
                 absl::string_view hard_binding_uri, StatusTracker& tracker,
                 bool assertion_in_ingredient_manifest,

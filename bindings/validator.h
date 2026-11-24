@@ -61,12 +61,12 @@ class ContentBindingValidator {
  protected:
   struct Structure {
     ByteRange asset;
-    std::optional<ByteRange> manifest_store_location;
+    std::optional<ByteRange> manifest_store_box_location;
     std::vector<AssetBox> boxes;
 
     bool operator==(const Structure& other) const {
       return asset == other.asset &&
-             manifest_store_location == other.manifest_store_location &&
+             manifest_store_box_location == other.manifest_store_box_location &&
              boxes == other.boxes;
     }
     bool operator!=(const Structure& other) const { return !(*this == other); }
@@ -100,7 +100,7 @@ class ContentBindingValidator {
   absl::Status ValidateDataHash(
       riegeli::Reader& contents, absl::string_view assertion_uri,
       const DataHashAssertion& assertion,
-      std::optional<ByteRange> manifest_store_location, bool requires_c2pa,
+      std::optional<ByteRange> manifest_store_box_location, bool requires_c2pa,
       StatusTracker& tracker, bool assertion_in_ingredient_manifest,
       int64_t end_offset = -1) const;
 

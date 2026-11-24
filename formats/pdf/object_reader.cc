@@ -140,6 +140,18 @@ absl::Status ReadLiteralString(riegeli::Reader& input, Object& obj) {
       return input.StatusOrAnnotate(
           absl::DataLossError("Failed to read beginning delimiter"));
     }
+    if (token == '\\') {
+      // A backslash escapes the next byte, so an escaped parenthesis does not
+      // affect nesting. See ISO 32000-2 Section 7.3.4.2. Both bytes are kept so
+      // that raw_value holds the string as written in the file.
+      buffer += token;
+      if (!input.ReadByte(token)) {
+        return input.StatusOrAnnotate(
+            absl::DataLossError("Failed to read escaped character"));
+      }
+      buffer += token;
+      continue;
+    }
     if (token == '(') {
       parentheses_count++;
     }

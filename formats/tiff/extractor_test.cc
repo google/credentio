@@ -171,7 +171,7 @@ INSTANTIATE_TEST_SUITE_P(
                  }(),
              .result = ExtractorResult{.manifest_store = "test_manifest_store",
                                        .asset_byte_info =
-                                           {.manifest_store_location =
+                                           {.manifest_store_box_location =
                                                 {.offset = 8, .length = 19}}},
          },
          TestCase{
@@ -199,7 +199,7 @@ INSTANTIATE_TEST_SUITE_P(
                  }(),
              .result = ExtractorResult{.manifest_store = "test_manifest_store",
                                        .asset_byte_info =
-                                           {.manifest_store_location =
+                                           {.manifest_store_box_location =
                                                 {.offset = 8, .length = 19}}},
          },
          TestCase{
@@ -227,7 +227,7 @@ INSTANTIATE_TEST_SUITE_P(
                  }(),
              .result = ExtractorResult{.manifest_store = "test_manifest_store",
                                        .asset_byte_info =
-                                           {.manifest_store_location =
+                                           {.manifest_store_box_location =
                                                 {.offset = 8, .length = 19}}},
          },
          TestCase{
@@ -259,7 +259,7 @@ INSTANTIATE_TEST_SUITE_P(
                  }(),
              .result = ExtractorResult{.manifest_store = "test_manifest_store",
                                        .asset_byte_info =
-                                           {.manifest_store_location =
+                                           {.manifest_store_box_location =
                                                 {.offset = 8, .length = 19}}},
          },
          TestCase{
@@ -292,7 +292,7 @@ INSTANTIATE_TEST_SUITE_P(
                  }(),
              .result = ExtractorResult{.manifest_store = "test_manifest_store",
                                        .asset_byte_info =
-                                           {.manifest_store_location =
+                                           {.manifest_store_box_location =
                                                 {.offset = 8, .length = 19}}},
          },
          TestCase{
@@ -324,7 +324,7 @@ INSTANTIATE_TEST_SUITE_P(
                  }(),
              .result = ExtractorResult{.manifest_store = "test_manifest_store",
                                        .asset_byte_info =
-                                           {.manifest_store_location =
+                                           {.manifest_store_box_location =
                                                 {.offset = 8, .length = 19}}},
          },
          TestCase{
@@ -360,7 +360,7 @@ INSTANTIATE_TEST_SUITE_P(
                  }(),
              .result = ExtractorResult{.manifest_store = "test_manifest_store",
                                        .asset_byte_info =
-                                           {.manifest_store_location =
+                                           {.manifest_store_box_location =
                                                 {.offset = 8, .length = 19}}},
          },
          TestCase{
@@ -398,7 +398,7 @@ INSTANTIATE_TEST_SUITE_P(
                  }(),
              .result = ExtractorResult{.manifest_store = "test_manifest_store",
                                        .asset_byte_info =
-                                           {.manifest_store_location =
+                                           {.manifest_store_box_location =
                                                 {.offset = 8, .length = 19}}},
          },
          TestCase{
@@ -420,11 +420,10 @@ INSTANTIATE_TEST_SUITE_P(
                             0, data);
                    return std::string(data.begin(), data.end());
                  }(),
-             .result =
-                 ExtractorResult{
-                     .manifest_store = "test_manifest_store",
-                     .asset_byte_info = {.manifest_store_location =
-                                             {.offset = 8, .length = 19}}},
+             .result = ExtractorResult{.manifest_store = "test_manifest_store",
+                                       .asset_byte_info =
+                                           {.manifest_store_box_location =
+                                                {.offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "SingleIfdC2paEntryBeforeOtherEntry",
@@ -445,11 +444,10 @@ INSTANTIATE_TEST_SUITE_P(
                        0, data);
                    return std::string(data.begin(), data.end());
                  }(),
-             .result =
-                 ExtractorResult{
-                     .manifest_store = "test_manifest_store",
-                     .asset_byte_info = {.manifest_store_location =
-                                             {.offset = 8, .length = 19}}},
+             .result = ExtractorResult{.manifest_store = "test_manifest_store",
+                                       .asset_byte_info =
+                                           {.manifest_store_box_location =
+                                                {.offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "SingleIfdC2paEntryAfterOtherEntry",
@@ -469,11 +467,10 @@ INSTANTIATE_TEST_SUITE_P(
                             0, data);
                    return std::string(data.begin(), data.end());
                  }(),
-             .result =
-                 ExtractorResult{
-                     .manifest_store = "test_manifest_store",
-                     .asset_byte_info = {.manifest_store_location =
-                                             {.offset = 8, .length = 19}}},
+             .result = ExtractorResult{.manifest_store = "test_manifest_store",
+                                       .asset_byte_info =
+                                           {.manifest_store_box_location =
+                                                {.offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "MultipleIfdC2paInFirstIfd",
@@ -547,11 +544,10 @@ INSTANTIATE_TEST_SUITE_P(
                             0, data);
                    return std::string(data.begin(), data.end());
                  }(),
-             .result =
-                 ExtractorResult{
-                     .manifest_store = "test_manifest_store",
-                     .asset_byte_info = {.manifest_store_location =
-                                             {.offset = 8, .length = 19}}},
+             .result = ExtractorResult{.manifest_store = "test_manifest_store",
+                                       .asset_byte_info =
+                                           {.manifest_store_box_location =
+                                                {.offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "MultipleIfdC2paInBoth",
@@ -640,7 +636,7 @@ INSTANTIATE_TEST_SUITE_P(
              .result =
                  ExtractorResult{
                      .manifest_store = std::string("\xF2\x01\x00\x00", 4),
-                     .asset_byte_info = {.manifest_store_location =
+                     .asset_byte_info = {.manifest_store_box_location =
                                              {.offset = 111, .length = 4}}},
          }}),
     [](const testing::TestParamInfo<ExtractorTest::ParamType>& info) {
@@ -677,8 +673,9 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocation) {
   const auto& expected_result = test_case.result;
   if (expected_result.ok()) {
     ABSL_ASSERT_OK(result);
-    EXPECT_THAT(*result,
-                Eq(expected_result->asset_byte_info.manifest_store_location));
+    EXPECT_THAT(
+        *result,
+        Eq(expected_result->asset_byte_info.manifest_store_box_location));
   } else {
     EXPECT_THAT(result,
                 StatusIs(expected_result.status().code(),

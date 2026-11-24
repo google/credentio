@@ -41,7 +41,7 @@ namespace credentio {
 
 // Parses a CBOR-encoded `actions-map-v2`.
 // See
-// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_schema_and_example_8.
+// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_schema_and_example_11.
 absl::Status ParseAssertion(absl::string_view assertion,
                             ActionsAssertion* proto);
 
@@ -91,7 +91,8 @@ absl::Status ParseAssertion(absl::string_view assertion,
 
 // Parses a CBOR-encoded `collection-data-hash-map`.
 // See
-// https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_collection_data_hash.
+// https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html#_collection_data_hash.
+// TODO: b/512617650 - Update to 2.4 once `alg` is optional.
 absl::Status ParseAssertion(absl::string_view assertion,
                             CollectionDataHashAssertion* proto);
 

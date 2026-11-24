@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/log/die_if_null.h"
 #include "absl/log/log.h"
@@ -31,6 +32,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "absl/strings/strip.h"
 #include "bindings/binding_hasher.h"
 #include "bindings/input_hasher.h"
 #include "constants/status_codes.h"
@@ -97,6 +99,14 @@ bool HasRelativePathComponents(absl::string_view uri_str) {
          absl::StrContains(uri_str, "/./") ||
          absl::StrContains(uri_str, "/../") || absl::EndsWith(uri_str, "/.") ||
          absl::EndsWith(uri_str, "/..");
+}
+
+// Returns true if `entry` is a ZIP directory entry (relative path ending in
+// '/' with an empty payload).
+bool IsZipDirectoryEntry(const ZipReader::FileEntry& entry) {
+  return !absl::StartsWith(entry.file_name, "/") &&
+         absl::EndsWith(entry.file_name, "/") && entry.file_range.length == 0 &&
+         entry.uncompressed_size == 0;
 }
 }  // namespace
 
@@ -187,6 +197,13 @@ void CollectionDataHashHardBindingValidator::Validate(
     expected_uris[std::string(uri_data.uri())] = &uri_data;
   }
 
+  // Validate regular files before directory entries so a trailing-slash-
+  // stripped fallback lookup for a directory entry cannot collide with a
+  // regular file of the same name.
+  absl::c_stable_partition(file_entries, [](const ZipReader::FileEntry& entry) {
+    return !IsZipDirectoryEntry(entry);
+  });
+
   // Validate URI hashes
   const ZipReader::FileEntry* manifest_file_entry = nullptr;
   for (const auto& entry : file_entries) {
@@ -195,6 +212,17 @@ void CollectionDataHashHardBindingValidator::Validate(
       continue;
     }
     auto it = expected_uris.find(entry.file_name);
+    if (it == expected_uris.end() && IsZipDirectoryEntry(entry)) {
+      // Directory entries carry no payload and are still covered by
+      // `zip_central_directory_hash`. Tolerate generators that omit them from
+      // `uris` or strip the trailing '/' (e.g., c2pa-rs), while still
+      // validating their hash whenever listed.
+      it = expected_uris.find(
+          std::string(absl::StripSuffix(entry.file_name, "/")));
+      if (it == expected_uris.end()) {
+        continue;
+      }
+    }
     if (it == expected_uris.end()) {
       hasher_tracker.RecordIncorrectFileCount();
       return;

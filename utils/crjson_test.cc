@@ -174,6 +174,7 @@ TEST(ConvertManifestStoreToCrJsonTest, ClaimV2IsConverted) {
   cppbor::Map generator_info;
   generator_info.add("name", "Test Generator");
   generator_info.add("version", "1.0");
+  generator_info.add("specVersion", "2.4.0");
 
   // 2. Construct created_assertions array.
   cppbor::Array created_assertions;
@@ -228,6 +229,7 @@ TEST(ConvertManifestStoreToCrJsonTest, ClaimV2IsConverted) {
   ASSERT_TRUE(claim_json.contains("claim_generator_info"));
   EXPECT_EQ(claim_json["claim_generator_info"]["name"], "Test Generator");
   EXPECT_EQ(claim_json["claim_generator_info"]["version"], "1.0");
+  EXPECT_EQ(claim_json["claim_generator_info"]["specVersion"], "2.4.0");
 
   ASSERT_TRUE(claim_json.contains("created_assertions"));
   ASSERT_GT(claim_json["created_assertions"].size(), 0);
@@ -357,8 +359,10 @@ TEST(ConvertManifestStoreToCrJsonTest, ClaimSignatureAlgorithmsAreConverted) {
     absl::string_view expected_alg_str;
   };
   const TestCase kTestCases[] = {
-      {-7, "ES256"},  {-35, "ES384"}, {-36, "ES512"}, {-37, "PS256"},
-      {-38, "PS384"}, {-39, "PS512"}, {-8, "EdDSA"},
+      {-7, "ES256"},      {-35, "ES384"},     {-36, "ES512"},
+      {-37, "PS256"},     {-38, "PS384"},     {-39, "PS512"},
+      {-8, "EdDSA"},      {-48, "ML-DSA-44"}, {-49, "ML-DSA-65"},
+      {-50, "ML-DSA-87"},
   };
 
   for (const auto& tc : kTestCases) {
@@ -392,6 +396,5 @@ TEST(ConvertManifestStoreToCrJsonTest, ClaimSignatureAlgorithmsAreConverted) {
     EXPECT_EQ(manifest["signature"]["algorithm"], tc.expected_alg_str);
   }
 }
-
 }  // namespace
 }  // namespace credentio
