@@ -24,7 +24,6 @@
 #include "absl/time/clock_interface.h"
 #include "constants/spec_version.h"
 #include "crypto/crypto_read_handler.h"
-#include "validator/validator_metrics.h"
 
 namespace credentio {
 
@@ -51,9 +50,6 @@ struct ValidatorOptions {
   // NOTE: This option is for testing only and cannot be used with
   // CreateValidator.
   bool accept_legacy_manifest_for_test = false;
-
-  // Whether to collect metrics.
-  ValidatorMetrics* absl_nullable metrics = nullptr;
 
   // The C2PA specification version the product conforms to.
   SpecVersion spec_version = SpecVersion::kUnspecified;

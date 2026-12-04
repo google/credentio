@@ -45,7 +45,6 @@
 #include "uuid/uuid.h"
 #include "validator/graph.h"
 #include "validator/result.h"
-#include "validator/validator_metrics.h"
 #include "validator/validator_options.h"
 
 namespace credentio {
@@ -64,8 +63,7 @@ ValidateManifestStore(absl::string_view manifest_store,
                       const ValidatorOptions& options,
                       const AssertionValidator& assertion_validator,
                       const ClaimValidator& claim_validator,
-                      const HashCheckerFactory& hash_checker_factory,
-                      ValidatorMetrics* absl_nullable metrics) {
+                      const HashCheckerFactory& hash_checker_factory) {
   // Obtain the superbox proto from the serialized manifest.
   // Any error from parsing the JUMBF boxes is considered "No Manifest Found"
   // A recursion limit of 3 should suffice, but we'll allow for a bit more in
@@ -133,8 +131,7 @@ ManifestStoreValidatorImpl::Validate(absl::string_view manifest_store) const {
   ABSL_ASSIGN_OR_RETURN(
       auto partial_validation_result,
       ValidateManifestStore(manifest_store, options_, assertion_validator_,
-                            claim_validator_, hash_checker_factory_,
-                            options_.metrics));
+                            claim_validator_, hash_checker_factory_));
 
   if (options_.spec_version >= SpecVersion::kC2pa_2_4) {
     partial_validation_result->set_spec_version(
@@ -142,10 +139,6 @@ ManifestStoreValidatorImpl::Validate(absl::string_view manifest_store) const {
     if (!options_.trust_list_uri.empty()) {
       partial_validation_result->set_trust_list_uri(options_.trust_list_uri);
     }
-  }
-
-  if (options_.metrics != nullptr) {
-    options_.metrics->RecordPartialValidationResult(*partial_validation_result);
   }
 
   if (partial_validation_result->has_hard_binding_uri()) {

@@ -241,6 +241,10 @@ void ManifestBoxEncoder::EncodeClaimAndSignature(
     absl::AnyInvocable<void(absl::StatusOr<ManifestEncoderResult>) &&> cb) {
   AsyncResolver<ManifestEncoderResult> resolver(options.async_context,
                                                 std::move(cb));
+  if (manifest_.label.empty()) {
+    resolver.Return(absl::InvalidArgumentError("manifest label is empty"));
+    return;
+  }
   Claim claim;
   claim.set_instance_id(manifest_.instance_id);
   *claim.mutable_claim_generator_info() = generator_info_;
@@ -249,7 +253,9 @@ void ManifestBoxEncoder::EncodeClaimAndSignature(
   for (const std::string& redacted_assertion : redacted_assertions_) {
     *claim.add_redacted_assertions() = redacted_assertion;
   }
-  claim.set_signature(kClaimSignatureUrl);
+  claim.set_signature(absl::StrCat(kManifestStoreUrlPrefix, manifest_.label,
+                                   kManifestLabelDelimiter,
+                                   kClaimSignatureLabel));
   claim.set_default_algorithm(absl::StrCat(hash_algorithm_));
 
   auto prepare_claim = [&]() -> absl::StatusOr<std::string> {

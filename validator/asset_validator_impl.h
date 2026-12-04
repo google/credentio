@@ -16,11 +16,9 @@
 #ifndef THIRD_PARTY_CREDENTIO_VALIDATOR_ASSET_VALIDATOR_IMPL_H_
 #define THIRD_PARTY_CREDENTIO_VALIDATOR_ASSET_VALIDATOR_IMPL_H_
 
-#include <cstdint>
 #include <memory>
 #include <optional>
 
-#include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
 #include "formats/registry.h"
@@ -28,7 +26,6 @@
 #include "validator/asset_validator.h"
 #include "validator/manifest_store_validator.h"
 #include "validator/result.h"
-#include "validator/validator_metrics.h"
 #include "validator/validator_options.h"
 
 namespace credentio {
@@ -42,15 +39,6 @@ class AssetValidatorImpl : public AssetValidator {
       std::optional<absl::string_view> media_type) const override;
 
  private:
-  struct Options {
-    int64_t max_chunk_bytes;
-    ValidatorMetrics* absl_nullable metrics;
-
-    explicit Options(const ValidatorOptions& options)
-        : max_chunk_bytes(options.max_chunk_bytes), metrics(options.metrics) {}
-  };
-
-  Options options_;
   std::unique_ptr<FormatRegistry> format_registry_;
   std::unique_ptr<ManifestStoreValidator> manifest_store_validator_;
 };

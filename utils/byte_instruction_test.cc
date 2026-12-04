@@ -15,7 +15,10 @@
 
 #include "utils/byte_instruction.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -29,6 +32,8 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "riegeli/base/types.h"
+#include "riegeli/bytes/copy_all.h"
+#include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/string_reader.h"
 #include "riegeli/bytes/string_writer.h"
 #include "tracing/labels.h"
@@ -247,6 +252,65 @@ TEST_P(SuccessfulApplicationTest, AppliesByteInstructionsInPlace) {
   EXPECT_EQ(writer.dest(), GetParam().expected);
 }
 
+TEST_P(SuccessfulApplicationTest, ReadsViaByteInstructionReader) {
+  riegeli::StringReader<std::string> source(GetParam().input);
+  ABSL_ASSERT_OK(source.status());
+  ByteInstructionReader reader(&source, GetParam().instructions);
+  ABSL_ASSERT_OK(reader.status());
+  EXPECT_EQ(reader.Size(), GetParam().expected.size());
+
+  std::string actual;
+  riegeli::StringWriter<> writer(&actual);
+  EXPECT_THAT(riegeli::CopyAll(reader, writer), IsOk());
+  ASSERT_TRUE(reader.VerifyEndAndClose());
+  ASSERT_TRUE(writer.Close());
+
+  EXPECT_EQ(actual, GetParam().expected);
+}
+
+TEST_P(SuccessfulApplicationTest, ReadsByteByByteAndSeeksViaReader) {
+  riegeli::StringReader<std::string> source(GetParam().input);
+  ABSL_ASSERT_OK(source.status());
+  ByteInstructionReader reader(&source, GetParam().instructions);
+  ABSL_ASSERT_OK(reader.status());
+
+  std::string actual;
+  char c;
+  while (reader.Read(1, &c)) {
+    actual.push_back(c);
+  }
+  ABSL_ASSERT_OK(reader.status());
+  EXPECT_EQ(actual, GetParam().expected);
+
+  if (!GetParam().expected.empty()) {
+    const size_t mid = GetParam().expected.size() / 2;
+    ASSERT_TRUE(reader.Seek(mid));
+    std::string tail;
+    ASSERT_TRUE(reader.Read(GetParam().expected.size() - mid, tail));
+    EXPECT_EQ(tail, GetParam().expected.substr(mid));
+  }
+}
+
+TEST_P(SuccessfulApplicationTest, PartialCopiesAfterPullViaReader) {
+  riegeli::StringReader<std::string> source(GetParam().input);
+  ABSL_ASSERT_OK(source.status());
+  ByteInstructionReader reader(&source, GetParam().instructions);
+  ABSL_ASSERT_OK(reader.status());
+
+  std::string actual;
+  riegeli::StringWriter<> writer(&actual);
+  uint64_t remaining = GetParam().expected.size();
+  while (remaining > 0) {
+    ASSERT_TRUE(reader.Pull(1));
+    const uint64_t chunk = std::min<uint64_t>(remaining, 3);
+    ASSERT_TRUE(reader.Copy(chunk, writer));
+    remaining -= chunk;
+  }
+  ASSERT_TRUE(reader.VerifyEndAndClose());
+  ASSERT_TRUE(writer.Close());
+  EXPECT_EQ(actual, GetParam().expected);
+}
+
 TEST(SuccessfulApplicationTest, ReaderNotAtStart) {
   riegeli::StringReader<> reader("hello world");
   ABSL_ASSERT_OK(reader.status());
@@ -326,6 +390,26 @@ TEST(FailedApplicationTest, InstructionOutOfOrder) {
                               .offset = 5,
                               .bytes = "da"},
                              {.operation = ByteInstruction::Operation::kReplace,
+                              .offset = 2,
+                              .bytes = "da"}},
+                            &writer),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("must be in ascending order")));
+}
+
+TEST(FailedApplicationTest, TrailingInstructionOutOfOrder) {
+  riegeli::StringReader<> reader("hello world");
+  ABSL_ASSERT_OK(reader.status());
+
+  riegeli::StringWriter<std::string> writer;
+  ABSL_ASSERT_OK(writer.status());
+
+  EXPECT_THAT(
+      ApplyByteInstructions(&reader,
+                            {{.operation = ByteInstruction::Operation::kInsert,
+                              .offset = 100,
+                              .bytes = "da"},
+                             {.operation = ByteInstruction::Operation::kInsert,
                               .offset = 2,
                               .bytes = "da"}},
                             &writer),
@@ -680,6 +764,517 @@ TEST(CalculateBytesWrittenTest, InPlaceMultipleInsertsFirstPastEOF) {
   EXPECT_EQ(
       CalculateBytesWritten(instructions, /*file_size=*/100, /*is_copy=*/false),
       15);
+}
+
+TEST(ByteInstructionReaderTest, FailsWhenReaderClosed) {
+  riegeli::StringReader<> source("hello world");
+  source.Close();
+  ByteInstructionReader reader(&source, {});
+  EXPECT_THAT(reader.status(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                        HasSubstr("Object closed")));
+}
+
+TEST(ByteInstructionReaderTest, FailsWhenInstructionOutOfOrder) {
+  riegeli::StringReader<> source("hello world");
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = 5,
+       .bytes = "da"},
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = 2,
+       .bytes = "da"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  EXPECT_THAT(reader.status(),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("must be in ascending order")));
+}
+
+TEST(ByteInstructionReaderTest, FailsOnUnexpectedEofDuringCopy) {
+  PrematureEofReader source("hello", 100);
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = 10,
+       .bytes = "x"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  std::string out;
+  riegeli::StringWriter<> writer(&out);
+  EXPECT_THAT(riegeli::CopyAll(reader, writer),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("Unexpected EOF while copying source data")));
+}
+
+TEST(ByteInstructionReaderTest, FailsOnUnexpectedEofDuringSkip) {
+  PrematureEofReader source("hello", 100);
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = 0,
+       .bytes = "xxxxxxxxxx"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  std::string out;
+  riegeli::StringWriter<> writer(&out);
+  EXPECT_THAT(riegeli::CopyAll(reader, writer),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("Unexpected EOF while skipping source data")));
+}
+
+TEST(SortByteInstructionsTest, PlacesInsertBeforeReplaceAtSameOffset) {
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = 0,
+       .bytes = "REPL"},
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 0,
+       .bytes = "INS_"},
+  };
+  SortByteInstructions(instructions);
+  ASSERT_EQ(instructions.size(), 2);
+  EXPECT_EQ(instructions[0].operation, ByteInstruction::Operation::kInsert);
+  EXPECT_EQ(instructions[1].operation, ByteInstruction::Operation::kReplace);
+
+  riegeli::StringReader<> source("orig_tail");
+  ByteInstructionReader reader(&source, instructions);
+  std::string out;
+  riegeli::StringWriter<> writer(&out);
+  EXPECT_THAT(riegeli::CopyAll(reader, writer), IsOk());
+  ASSERT_TRUE(writer.Close());
+  EXPECT_EQ(out, "INS_REPL_tail");
+}
+
+TEST(SortByteInstructionsTest,
+     SortsByAscendingOffsetAndPreservesRelativeOrder) {
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 20,
+       .bytes = "tail"},
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = 5,
+       .bytes = "REPL"},
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 5,
+       .bytes = "first_"},
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 5,
+       .bytes = "second_"},
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 0,
+       .bytes = "head"},
+  };
+  SortByteInstructions(instructions);
+
+  std::vector<ByteInstruction> expected = {
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 0,
+       .bytes = "head"},
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 5,
+       .bytes = "first_"},
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 5,
+       .bytes = "second_"},
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = 5,
+       .bytes = "REPL"},
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 20,
+       .bytes = "tail"},
+  };
+  EXPECT_EQ(instructions, expected);
+}
+
+class NonSeekableSizedReader : public riegeli::StringReader<> {
+ public:
+  using riegeli::StringReader<>::StringReader;
+
+  bool SupportsRandomAccess() override { return false; }
+  bool SupportsRewind() override { return false; }
+  bool SupportsSize() override { return true; }
+
+ protected:
+  std::optional<riegeli::Position> SizeImpl() override { return limit_pos(); }
+};
+
+class UnsizableReader : public riegeli::StringReader<> {
+ public:
+  using riegeli::StringReader<>::StringReader;
+
+  bool SupportsSize() override { return false; }
+  std::optional<riegeli::Position> SizeImpl() override { return std::nullopt; }
+};
+
+class HintTrackingReader : public riegeli::StringReader<std::string> {
+ public:
+  using riegeli::StringReader<std::string>::StringReader;
+  bool read_all_hint() const { return read_all_hint_; }
+
+ protected:
+  void SetReadAllHintImpl(bool read_all_hint) override {
+    read_all_hint_ = read_all_hint;
+    riegeli::StringReader<std::string>::SetReadAllHintImpl(read_all_hint);
+  }
+
+ private:
+  bool read_all_hint_ = false;
+};
+
+TEST(ByteInstructionReaderTest, SetsReadAllHintOnSource) {
+  HintTrackingReader source("hello world");
+  ByteInstructionReader reader(&source, {});
+  EXPECT_TRUE(source.read_all_hint());
+}
+
+TEST(ByteInstructionReaderTest, FailsWhenSourceDoesNotSupportSize) {
+  UnsizableReader source("hello world");
+  ByteInstructionReader reader(&source, {});
+  EXPECT_THAT(reader.status(),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Source does not have a size")));
+}
+
+TEST(ByteInstructionReaderTest, FailsWhenPastEofInstructionOutOfOrder) {
+  riegeli::StringReader<> source("hello");
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 15,
+       .bytes = "b"},
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 10,
+       .bytes = "a"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  EXPECT_THAT(reader.status(),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("must be in ascending order")));
+}
+
+TEST(ByteInstructionReaderTest, SeeksToEndAndBeyond) {
+  riegeli::StringReader<> source("hello");
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 5,
+       .bytes = " world"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  ABSL_ASSERT_OK(reader.status());
+  EXPECT_EQ(reader.Size(), 11);
+
+  EXPECT_TRUE(reader.Seek(11));
+  EXPECT_EQ(reader.pos(), 11);
+
+  EXPECT_FALSE(reader.Seek(12));
+  EXPECT_EQ(reader.pos(), 11);
+}
+
+TEST(ByteInstructionReaderTest, CopyDoesNotSeekSourceDuringPastEofInsertion) {
+  riegeli::StringReader<std::string> source("hello");
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 10,
+       .bytes = "world"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  std::string actual;
+  riegeli::StringWriter<> writer(&actual);
+  ASSERT_THAT(riegeli::CopyAll(reader, writer), IsOk());
+  ASSERT_TRUE(writer.Close());
+  EXPECT_EQ(actual, "helloworld");
+  EXPECT_EQ(source.pos(), 5);
+}
+
+TEST(ByteInstructionReaderTest, ReadDoesNotSeekSourceDuringPastEofInsertion) {
+  riegeli::StringReader<std::string> source("hello");
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 10,
+       .bytes = "world"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  std::string actual;
+  char c;
+  while (reader.Read(1, &c)) {
+    actual.push_back(c);
+  }
+  EXPECT_EQ(actual, "helloworld");
+  EXPECT_EQ(source.pos(), 5);
+}
+
+TEST(ByteInstructionReaderTest, ForwardsSourceRandomAccessAndRewindSupport) {
+  riegeli::StringReader<> seekable_source("hello");
+  ByteInstructionReader seekable_reader(&seekable_source, {});
+  ABSL_ASSERT_OK(seekable_reader.status());
+  EXPECT_TRUE(seekable_reader.SupportsRandomAccess());
+  EXPECT_TRUE(seekable_reader.SupportsRewind());
+  EXPECT_TRUE(seekable_reader.SupportsSize());
+
+  NonSeekableSizedReader non_seekable_source("hello");
+  ByteInstructionReader non_seekable_reader(&non_seekable_source, {});
+  ABSL_ASSERT_OK(non_seekable_reader.status());
+  EXPECT_FALSE(non_seekable_reader.SupportsRandomAccess());
+  EXPECT_FALSE(non_seekable_reader.SupportsRewind());
+  EXPECT_TRUE(non_seekable_reader.SupportsSize());
+}
+
+TEST(ByteInstructionReaderTest, FailsWhenSourceCannotSeekToStart) {
+  class UnbufferedNonRewindableReader : public riegeli::Reader {
+   public:
+    UnbufferedNonRewindableReader() { move_limit_pos(2); }
+    bool SupportsSize() override { return true; }
+
+   protected:
+    bool PullSlow(size_t, size_t) override { return false; }
+    bool SeekSlow(riegeli::Position) override { return false; }
+    std::optional<riegeli::Position> SizeImpl() override { return 5; }
+  };
+  UnbufferedNonRewindableReader source;
+  ByteInstructionReader reader(&source, {});
+  EXPECT_THAT(reader.status(),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("failed to seek to start of file")));
+}
+
+TEST(ByteInstructionReaderTest, ReadFailsOnUnexpectedEofDuringSourcePull) {
+  PrematureEofReader source("hello", 100);
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = 10,
+       .bytes = "x"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  std::string out;
+  EXPECT_FALSE(reader.Read(20, out));
+  EXPECT_THAT(reader.status(),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("Unexpected EOF while copying source data")));
+}
+
+TEST(ByteInstructionReaderTest, ReadFailsOnUnexpectedEofDuringSourceSeek) {
+  PrematureEofReader source("hello", 100);
+  ByteInstructionReader reader(&source, {});
+  ASSERT_TRUE(reader.Seek(20));
+  EXPECT_FALSE(reader.Pull());
+  EXPECT_THAT(reader.status(),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("Unexpected EOF while copying source data")));
+}
+
+TEST(ByteInstructionReaderTest, ReadFailsOnUnexpectedEofDuringReplaceSkip) {
+  PrematureEofReader source("hello", 100);
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = 0,
+       .bytes = "xxxxxxxxxx"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  EXPECT_FALSE(reader.Pull());
+  EXPECT_THAT(reader.status(),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("Unexpected EOF while skipping source data")));
+}
+
+TEST(ByteInstructionReaderTest,
+     ReadFailsOnUnexpectedEofSeekingToReplaceOffset) {
+  PrematureEofReader source("hello", 100);
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = 10,
+       .bytes = "xx"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  ASSERT_TRUE(reader.Seek(10));
+  EXPECT_FALSE(reader.Pull());
+  EXPECT_THAT(reader.status(),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("Unexpected EOF while copying source data")));
+}
+
+TEST(ByteInstructionReaderTest,
+     CopyFailsOnUnexpectedEofSeekingToReplaceOffset) {
+  PrematureEofReader source("hello", 100);
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = 10,
+       .bytes = "xx"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  ASSERT_TRUE(reader.Seek(10));
+  std::string out;
+  riegeli::StringWriter<> writer(&out);
+  EXPECT_FALSE(reader.Copy(2, writer));
+  EXPECT_THAT(reader.status(),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("Unexpected EOF while copying source data")));
+}
+
+TEST(ByteInstructionReaderTest, CopyFailsOnUnexpectedEofDuringSourceSeek) {
+  PrematureEofReader source("hello", 100);
+  ByteInstructionReader reader(&source, {});
+  ASSERT_TRUE(reader.Seek(20));
+  std::string out;
+  riegeli::StringWriter<> writer(&out);
+  EXPECT_FALSE(reader.Copy(5, writer));
+  EXPECT_THAT(reader.status(),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("Unexpected EOF while copying source data")));
+}
+
+TEST(ByteInstructionReaderTest, CopyPastEndCopiesAvailableAndStaysOk) {
+  riegeli::StringReader<> source("hello");
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 5,
+       .bytes = " world"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  std::string out;
+  riegeli::StringWriter<> writer(&out);
+  EXPECT_FALSE(reader.Copy(20, writer));
+  EXPECT_THAT(reader.status(), IsOk());
+  ASSERT_TRUE(writer.Close());
+  EXPECT_EQ(out, "hello world");
+}
+
+TEST(ByteInstructionReaderTest, CopyInstructionSegmentToClosedWriterFails) {
+  riegeli::StringReader<> source("world");
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 0,
+       .bytes = "hello "},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  std::string out;
+  riegeli::StringWriter<> writer(&out);
+  writer.Close();
+  EXPECT_FALSE(reader.Copy(6, writer));
+  EXPECT_THAT(reader.status(), IsOk());
+}
+
+TEST(ByteInstructionReaderTest,
+     IncrementalCopyAcrossReplaceSegmentOnNonRewindableSource) {
+  class NonRewindableSizedReader : public riegeli::Reader {
+   public:
+    explicit NonRewindableSizedReader(absl::string_view data) : data_(data) {}
+
+    bool SupportsSize() override { return true; }
+
+   protected:
+    bool PullSlow(size_t /*min_length*/,
+                  size_t /*recommended_length*/) override {
+      if (limit_pos() >= data_.size()) {
+        set_buffer();
+        return false;
+      }
+      const size_t pos = static_cast<size_t>(limit_pos());
+      set_buffer(data_.data() + pos, data_.size() - pos);
+      move_limit_pos(data_.size() - pos);
+      return true;
+    }
+
+    bool SeekSlow(riegeli::Position new_pos) override {
+      if (new_pos < pos()) return false;
+      const riegeli::Position clamped =
+          std::min<riegeli::Position>(new_pos, data_.size());
+      set_buffer();
+      set_limit_pos(clamped);
+      return new_pos <= data_.size();
+    }
+
+    std::optional<riegeli::Position> SizeImpl() override {
+      return data_.size();
+    }
+
+   private:
+    absl::string_view data_;
+  };
+
+  NonRewindableSizedReader source("hello world");
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = 0,
+       .bytes = "HELLO"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  ABSL_ASSERT_OK(reader.status());
+
+  std::string out;
+  riegeli::StringWriter<> writer(&out);
+  ASSERT_TRUE(reader.Copy(2, writer));
+  ASSERT_TRUE(reader.Copy(3, writer));
+  ASSERT_TRUE(reader.Copy(6, writer));
+  ASSERT_TRUE(writer.Close());
+  EXPECT_THAT(reader.status(), IsOk());
+  EXPECT_EQ(out, "HELLO world");
+}
+
+TEST(ByteInstructionReaderTest,
+     FailsOnVirtualPositionOverflowDuringRemainingSource) {
+  PrematureEofReader source("", std::numeric_limits<uint64_t>::max());
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 0,
+       .bytes = "a"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  EXPECT_THAT(reader.status(), StatusIs(absl::StatusCode::kResourceExhausted,
+                                        HasSubstr("Reader position overflow")));
+}
+
+TEST(ByteInstructionReaderTest,
+     FailsOnVirtualPositionOverflowDuringSourceCopy) {
+  PrematureEofReader source("", std::numeric_limits<uint64_t>::max());
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 0,
+       .bytes = "ab"},
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = std::numeric_limits<uint64_t>::max() - 1,
+       .bytes = "c"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  EXPECT_THAT(reader.status(), StatusIs(absl::StatusCode::kResourceExhausted,
+                                        HasSubstr("Reader position overflow")));
+}
+
+TEST(ByteInstructionReaderTest,
+     FailsOnVirtualPositionOverflowDuringInstructionSegment) {
+  PrematureEofReader source("", std::numeric_limits<uint64_t>::max());
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 0,
+       .bytes = "ab"},
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = std::numeric_limits<uint64_t>::max() - 2,
+       .bytes = "cde"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  EXPECT_THAT(reader.status(), StatusIs(absl::StatusCode::kResourceExhausted,
+                                        HasSubstr("Reader position overflow")));
+}
+
+TEST(ByteInstructionReaderTest,
+     FailsOnVirtualPositionOverflowDuringPastEofAppend) {
+  PrematureEofReader source("", std::numeric_limits<uint64_t>::max());
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = std::numeric_limits<uint64_t>::max(),
+       .bytes = "a"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  EXPECT_THAT(reader.status(), StatusIs(absl::StatusCode::kResourceExhausted,
+                                        HasSubstr("Reader position overflow")));
+}
+
+TEST(ByteInstructionReaderTest, AllowsExactMaxVirtualPosition) {
+  PrematureEofReader source("", std::numeric_limits<uint64_t>::max() - 3);
+  std::vector<ByteInstruction> instructions = {
+      {.operation = ByteInstruction::Operation::kInsert,
+       .offset = 0,
+       .bytes = "abc"},
+  };
+  ByteInstructionReader reader(&source, instructions);
+  ABSL_ASSERT_OK(reader.status());
+  EXPECT_EQ(reader.Size(), std::numeric_limits<uint64_t>::max());
 }
 
 TEST(ApplyByteInstructionsTracingTest, CopyRecordsSpanAndAttributes) {

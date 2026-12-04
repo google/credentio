@@ -65,6 +65,7 @@ cc_library(
     name = "assessor",
     hdrs = ["assessor.h"],
     deps = [
+        "@abseil-cpp//absl/strings:string_view",
         "@riegeli//riegeli/bytes:reader",
     ],
 )

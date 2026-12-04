@@ -20,12 +20,12 @@
 #include <string>
 #include <utility>
 
-#include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
 #include "bindings/validator.h"
+#include "formats/assessor.h"
 #include "formats/core_registry.h"
 #include "formats/extractor.h"
 #include "formats/format.h"
@@ -36,7 +36,6 @@
 #include "validator/manifest_store_validator_impl.h"
 #include "validator/result.h"
 #include "validator/validation_result_internal.h"
-#include "validator/validator_metrics.h"
 #include "validator/validator_options.h"
 
 namespace credentio {
@@ -46,7 +45,7 @@ absl::StatusOr<std::unique_ptr<ValidationResult>> FinalizePartialResult(
     std::unique_ptr<PartialValidationResultProto> partial_validation_result,
     riegeli::Reader& input, const Format& format,
     std::optional<absl::string_view> media_type,
-    ValidatorMetrics* absl_nullable metrics, std::string manifest_store_bytes) {
+    std::string manifest_store_bytes) {
   std::unique_ptr<ValidationResultProto> validation_result;
   if (partial_validation_result->has_hard_binding_uri()) {
     if (!input.Seek(0)) {
@@ -66,19 +65,8 @@ absl::StatusOr<std::unique_ptr<ValidationResult>> FinalizePartialResult(
     validation_result->set_media_type(*media_type);
   }
 
-  if (metrics != nullptr) {
-    metrics->RecordValidationResult(
-        media_type.has_value() ? *media_type : format.mime_types()[0],
-        *validation_result);
-  }
-
   return std::make_unique<ValidationResult>(std::move(validation_result),
                                             std::move(manifest_store_bytes));
-}
-
-ValidatorOptions OptionsWithoutMetrics(ValidatorOptions options) {
-  options.metrics = nullptr;
-  return options;
 }
 
 }  // namespace
@@ -99,6 +87,15 @@ absl::StatusOr<std::unique_ptr<ValidationResult>> AssetValidatorImpl::Validate(
                           format_registry_->GetFormat(*media_type, input));
   } else {
     ABSL_ASSIGN_OR_RETURN(format, format_registry_->GetFormat(input));
+    if (!input.Seek(0)) {
+      return absl::InternalError(
+          "Failed to seek to the beginning of the input.");
+    }
+    media_type = format->assessor()->DetermineMediaType(input);
+    if (!media_type.has_value()) {
+      return input.ok() ? absl::UnimplementedError("No applicable Format found")
+                        : input.status();
+    }
   }
 
   if (!input.Seek(0)) {
@@ -114,14 +111,12 @@ absl::StatusOr<std::unique_ptr<ValidationResult>> AssetValidatorImpl::Validate(
       manifest_store_validator_->Validate(manifest_str));
 
   return FinalizePartialResult(std::move(partial_validation_result), input,
-                               *format, media_type, options_.metrics,
-                               std::move(manifest_store));
+                               *format, media_type, std::move(manifest_store));
 }
 
 AssetValidatorImpl::AssetValidatorImpl(ValidatorOptions options)
-    : options_(options),
-      format_registry_(CreateCoreFormatRegistry()),
-      manifest_store_validator_(std::make_unique<ManifestStoreValidatorImpl>(
-          OptionsWithoutMetrics(std::move(options)))) {}
+    : format_registry_(CreateCoreFormatRegistry()),
+      manifest_store_validator_(
+          std::make_unique<ManifestStoreValidatorImpl>(std::move(options))) {}
 
 }  // namespace credentio

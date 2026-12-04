@@ -27,6 +27,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "constants/labels.h"
 #include "formats/asset_box.h"
 #include "formats/asset_byte_info.h"
@@ -35,6 +36,7 @@
 #include "formats/extractor_result.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "jumbf/test_utils.h"
 #include "riegeli/bytes/string_reader.h"
 #include "testing/jumbf_utils.h"
 #include "testing/test_string_utils.h"
@@ -61,6 +63,37 @@ using ::testing::HasSubstr;
 using ::testing::Optional;
 
 constexpr int64_t kMaxChunkBytes = 10 * 1024 * 1024;  // 2 MiB
+
+std::string ManifestStoreWithBoxes(absl::Span<const absl::string_view> boxes) {
+  return jumbf::EncodeSuperBox(kManifestStoreUuid, kManifestStoreLabel, boxes,
+                               /*requestable=*/true);
+}
+
+std::string ManifestStorePayload(absl::Span<const absl::string_view> contents) {
+  std::vector<std::string> boxes;
+  std::vector<absl::string_view> box_views;
+  boxes.reserve(contents.size());
+  box_views.reserve(contents.size());
+  for (absl::string_view content : contents) {
+    boxes.push_back(jumbf::EncodeCborBox(content));
+    box_views.push_back(boxes.back());
+  }
+  return ManifestStoreWithBoxes(box_views);
+}
+
+std::string UpdateManifestBox(absl::string_view label,
+                              absl::string_view content) {
+  return jumbf::EncodeSuperBox(kUpdateManifestUuid, label,
+                               {jumbf::EncodeCborBox(content)},
+                               /*requestable=*/true);
+}
+
+std::string StandardManifestBox(absl::string_view label,
+                                absl::string_view content) {
+  return jumbf::EncodeSuperBox(kStandardManifestUuid, label,
+                               {jumbf::EncodeCborBox(content)},
+                               /*requestable=*/true);
+}
 
 struct TestCase {
   std::string name;
@@ -279,7 +312,7 @@ INSTANTIATE_TEST_SUITE_P(
                 Box("ftyp", "isomisom"), C2paUuidBox("foo"),
                 C2paUuidBox("bar", "original"), Box("mdat", "media data")),
             .result = absl::NotFoundError(
-                "unsupported C2PA metadata purpose (original)"),
+                "manifest and original/update boxes cannot coexist"),
         },
         TestCase{
             .name = "ManifestAndUpdateCoexist",
@@ -288,7 +321,7 @@ INSTANTIATE_TEST_SUITE_P(
                              Box("mdat", "media data"),
                              Box("uuid", C2paBoxPayload("update", "bar"))),
             .result = absl::NotFoundError(
-                "unsupported C2PA metadata purpose (update)"),
+                "manifest and original/update boxes cannot coexist"),
         },
         TestCase{
             .name = "ManifestOriginalAndUpdateCoexist",
@@ -297,51 +330,186 @@ INSTANTIATE_TEST_SUITE_P(
                 C2paUuidBox("bar"), Box("mdat", "media data"),
                 Box("uuid", C2paBoxPayload("update", "baz"))),
             .result = absl::NotFoundError(
-                "unsupported C2PA metadata purpose (original)"),
+                "manifest and original/update boxes cannot coexist"),
         },
 
         // --- Original + update boxes. ---
         TestCase{
-            .name = "OriginalAndUpdateUnsupported",
+            .name = "OriginalAndUpdate",
             .contents = absl::StrCat(
-                Box("ftyp", "isomisom"), C2paUuidBox("orig", "original"),
+                Box("ftyp", "isomisom"),
+                C2paUuidBox(ManifestStorePayload({"orig"}), "original"),
                 Box("moov", "movie metadata"), Box("mdat", "media data"),
-                Box("uuid", C2paBoxPayload("update", "upd"))),
-            .result = absl::NotFoundError(
-                "unsupported C2PA metadata purpose (original)"),
+                Box("uuid",
+                    C2paBoxPayload("update",
+                                   ManifestStoreWithBoxes(
+                                       {UpdateManifestBox("upd", "upd")})))),
+            .result = ExtractorResult{.manifest_store = ManifestStoreWithBoxes(
+                                          {jumbf::EncodeCborBox("orig"),
+                                           UpdateManifestBox("upd", "upd")}),
+                                      .asset_byte_info =
+                                          {.manifest_store_box_location =
+                                               ByteRange{.offset = 16,
+                                                         .length = 95}}},
         },
         TestCase{
-            .name = "OriginalDirectlyFollowedByUpdateUnsupported",
-            .contents = absl::StrCat(C2paUuidBox("orig", "original"),
-                                     Box("uuid",
-                                         C2paBoxPayload("update", "upd"))),
-            .result = absl::NotFoundError(
-                "unsupported C2PA metadata purpose (original)"),
-        },
-        TestCase{
-            .name = "OriginalAndBigBoxUpdateUnsupported",
+            .name = "OriginalAndMultipleUpdateManifests",
             .contents = absl::StrCat(
-                Box("ftyp", "isomisom"), C2paUuidBox("orig", "original"),
+                Box("ftyp", "isomisom"),
+                C2paUuidBox(ManifestStorePayload({"orig"}), "original"),
                 Box("mdat", "media data"),
-                BigBox("uuid", C2paBoxPayload("update", "upd"))),
+                Box("uuid",
+                    C2paBoxPayload("update",
+                                   ManifestStoreWithBoxes(
+                                       {UpdateManifestBox("upd1", "upd1"),
+                                        UpdateManifestBox("upd2", "upd2")})))),
+            .result = ExtractorResult{.manifest_store = ManifestStoreWithBoxes(
+                                          {jumbf::EncodeCborBox("orig"),
+                                           UpdateManifestBox("upd1", "upd1"),
+                                           UpdateManifestBox("upd2", "upd2")}),
+                                      .asset_byte_info =
+                                          {.manifest_store_box_location =
+                                               ByteRange{.offset = 16,
+                                                         .length = 95}}},
+        },
+        TestCase{
+            .name = "OriginalDirectlyFollowedByUpdate",
+            .contents = absl::StrCat(
+                C2paUuidBox(ManifestStorePayload({"orig"}), "original"),
+                Box("uuid",
+                    C2paBoxPayload("update",
+                                   ManifestStoreWithBoxes(
+                                       {UpdateManifestBox("upd", "upd")})))),
+            .result = ExtractorResult{.manifest_store = ManifestStoreWithBoxes(
+                                          {jumbf::EncodeCborBox("orig"),
+                                           UpdateManifestBox("upd", "upd")}),
+                                      .asset_byte_info =
+                                          {.manifest_store_box_location =
+                                               ByteRange{
+                                                   .offset = 0, .length = 95}}},
+        },
+        TestCase{
+            .name = "OriginalAndBigBoxUpdate",
+            .contents = absl::StrCat(
+                Box("ftyp", "isomisom"),
+                C2paUuidBox(ManifestStorePayload({"orig"}), "original"),
+                Box("mdat", "media data"),
+                BigBox("uuid",
+                       C2paBoxPayload("update",
+                                      ManifestStoreWithBoxes(
+                                          {UpdateManifestBox("upd", "upd")})))),
+            .result = ExtractorResult{.manifest_store = ManifestStoreWithBoxes(
+                                          {jumbf::EncodeCborBox("orig"),
+                                           UpdateManifestBox("upd", "upd")}),
+                                      .asset_byte_info =
+                                          {.manifest_store_box_location =
+                                               ByteRange{.offset = 16,
+                                                         .length = 95}}},
+        },
+        TestCase{
+            .name = "UpdateContainsStandardManifest",
+            .contents = absl::StrCat(
+                Box("ftyp", "isomisom"),
+                C2paUuidBox(ManifestStorePayload({"orig"}), "original"),
+                Box("mdat", "media data"),
+                Box("uuid",
+                    C2paBoxPayload("update",
+                                   ManifestStoreWithBoxes(
+                                       {StandardManifestBox("std", "std")})))),
             .result = absl::NotFoundError(
-                "unsupported C2PA metadata purpose (original)"),
+                "update box must contain only update manifests"),
+        },
+        TestCase{
+            .name = "UpdateContainsNonSuperBox",
+            .contents = absl::StrCat(
+                Box("ftyp", "isomisom"),
+                C2paUuidBox(ManifestStorePayload({"orig"}), "original"),
+                Box("mdat", "media data"),
+                Box("uuid",
+                    C2paBoxPayload("update", ManifestStorePayload({"upd"})))),
+            .result = absl::NotFoundError(
+                "update box must contain only update manifests"),
+        },
+        TestCase{
+            .name = "UpdateContainsMixedManifests",
+            .contents = absl::StrCat(
+                Box("ftyp", "isomisom"),
+                C2paUuidBox(ManifestStorePayload({"orig"}), "original"),
+                Box("mdat", "media data"),
+                Box("uuid",
+                    C2paBoxPayload("update",
+                                   ManifestStoreWithBoxes(
+                                       {UpdateManifestBox("upd", "upd"),
+                                        StandardManifestBox("std", "std")})))),
+            .result = absl::NotFoundError(
+                "update box must contain only update manifests"),
+        },
+        TestCase{
+            .name = "EmptyOriginalPayload",
+            .contents = absl::StrCat(
+                Box("ftyp", "isomisom"), C2paUuidBox("", "original"),
+                Box("mdat", "media data"),
+                Box("uuid",
+                    C2paBoxPayload("update",
+                                   ManifestStoreWithBoxes(
+                                       {UpdateManifestBox("upd", "upd")})))),
+            .result = absl::NotFoundError("manifest store is empty"),
+        },
+        TestCase{
+            .name = "EmptyUpdatePayload",
+            .contents = absl::StrCat(Box("ftyp", "isomisom"),
+                                     C2paUuidBox(ManifestStorePayload({"orig"}),
+                                                 "original"),
+                                     Box("mdat", "media data"),
+                                     Box("uuid", C2paBoxPayload("update", ""))),
+            .result = absl::NotFoundError("update manifest store is empty"),
+        },
+        TestCase{
+            .name = "MalformedOriginalJumbf",
+            .contents = absl::StrCat(
+                Box("ftyp", "isomisom"), C2paUuidBox("not jumbf", "original"),
+                Box("mdat", "media data"),
+                Box("uuid",
+                    C2paBoxPayload("update",
+                                   ManifestStoreWithBoxes(
+                                       {UpdateManifestBox("upd", "upd")})))),
+            .result = absl::NotFoundError("cannot unwrap super box"),
+        },
+        TestCase{
+            .name = "MalformedUpdateJumbf",
+            .contents = absl::StrCat(
+                Box("ftyp", "isomisom"),
+                C2paUuidBox(ManifestStorePayload({"orig"}), "original"),
+                Box("mdat", "media data"),
+                Box("uuid", C2paBoxPayload("update", "not jumbf"))),
+            .result = absl::NotFoundError("cannot unwrap super box"),
+        },
+        TestCase{
+            .name = "MismatchedOriginalAndUpdateDescriptions",
+            .contents = absl::StrCat(
+                Box("ftyp", "isomisom"),
+                C2paUuidBox(ManifestStorePayload({"orig"}), "original"),
+                Box("mdat", "media data"),
+                Box("uuid", C2paBoxPayload(
+                                "update", jumbf::EncodeSuperBox(
+                                              kManifestStoreUuid, "other_label",
+                                              {UpdateManifestBox("upd", "upd")},
+                                              /*requestable=*/true)))),
+            .result = absl::NotFoundError("description boxes do not match"),
         },
         TestCase{
             .name = "OriginalWithoutUpdate",
             .contents = absl::StrCat(Box("ftyp", "isomisom"),
                                      C2paUuidBox("orig", "original"),
                                      Box("mdat", "media data")),
-            .result = absl::NotFoundError(
-                "unsupported C2PA metadata purpose (original)"),
+            .result = absl::NotFoundError("No manifest store found"),
         },
         TestCase{
             .name = "UpdateWithoutOriginal",
             .contents =
                 absl::StrCat(Box("ftyp", "isomisom"), Box("mdat", "media data"),
                              Box("uuid", C2paBoxPayload("update", "upd"))),
-            .result = absl::NotFoundError(
-                "unsupported C2PA metadata purpose (update)"),
+            .result = absl::NotFoundError("No manifest store found"),
         },
         TestCase{
             .name = "UpdateNotLastBox",
@@ -350,8 +518,7 @@ INSTANTIATE_TEST_SUITE_P(
                 Box("mdat", "media data"),
                 Box("uuid", C2paBoxPayload("update", "upd")),
                 Box("free", "padding")),
-            .result = absl::NotFoundError(
-                "unsupported C2PA metadata purpose (original)"),
+            .result = absl::NotFoundError("update is not the last box"),
         },
         TestCase{
             .name = "OriginalBeforeFtyp",
@@ -359,8 +526,7 @@ INSTANTIATE_TEST_SUITE_P(
                 absl::StrCat(C2paUuidBox("orig", "original"),
                              Box("ftyp", "isomisom"), Box("mdat", "media data"),
                              Box("uuid", C2paBoxPayload("update", "upd"))),
-            .result = absl::NotFoundError(
-                "unsupported C2PA metadata purpose (original)"),
+            .result = absl::NotFoundError("original resides before ftyp"),
         },
         TestCase{
             .name = "OriginalAfterMoov",
@@ -368,8 +534,7 @@ INSTANTIATE_TEST_SUITE_P(
                 Box("ftyp", "isomisom"), Box("moov", "movie metadata"),
                 Box("free", "padding"), C2paUuidBox("orig", "original"),
                 Box("uuid", C2paBoxPayload("update", "upd"))),
-            .result = absl::NotFoundError(
-                "unsupported C2PA metadata purpose (original)"),
+            .result = absl::NotFoundError("original resides after moov"),
         },
         TestCase{
             .name = "OriginalAfterMdat",
@@ -377,16 +542,14 @@ INSTANTIATE_TEST_SUITE_P(
                 absl::StrCat(Box("ftyp", "isomisom"), Box("mdat", "media data"),
                              C2paUuidBox("orig", "original"),
                              Box("uuid", C2paBoxPayload("update", "upd"))),
-            .result = absl::NotFoundError(
-                "unsupported C2PA metadata purpose (original)"),
+            .result = absl::NotFoundError("original resides after mdat"),
         },
         TestCase{
             .name = "MultipleOriginalBoxes",
             .contents = absl::StrCat(
                 C2paUuidBox("a", "original"), C2paUuidBox("b", "original"),
                 Box("uuid", C2paBoxPayload("update", "upd"))),
-            .result = absl::NotFoundError(
-                "unsupported C2PA metadata purpose (original)"),
+            .result = absl::NotFoundError("multiple original boxes found"),
         },
         TestCase{
             .name = "MultipleUpdateBoxes",
@@ -394,8 +557,7 @@ INSTANTIATE_TEST_SUITE_P(
                                      Box("uuid", C2paBoxPayload("update", "a")),
                                      Box("uuid",
                                          C2paBoxPayload("update", "b"))),
-            .result = absl::NotFoundError(
-                "unsupported C2PA metadata purpose (original)"),
+            .result = absl::NotFoundError("multiple update boxes found"),
         },
         TestCase{
             // Quoting

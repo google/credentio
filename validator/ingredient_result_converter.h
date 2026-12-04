@@ -34,7 +34,8 @@ class IngredientResultConverter {
  public:
   IngredientResultConverter() = default;
 
-  // The consumer is notified of every validated manifest and then of the
+  // The consumer is notified of every valid manifest (zero validation
+  // failures) reachable from a valid active manifest, and then of the
   // completed result, which is how callers add information the converter does
   // not derive itself, such as the digital source type.
   explicit IngredientResultConverter(std::unique_ptr<ManifestConsumer> consumer)

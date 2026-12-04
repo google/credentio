@@ -707,6 +707,72 @@ TEST(PdfExtractorTest, ExtractManifestStoreSucceedsWithMultipleManifestsInAf) {
   EXPECT_THAT(active_stream, HasSubstr(store2));
 }
 
+std::string MakeTestManifestStore(absl::string_view store_label,
+                                  absl::string_view manifest_label,
+                                  absl::string_view payload_data) {
+  SuperBoxBuilder manifest_builder(
+      kStandardManifestUuid,
+      DescriptionBoxOptions{.requestable_iff_label = true,
+                            .label = absl::Cord(manifest_label)});
+  ABSL_CHECK_OK(
+      manifest_builder.AddContent(kCborBoxType, absl::Cord(payload_data)));
+  absl::StatusOr<jumbf::BuiltSuperBox> manifest_box =
+      std::move(manifest_builder).Finalize();
+  ABSL_CHECK_OK(manifest_box);
+
+  SuperBoxBuilder store_builder(
+      kManifestStoreUuid,
+      DescriptionBoxOptions{.requestable_iff_label = true,
+                            .label = absl::Cord(store_label)});
+  ABSL_CHECK_OK(store_builder.AddChild(*std::move(manifest_box)));
+  absl::StatusOr<jumbf::BuiltSuperBox> store_box =
+      std::move(store_builder).Finalize();
+  ABSL_CHECK_OK(store_box);
+  return std::string(std::move(*store_box).AsCord());
+}
+
+TEST(PdfExtractorTest, ExtractManifestStoreFailsWithMalformedMultipleStores) {
+  std::string store1 =
+      MakeTestManifestStore(kManifestStoreLabel, "manifest_1", "data_1");
+  std::string pdf = MakeValidPdfWithMultipleManifests(store1, "not a jumbf");
+
+  riegeli::StringReader<> input(pdf);
+  PdfExtractor extractor;
+  EXPECT_THAT(extractor.ExtractManifestStore(input),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(PdfExtractorTest,
+     ExtractManifestStoreFailsWithMismatchedManifestStoreDescriptions) {
+  std::string store1 =
+      MakeTestManifestStore(kManifestStoreLabel, "manifest_1", "data_1");
+  std::string store2 = MakeTestManifestStore("other", "manifest_2", "data_2");
+  std::string pdf = MakeValidPdfWithMultipleManifests(store1, store2);
+
+  riegeli::StringReader<> input(pdf);
+  PdfExtractor extractor;
+  EXPECT_THAT(extractor.ExtractManifestStore(input),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("description boxes do not match")));
+}
+
+TEST(PdfExtractorTest,
+     ExtractManifestStoreFailsWithImplicitLengthMultipleStores) {
+  std::string store1 =
+      MakeTestManifestStore(kManifestStoreLabel, "manifest_1", "data_1");
+  std::string store2 =
+      MakeTestManifestStore(kManifestStoreLabel, "manifest_2", "data_2");
+  // Set LBox (first 4 bytes) to 0 to indicate implicit box length.
+  store2.replace(0, 4, 4, '\0');
+  std::string pdf = MakeValidPdfWithMultipleManifests(store1, store2);
+
+  riegeli::StringReader<> input(pdf);
+  PdfExtractor extractor;
+  EXPECT_THAT(
+      extractor.ExtractManifestStore(input),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("LBox is 0")));
+}
+
 TEST(PdfExtractorTest, ExtractBoxesUnimplemented) {
   riegeli::StringReader<> input("test_content");
   PdfExtractor extractor;

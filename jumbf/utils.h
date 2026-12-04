@@ -17,10 +17,12 @@
 #define THIRD_PARTY_CREDENTIO_JUMBF_UTILS_H_
 
 #include <cstdint>
+#include <string>
 
 #include "absl/status/statusor.h"
 #include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "jumbf/box.h"
 #include "uuid/uuid.h"
 
@@ -48,6 +50,12 @@ int GetContextBoxSize(const ContentBox& box);
 
 // Serializes a C2PA Salt Box ('c2sh') with the given salt payload.
 absl::StatusOr<absl::Cord> CreateC2paSaltBox(absl::string_view salt);
+
+// Merges the contents of one or more serialized JUMBF SuperBoxes into a single
+// serialized JUMBF SuperBox in the order received. All input SuperBoxes must
+// have matching DescriptionBoxes.
+absl::StatusOr<std::string> MergeSuperBoxes(
+    absl::Span<const absl::string_view> super_boxes);
 
 }  // namespace jumbf
 

@@ -186,6 +186,11 @@ absl::StatusOr<IlocBox> ParseIloc(riegeli::Reader& reader,
     if (!riegeli::ReadBigEndian<uint16_t>(reader, extent_count)) {
       return absl::DataLossError("Failed to read extent count");
     }
+    // ISO/IEC 14496-12 requires `extent_count` to be at least 1.
+    if (extent_count == 0) {
+      return absl::DataLossError(
+          absl::StrCat("iloc item ", item.item_id, " has no extents"));
+    }
 
     // With all extent fields absent, an extent occupies no bytes and refers to
     // the entire referenced container, so an item cannot be fragmented into
@@ -275,6 +280,10 @@ absl::Status SerializeIloc(const IlocBox& box, const BmffBoxHeader& header,
     ABSL_RETURN_IF_ERROR(
         WriteVariableSize(item.base_offset, box.base_offset_size, writer));
 
+    if (item.extents.empty()) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("iloc item ", item.item_id, " has no extents"));
+    }
     if (item.extents.size() > 0xffff) {
       return absl::InvalidArgumentError("Too many extents");
     }

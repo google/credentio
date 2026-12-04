@@ -109,12 +109,12 @@ class PngWriter {
              riegeli::Writer* absl_nonnull destination,
              OutputMetadata* absl_nullable output_metadata,
              AsyncContext context,
-             absl::AnyInvocable<void(absl::Status) &&> cb);
+             absl::AnyInvocable<void(absl::Status) &&> cb) const;
   // Blocking version. Blocks until the write completes.
   absl::Status Write(GenerateManifestStoreRequest request,
                      riegeli::Reader* absl_nonnull source,
                      riegeli::Writer* absl_nonnull destination,
-                     OutputMetadata* absl_nullable output_metadata);
+                     OutputMetadata* absl_nullable output_metadata) const;
 
  private:
   TracingManifestStoreGenerator generator_;

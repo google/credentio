@@ -30,6 +30,8 @@
 #include "constants/labels.h"
 #include "formats/bmff/box_header.h"
 #include "formats/byte_range.h"
+#include "jumbf/box.h"
+#include "jumbf/parse.h"
 #include "jumbf/utils.h"
 #include "riegeli/bytes/reader.h"
 
@@ -46,22 +48,93 @@ struct Result {
   std::string manifest;
 };
 
-// The first ftyp, moov and mdat boxes, and the C2PA manifest box, found among
-// the top-level boxes of a BMFF file.
+// The first ftyp, moov and mdat boxes, and the C2PA boxes of each purpose,
+// found among the top-level boxes of a BMFF file.
 struct BmffC2paBoxLocations {
   std::optional<BmffBoxHeader> ftyp_box;
   std::optional<BmffBoxHeader> moov_box;
   std::optional<BmffBoxHeader> mdat_box;
 
   std::optional<BmffBoxHeader> manifest;
+  std::optional<BmffBoxHeader> original;
+  std::optional<BmffBoxHeader> update;
 };
 
+// Validates that a "manifest" or "original" box is located after the `ftyp` box
+// and before the first `moov` and `mdat` boxes. All boxes are top-level boxes,
+// so they never overlap and comparing start offsets is sufficient.
+absl::Status ValidateManifestLocation(const BmffC2paBoxLocations& boxes,
+                                      const BmffBoxHeader& box) {
+  // Box must be after ftyp.
+  if (boxes.ftyp_box.has_value() && boxes.ftyp_box->start > box.start) {
+    return absl::NotFoundError(absl::StrCat(
+        "No manifest store found; ", box.purpose, " resides before ftyp"));
+  }
+  // Box must be before moov.
+  if (boxes.moov_box.has_value() && boxes.moov_box->start < box.start) {
+    return absl::NotFoundError(absl::StrCat(
+        "No manifest store found; ", box.purpose, " resides after moov"));
+  }
+  // Box must be before mdat.
+  if (boxes.mdat_box.has_value() && boxes.mdat_box->start < box.start) {
+    return absl::NotFoundError(absl::StrCat(
+        "No manifest store found; ", box.purpose, " resides after mdat"));
+  }
+  return absl::OkStatus();
+}
+
+// Validates that an "update" box is the last box before `end_offset`.
+absl::Status ValidateUpdateLocation(const BmffBoxHeader& box,
+                                    uint64_t end_offset) {
+  if ((box.start + box.box_size) != end_offset) {
+    return absl::NotFoundError(
+        "No manifest store found; update is not the last box");
+  }
+  return absl::OkStatus();
+}
+
+// Validates that an "update" C2PA box payload is a JUMBF SuperBox containing
+// only update manifest SuperBoxes (`kUpdateManifestUuid`), per C2PA 2.4
+// Section A.5.3.
+absl::Status ValidateUpdateManifests(absl::string_view update_payload) {
+  absl::string_view view = update_payload;
+  absl::StatusOr<jumbf::SuperBox> update_store = jumbf::ConsumeSuperBox(
+      &view, /*recursion_limit=*/1, /*allow_implicit_length=*/false);
+  if (!update_store.ok()) {
+    return absl::NotFoundError(
+        absl::StrCat("No manifest store found; failed to parse update box: ",
+                     update_store.status().message()));
+  }
+  if (update_store->contents.empty()) {
+    return absl::NotFoundError(
+        "No manifest store found; update manifest store is empty");
+  }
+  for (const jumbf::ContentBox& child : update_store->contents) {
+    if (!child.Holds<jumbf::SuperBox>() ||
+        child.Get<jumbf::SuperBox>().description.type_uuid !=
+            kUpdateManifestUuid) {
+      return absl::NotFoundError(
+          "No manifest store found; update box must contain only update "
+          "manifests");
+    }
+  }
+  return absl::OkStatus();
+}
+
+// Reads the payload of a "manifest", "original" or "update" C2PA box. Each of
+// these boxes is laid out as:
+//   [header][version/flags][purpose\0][merkle_offset][payload]
+// where `merkle_offset` is 8 bytes, and is absent for "update" boxes.
+// `box` must have been validated to lie within the input.
 absl::StatusOr<std::string> ReadC2paBoxPayload(riegeli::Reader& input,
                                                const BmffBoxHeader& box) {
   const uint64_t box_end = box.start + box.box_size;
+  // Unlike other C2PA boxes, "update" boxes have no merkle offset field.
+  const uint64_t merkle_offset_size =
+      box.purpose == "update" ? 0 : kMerkleOffsetSize;
   const uint64_t payload_start =
       box.start + box.header_size + box.version_and_flags_size +
-      box.purpose.size() + kNullTerminatorSize + kMerkleOffsetSize;
+      box.purpose.size() + kNullTerminatorSize + merkle_offset_size;
   // Guard against boxes too small to hold the purpose and merkle offset, which
   // would otherwise underflow `payload_size` below.
   if (payload_start > box_end) {
@@ -131,9 +204,19 @@ absl::Status RecordHeadersForC2pa(const BmffBoxHeader& header,
       c2pa_boxes.manifest = header;
       return absl::OkStatus();
     }
-    if (header.purpose == "original" || header.purpose == "update") {
-      return absl::InvalidArgumentError(absl::Substitute(
-          "unsupported C2PA metadata purpose ($0)", header.purpose));
+    if (header.purpose == "original") {
+      if (c2pa_boxes.original.has_value()) {
+        return absl::NotFoundError("multiple original boxes found");
+      }
+      c2pa_boxes.original = header;
+      return absl::OkStatus();
+    }
+    if (header.purpose == "update") {
+      if (c2pa_boxes.update.has_value()) {
+        return absl::NotFoundError("multiple update boxes found");
+      }
+      c2pa_boxes.update = header;
+      return absl::OkStatus();
     }
     return absl::OkStatus();
   }
@@ -142,38 +225,61 @@ absl::Status RecordHeadersForC2pa(const BmffBoxHeader& header,
 }
 
 absl::StatusOr<Result> ValidateLocationAndExtractManifest(
-    riegeli::Reader& input, const BmffC2paBoxLocations& c2pa_boxes) {
-  if (!c2pa_boxes.manifest.has_value()) {
+    riegeli::Reader& input, const BmffC2paBoxLocations& c2pa_boxes,
+    uint64_t end_offset) {
+  if (!c2pa_boxes.manifest.has_value() && !c2pa_boxes.original.has_value() &&
+      !c2pa_boxes.update.has_value()) {
     return absl::NotFoundError("No manifest store found");
   }
 
-  // Box must be after ftyp.
-  if (c2pa_boxes.ftyp_box.has_value() &&
-      c2pa_boxes.ftyp_box->start > c2pa_boxes.manifest->start) {
+  if (c2pa_boxes.manifest.has_value() &&
+      (c2pa_boxes.original.has_value() || c2pa_boxes.update.has_value())) {
     return absl::NotFoundError(
-        "No manifest store found; manifest resides before ftyp");
-  }
-  // Box must be before moov.
-  if (c2pa_boxes.moov_box.has_value() &&
-      c2pa_boxes.moov_box->start < c2pa_boxes.manifest->start) {
-    return absl::NotFoundError(
-        "No manifest store found; manifest resides after moov");
-  }
-  // Box must be before mdat.
-  if (c2pa_boxes.mdat_box.has_value() &&
-      c2pa_boxes.mdat_box->start < c2pa_boxes.manifest->start) {
-    return absl::NotFoundError(
-        "No manifest store found; manifest resides after mdat");
+        "No manifest store found; manifest and original/update boxes cannot "
+        "coexist");
   }
 
-  ABSL_ASSIGN_OR_RETURN(auto manifest,
-                        ReadC2paBoxPayload(input, *c2pa_boxes.manifest));
+  if (!c2pa_boxes.manifest.has_value() &&
+      (c2pa_boxes.original.has_value() != c2pa_boxes.update.has_value())) {
+    return absl::NotFoundError(
+        "No manifest store found; original and update boxes must coexist");
+  }
+
+  const BmffBoxHeader& manifest_box = c2pa_boxes.manifest.has_value()
+                                          ? *c2pa_boxes.manifest
+                                          : *c2pa_boxes.original;
+
+  ABSL_RETURN_IF_ERROR(ValidateManifestLocation(c2pa_boxes, manifest_box));
+
+  ABSL_ASSIGN_OR_RETURN(auto manifest, ReadC2paBoxPayload(input, manifest_box));
   if (manifest.empty()) {
     return absl::NotFoundError(
         "No manifest store found; manifest store is empty");
   }
-  return Result{.location = {.offset = c2pa_boxes.manifest->start,
-                             .length = c2pa_boxes.manifest->box_size},
+
+  if (c2pa_boxes.update.has_value()) {
+    ABSL_RETURN_IF_ERROR(
+        ValidateUpdateLocation(*c2pa_boxes.update, end_offset));
+
+    ABSL_ASSIGN_OR_RETURN(auto update,
+                          ReadC2paBoxPayload(input, *c2pa_boxes.update));
+    if (update.empty()) {
+      return absl::NotFoundError(
+          "No manifest store found; update manifest store is empty");
+    }
+    ABSL_RETURN_IF_ERROR(ValidateUpdateManifests(update));
+    auto merged_manifest = jumbf::MergeSuperBoxes({manifest, update});
+    if (!merged_manifest.ok()) {
+      return absl::NotFoundError(
+          absl::StrCat("No manifest store found; failed to merge manifest and "
+                       "update boxes: ",
+                       merged_manifest.status().message()));
+    }
+    manifest = std::move(*merged_manifest);
+  }
+
+  return Result{.location = {.offset = manifest_box.start,
+                             .length = manifest_box.box_size},
                 .manifest = std::move(manifest)};
 }
 
@@ -198,7 +304,7 @@ absl::StatusOr<Result> ExtractManifest(riegeli::Reader& input) {
         absl::StrCat("No manifest store found; ", status.message()));
   }
 
-  return ValidateLocationAndExtractManifest(input, c2pa_boxes);
+  return ValidateLocationAndExtractManifest(input, c2pa_boxes, input.pos());
 }
 
 }  // namespace

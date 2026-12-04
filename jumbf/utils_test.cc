@@ -68,6 +68,8 @@ using ::testing::HasSubstr;
 inline constexpr uint32_t kUnknownBoxType = 0x1111'1111;
 inline constexpr credentio::Uuid kUuid1(
     credentio::Uuid::FromStringOrDie("11111111-1111-1111-1111-111111111111"));
+inline constexpr credentio::Uuid kUuid2(
+    credentio::Uuid::FromStringOrDie("22222222-2222-2222-2222-222222222222"));
 inline constexpr absl::uint128 kUuid1_uint128 =
     absl::MakeUint128(0x1111111111111111, 0x1111111111111111);
 inline constexpr absl::uint128 kUuid2_uint128 =
@@ -451,6 +453,112 @@ TEST(UtilsTest, CreateC2paSaltBox) {
   EXPECT_EQ(lbox, 8 + kSalt.size());
   EXPECT_EQ(tbox, kC2paSaltBoxType);
   EXPECT_EQ(sv.substr(8), kSalt);
+}
+
+TEST(MergeSuperBoxesTest, EmptyInputFails) {
+  EXPECT_THAT(MergeSuperBoxes({}), StatusIs(absl::StatusCode::kInvalidArgument,
+                                            HasSubstr("empty list")));
+}
+
+TEST(MergeSuperBoxesTest, SingleSuperBoxReturnedUnchanged) {
+  std::string content = EncodeCborBox("payload_1");
+  std::string box =
+      EncodeSuperBox(kUuid1, "c2pa", {content}, /*requestable=*/true);
+
+  EXPECT_THAT(MergeSuperBoxes({box}), IsOkAndHolds(box));
+}
+
+TEST(MergeSuperBoxesTest, MergesContentsInOrderReceived) {
+  std::string content_1 = EncodeCborBox("payload_1");
+  std::string content_2 = EncodeCborBox("payload_2");
+  std::string content_3 = EncodeCborBox("payload_3");
+  std::string content_4 = EncodeCborBox("payload_4");
+
+  std::string box_1 = EncodeSuperBox(kUuid1, "c2pa", {content_1, content_2},
+                                     /*requestable=*/true);
+  std::string box_2 =
+      EncodeSuperBox(kUuid1, "c2pa", {content_3}, /*requestable=*/true);
+  std::string box_3 =
+      EncodeSuperBox(kUuid1, "c2pa", {content_4}, /*requestable=*/true);
+
+  std::string expected = EncodeSuperBox(
+      kUuid1, "c2pa", {content_1, content_2, content_3, content_4},
+      /*requestable=*/true);
+
+  EXPECT_THAT(MergeSuperBoxes({box_1, box_2, box_3}), IsOkAndHolds(expected));
+}
+
+TEST(MergeSuperBoxesTest, MergesNestedSuperBoxesInOrderReceived) {
+  std::string child_1 = EncodeSuperBox(
+      kUuid2, "manifest_1", {EncodeCborBox("data_1")}, /*requestable=*/true);
+  std::string child_2 = EncodeSuperBox(
+      kUuid2, "manifest_2", {EncodeCborBox("data_2")}, /*requestable=*/true);
+
+  std::string store_1 =
+      EncodeSuperBox(kUuid1, "c2pa", {child_1}, /*requestable=*/true);
+  std::string store_2 =
+      EncodeSuperBox(kUuid1, "c2pa", {child_2}, /*requestable=*/true);
+
+  std::string expected =
+      EncodeSuperBox(kUuid1, "c2pa", {child_1, child_2}, /*requestable=*/true);
+
+  EXPECT_THAT(MergeSuperBoxes({store_1, store_2}), IsOkAndHolds(expected));
+}
+
+TEST(MergeSuperBoxesTest, MismatchedDescriptionUuidFails) {
+  std::string box_1 = EncodeSuperBox(
+      kUuid1, "c2pa", {EncodeCborBox("payload_1")}, /*requestable=*/true);
+  std::string box_2 = EncodeSuperBox(
+      kUuid2, "c2pa", {EncodeCborBox("payload_2")}, /*requestable=*/true);
+
+  EXPECT_THAT(MergeSuperBoxes({box_1, box_2}),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("description boxes do not match")));
+}
+
+TEST(MergeSuperBoxesTest, MismatchedDescriptionLabelFails) {
+  std::string box_1 = EncodeSuperBox(
+      kUuid1, "c2pa", {EncodeCborBox("payload_1")}, /*requestable=*/true);
+  std::string box_2 = EncodeSuperBox(
+      kUuid1, "other", {EncodeCborBox("payload_2")}, /*requestable=*/true);
+
+  EXPECT_THAT(MergeSuperBoxes({box_1, box_2}),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("description boxes do not match")));
+}
+
+TEST(MergeSuperBoxesTest, MismatchedDescriptionRequestableFails) {
+  std::string box_1 = EncodeSuperBox(
+      kUuid1, "c2pa", {EncodeCborBox("payload_1")}, /*requestable=*/true);
+  std::string box_2 = EncodeSuperBox(
+      kUuid1, "c2pa", {EncodeCborBox("payload_2")}, /*requestable=*/false);
+
+  EXPECT_THAT(MergeSuperBoxes({box_1, box_2}),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("description boxes do not match")));
+}
+
+TEST(MergeSuperBoxesTest, TrailingBytesAfterSuperBoxIgnored) {
+  std::string content_1 = EncodeCborBox("payload_1");
+  std::string content_2 = EncodeCborBox("payload_2");
+  std::string box_1 = EncodeSuperBox(kUuid1, "c2pa", {content_1},
+                                     /*requestable=*/true);
+  std::string box_2_with_trailing =
+      EncodeSuperBox(kUuid1, "c2pa", {content_2}, /*requestable=*/true) +
+      std::string(16, '\0');
+
+  std::string expected = EncodeSuperBox(kUuid1, "c2pa", {content_1, content_2},
+                                        /*requestable=*/true);
+
+  EXPECT_THAT(MergeSuperBoxes({box_1, box_2_with_trailing}),
+              IsOkAndHolds(expected));
+}
+
+TEST(MergeSuperBoxesTest, MalformedSuperBoxFails) {
+  std::string valid_box = EncodeSuperBox(
+      kUuid1, "c2pa", {EncodeCborBox("payload_1")}, /*requestable=*/true);
+
+  EXPECT_FALSE(MergeSuperBoxes({valid_box, "not a jumbf box"}).ok());
 }
 
 }  // namespace

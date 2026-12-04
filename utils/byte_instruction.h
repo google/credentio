@@ -16,14 +16,20 @@
 #ifndef THIRD_PARTY_CREDENTIO_UTILS_BYTE_INSTRUCTION_H_
 #define THIRD_PARTY_CREDENTIO_UTILS_BYTE_INSTRUCTION_H_
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "async/async_context.h"
+#include "riegeli/base/types.h"
+#include "riegeli/bytes/pullable_reader.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
 
@@ -81,6 +87,63 @@ absl::Status ApplyByteInstructions(
 uint64_t CalculateBytesWritten(
     absl::Span<const ByteInstruction> byte_instructions, uint64_t file_size,
     bool is_copy);
+
+// Sorts byte instructions in ascending offset order, placing `kInsert`
+// instructions before `kReplace` instructions when they share the same offset.
+void SortByteInstructions(std::vector<ByteInstruction>& byte_instructions);
+
+// A `riegeli::Reader` that provides a read-only virtual view of applying
+// `instructions` to `source`, yielding the same byte stream that
+// `ApplyByteInstructions(source, instructions, destination)` would write
+// without mutating `source` or copying the asset.
+//
+// Both `source` and the underlying `ByteInstruction`s (along with their `bytes`
+// strings) must outlive the `ByteInstructionReader`.
+class ByteInstructionReader : public riegeli::PullableReader {
+ public:
+  ByteInstructionReader(riegeli::Reader* absl_nonnull source
+                            ABSL_ATTRIBUTE_LIFETIME_BOUND,
+                        absl::Span<const ByteInstruction> instructions
+                            ABSL_ATTRIBUTE_LIFETIME_BOUND);
+
+  ByteInstructionReader(ByteInstructionReader&&) = default;
+  ByteInstructionReader& operator=(ByteInstructionReader&&) = default;
+
+  bool SupportsRandomAccess() override {
+    return source_ != nullptr && source_->SupportsRandomAccess();
+  }
+  bool SupportsRewind() override {
+    return source_ != nullptr && source_->SupportsRewind();
+  }
+  bool SupportsSize() override { return true; }
+
+ protected:
+  bool PullBehindScratch(size_t recommended_length) override;
+  bool CopyBehindScratch(riegeli::Position length,
+                         riegeli::Writer& dest) override;
+  bool SeekBehindScratch(riegeli::Position new_pos) override;
+  std::optional<riegeli::Position> SizeImpl() override;
+
+ private:
+  struct Segment {
+    uint64_t virtual_offset = 0;
+    uint64_t length = 0;
+    // For source segments (`bytes.data() == nullptr`), the starting offset in
+    // `source_`.
+    uint64_t source_offset = 0;
+    // For `kReplace` instruction segments, the range in `source_` that was
+    // replaced and should be verified as skippable.
+    uint64_t source_skip_offset = 0;
+    uint64_t source_skip_length = 0;
+    // Non-null data pointer when this segment is backed by instruction bytes.
+    absl::string_view bytes;
+  };
+
+  riegeli::Reader* source_ = nullptr;
+  std::vector<Segment> segments_;
+  size_t segment_index_ = 0;
+  uint64_t total_size_ = 0;
+};
 
 }  // namespace credentio
 

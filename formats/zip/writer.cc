@@ -35,9 +35,9 @@
 
 namespace credentio {
 
-absl::Status ZipWriter::Write(GenerateManifestStoreRequest& request,
+absl::Status ZipWriter::Write(GenerateManifestStoreRequest request,
                               riegeli::Reader* absl_nonnull source,
-                              riegeli::Writer* absl_nonnull destination) {
+                              riegeli::Writer* absl_nonnull destination) const {
   if (request.has_hard_binding()) {
     return absl::InvalidArgumentError(
         "request must not include `hard_binding` (binding is computed by "

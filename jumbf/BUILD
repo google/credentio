@@ -165,7 +165,10 @@ cc_library(
     hdrs = ["utils.h"],
     deps = [
         ":box",
+        ":box_builder",
         ":constants",
+        ":encode_params",
+        ":parse",
         "//jumbf/internal:encode",
         "//jumbf/internal:serialization_utils",
         "//uuid",
@@ -176,6 +179,7 @@ cc_library(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/types:span",
         "@riegeli//riegeli/bytes:cord_backward_writer",
     ],
 )

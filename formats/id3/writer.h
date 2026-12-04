@@ -40,7 +40,7 @@ class Id3Writer {
   // same underlying data. The request must not include `hard_binding`.
   absl::Status Write(GenerateManifestStoreRequest request,
                      riegeli::Reader* absl_nonnull source,
-                     riegeli::Writer* absl_nonnull destination);
+                     riegeli::Writer* absl_nonnull destination) const;
 
  private:
   const ManifestStoreGenerator& generator_;

@@ -18,6 +18,8 @@
 #include <sys/types.h>
 
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <utility>
 #include <variant>
 
@@ -28,10 +30,14 @@
 #include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
 #include "absl/strings/strip.h"
+#include "absl/types/span.h"
 #include "jumbf/box.h"
+#include "jumbf/box_builder.h"
 #include "jumbf/constants.h"
+#include "jumbf/encode_params.h"
 #include "jumbf/internal/encode.h"
 #include "jumbf/internal/serialization_utils.h"
+#include "jumbf/parse.h"
 #include "riegeli/bytes/cord_backward_writer.h"
 #include "uuid/uuid.h"
 
@@ -153,6 +159,55 @@ absl::StatusOr<absl::Cord> CreateC2paSaltBox(absl::string_view salt) {
     return writer.status();
   }
   return std::move(writer.dest());
+}
+
+absl::StatusOr<std::string> MergeSuperBoxes(
+    absl::Span<const absl::string_view> super_boxes) {
+  if (super_boxes.empty()) {
+    return absl::InvalidArgumentError(
+        "cannot merge an empty list of JUMBF superboxes");
+  }
+
+  std::optional<DescriptionBox> expected_description;
+  std::optional<SuperBoxBuilder> builder;
+
+  for (auto box_it = super_boxes.rbegin(); box_it != super_boxes.rend();
+       ++box_it) {
+    absl::string_view view = *box_it;
+    ABSL_ASSIGN_OR_RETURN(SuperBox super_box,
+                          ConsumeSuperBox(&view, /*recursion_limit=*/0,
+                                          /*allow_implicit_length=*/false));
+
+    const DescriptionBox& desc = super_box.description;
+    if (!expected_description.has_value()) {
+      if (desc.id.has_value() || desc.unvalidated_hash.has_value() ||
+          !desc.private_content.empty()) {
+        return absl::InvalidArgumentError(
+            "unsupported JUMBF description box fields in MergeSuperBoxes");
+      }
+      if (super_boxes.size() == 1) {
+        return std::string(super_box.raw_bytes);
+      }
+      DescriptionBoxOptions options{.requestable_iff_label = desc.requestable};
+      if (desc.label.has_value()) {
+        options.label = absl::Cord(*desc.label);
+      }
+      builder.emplace(desc.type_uuid, std::move(options));
+      expected_description = desc;
+    } else if (desc != *expected_description) {
+      return absl::InvalidArgumentError(
+          "JUMBF superbox description boxes do not match");
+    }
+
+    for (auto content_it = super_box.contents.rbegin();
+         content_it != super_box.contents.rend(); ++content_it) {
+      ABSL_RETURN_IF_ERROR(
+          builder->AddChild(absl::Cord(content_it->raw_bytes)));
+    }
+  }
+
+  ABSL_ASSIGN_OR_RETURN(BuiltSuperBox merged, std::move(*builder).Finalize());
+  return std::string(std::move(merged).AsCord());
 }
 
 }  // namespace jumbf

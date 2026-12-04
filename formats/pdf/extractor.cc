@@ -29,7 +29,6 @@
 #include "constants/labels.h"
 #include "formats/byte_range.h"
 #include "formats/pdf/constants.h"
-#include "formats/pdf/manifest_store_merger.h"
 #include "formats/pdf/objects.h"
 #include "formats/pdf/reader.h"
 #include "jumbf/utils.h"
@@ -286,13 +285,17 @@ absl::StatusOr<C2paManifestStore> ExtractManifestStoreInternal(
     return absl::NotFoundError("No manifest store found.");
   }
 
+  if (found_manifest_stores.size() == 1) {
+    return std::move(found_manifest_stores.front());
+  }
+
   std::vector<absl::string_view> store_contents;
   store_contents.reserve(found_manifest_stores.size());
   for (const auto& store : found_manifest_stores) {
     store_contents.push_back(store.content);
   }
   ABSL_ASSIGN_OR_RETURN(std::string merged,
-                        MergeManifestStores(store_contents));
+                        jumbf::MergeSuperBoxes(store_contents));
 
   return C2paManifestStore{
       .location = found_manifest_stores.back().location,

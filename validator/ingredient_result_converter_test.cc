@@ -24,14 +24,9 @@
 #include "absl/status/status_matchers.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "proto/actions_assertion.pb.h"
-#include "proto/assertion.pb.h"
-#include "proto/generator_info.pb.h"
-#include "proto/hashed_uri.pb.h"
 #include "proto/ingredient_assertion.pb.h"
 #include "proto/ingredient_validation_result.pb.h"
 #include "proto/manifest.pb.h"
-#include "proto/signature_info.pb.h"
 #include "proto/validation_result.pb.h"
 #include "proto/validation_status.pb.h"
 #include "testing/proto_test_utils.h"
@@ -46,6 +41,7 @@ using ::absl_testing::StatusIs;
 using ::credentio_testing::EqualsProto;
 using ::credentio_testing::ParseTextProtoOrDie;
 using ::testing::ElementsAre;
+using ::testing::IsEmpty;
 
 TEST(IngredientResultTest, Accessors) {
   auto proto = std::make_unique<IngredientValidationResultProto>();
@@ -672,11 +668,35 @@ class RecordingConsumer : public ManifestConsumer {
   std::vector<bool> active_manifest_labels_;
 };
 
-TEST(IngredientResultConverterTest, ConvertNotifiesTheConsumerOfEveryManifest) {
+TEST(IngredientResultConverterTest,
+     ConvertNotifiesConsumerOfValidReachableManifests) {
   ValidationResultProto input = ParseTextProtoOrDie(R"pb(
-    active_manifest { label: "urn:c2pa:active" }
-    ingredient_manifests { label: "urn:c2pa:first" }
+    active_manifest {
+      label: "urn:c2pa:active"
+      assertions {
+        label: "c2pa.ingredient.v3"
+        ingredient_v3 {
+          active_manifest { url: "self#jumbf=/c2pa/urn:c2pa:first" }
+        }
+      }
+      assertions {
+        label: "c2pa.ingredient.v3__1"
+        ingredient_v3 {
+          active_manifest { url: "self#jumbf=/c2pa/urn:c2pa:second" }
+        }
+      }
+    }
+    ingredient_manifests {
+      label: "urn:c2pa:first"
+      assertions {
+        label: "c2pa.ingredient.v3"
+        ingredient_v3 {
+          active_manifest { url: "self#jumbf=/c2pa/urn:c2pa:third" }
+        }
+      }
+    }
     ingredient_manifests { label: "urn:c2pa:second" }
+    ingredient_manifests { label: "urn:c2pa:third" }
   )pb");
   auto consumer = std::make_unique<RecordingConsumer>();
   RecordingConsumer* consumer_ptr = consumer.get();
@@ -686,13 +706,166 @@ TEST(IngredientResultConverterTest, ConvertNotifiesTheConsumerOfEveryManifest) {
   auto result = converter.Convert(ValidationResult(std::move(input), ""));
   ABSL_ASSERT_OK(result);
 
-  EXPECT_THAT(
-      consumer_ptr->labels(),
-      ElementsAre("urn:c2pa:active", "urn:c2pa:first", "urn:c2pa:second"));
+  EXPECT_THAT(consumer_ptr->labels(),
+              ElementsAre("urn:c2pa:active", "urn:c2pa:first",
+                          "urn:c2pa:second", "urn:c2pa:third"));
   EXPECT_THAT(consumer_ptr->active_manifest_labels(),
-              ElementsAre(true, false, false));
+              ElementsAre(true, false, false, false));
   EXPECT_EQ((*result)->proto().digital_source_type(),
             "test://digital-source-type");
+}
+
+TEST(IngredientResultConverterTest,
+     ConvertSkipsConsumerManifestsWhenActiveManifestMissing) {
+  ValidationResultProto input = ParseTextProtoOrDie(R"pb(
+    ingredient_manifests { label: "urn:c2pa:orphan" }
+  )pb");
+  auto consumer = std::make_unique<RecordingConsumer>();
+  RecordingConsumer* consumer_ptr = consumer.get();
+  IngredientResultConverter converter(std::move(consumer));
+
+  auto result = converter.Convert(ValidationResult(std::move(input), ""));
+  ABSL_ASSERT_OK(result);
+
+  EXPECT_THAT(consumer_ptr->labels(), IsEmpty());
+  EXPECT_EQ((*result)->proto().digital_source_type(),
+            "test://digital-source-type");
+}
+
+TEST(IngredientResultConverterTest,
+     ConvertSkipsConsumerManifestsWhenActiveManifestFails) {
+  ValidationResultProto input = ParseTextProtoOrDie(R"pb(
+    active_manifest {
+      label: "urn:c2pa:active"
+      assertions {
+        label: "c2pa.ingredient.v3"
+        ingredient_v3 {
+          active_manifest { url: "self#jumbf=/c2pa/urn:c2pa:valid" }
+        }
+      }
+      validation { failures { code: "assertion.dataHash.mismatch" } }
+    }
+    ingredient_manifests { label: "urn:c2pa:valid" }
+  )pb");
+  auto consumer = std::make_unique<RecordingConsumer>();
+  RecordingConsumer* consumer_ptr = consumer.get();
+  IngredientResultConverter converter(std::move(consumer));
+
+  auto result = converter.Convert(ValidationResult(std::move(input), ""));
+  ABSL_ASSERT_OK(result);
+
+  EXPECT_THAT(consumer_ptr->labels(), IsEmpty());
+  EXPECT_EQ((*result)->proto().digital_source_type(),
+            "test://digital-source-type");
+}
+
+TEST(IngredientResultConverterTest,
+     ConvertSkipsFailedAndUnreachableIngredients) {
+  ValidationResultProto input = ParseTextProtoOrDie(R"pb(
+    active_manifest {
+      label: "urn:c2pa:active"
+      assertions {
+        label: "c2pa.ingredient.v3"
+        ingredient_v3 {
+          active_manifest { url: "self#jumbf=/c2pa/urn:c2pa:failed-branch" }
+        }
+      }
+      assertions {
+        label: "c2pa.ingredient.v3__1"
+        ingredient_v3 {
+          active_manifest { url: "self#jumbf=/c2pa/urn:c2pa:valid-branch" }
+        }
+      }
+      assertions {
+        label: "c2pa.ingredient.v3__2"
+        ingredient_v3 {
+          active_manifest {
+            url: "self#jumbf=/c2pa/urn:c2pa:unreferenced/c2pa.assertions/foo"
+          }
+        }
+      }
+    }
+    ingredient_manifests {
+      label: "urn:c2pa:failed-branch"
+      assertions {
+        label: "c2pa.ingredient.v3"
+        ingredient_v3 {
+          active_manifest { url: "self#jumbf=/c2pa/urn:c2pa:blocked" }
+        }
+      }
+      assertions {
+        label: "c2pa.ingredient.v3__1"
+        ingredient_v3 {
+          active_manifest { url: "self#jumbf=/c2pa/urn:c2pa:shared" }
+        }
+      }
+      validation { failures { code: "assertion.hashedURI.mismatch" } }
+    }
+    ingredient_manifests {
+      label: "urn:c2pa:valid-branch"
+      assertions {
+        label: "c2pa.ingredient.v3"
+        ingredient_v3 {
+          active_manifest { url: "self#jumbf=/c2pa/urn:c2pa:shared" }
+        }
+      }
+    }
+    ingredient_manifests { label: "urn:c2pa:blocked" }
+    ingredient_manifests { label: "urn:c2pa:shared" }
+    ingredient_manifests { label: "urn:c2pa:unreferenced" }
+  )pb");
+  auto consumer = std::make_unique<RecordingConsumer>();
+  RecordingConsumer* consumer_ptr = consumer.get();
+  IngredientResultConverter converter(std::move(consumer));
+
+  auto result = converter.Convert(ValidationResult(std::move(input), ""));
+  ABSL_ASSERT_OK(result);
+
+  EXPECT_THAT(consumer_ptr->labels(),
+              ElementsAre("urn:c2pa:active", "urn:c2pa:valid-branch",
+                          "urn:c2pa:shared"));
+  EXPECT_THAT(consumer_ptr->active_manifest_labels(),
+              ElementsAre(true, false, false));
+}
+
+TEST(IngredientResultConverterTest,
+     ConvertHandlesIngredientCycleWithoutLooping) {
+  ValidationResultProto input = ParseTextProtoOrDie(R"pb(
+    active_manifest {
+      label: "urn:c2pa:active"
+      assertions {
+        label: "c2pa.ingredient.v3"
+        ingredient_v3 {
+          active_manifest { url: "self#jumbf=/c2pa/urn:c2pa:child" }
+        }
+      }
+      assertions {
+        label: "c2pa.ingredient.v3__1"
+        ingredient_v3 {
+          active_manifest { url: "self#jumbf=/c2pa/urn:c2pa:active" }
+        }
+      }
+    }
+    ingredient_manifests {
+      label: "urn:c2pa:child"
+      assertions {
+        label: "c2pa.ingredient.v3"
+        ingredient_v3 {
+          active_manifest { url: "self#jumbf=/c2pa/urn:c2pa:active" }
+        }
+      }
+    }
+    ingredient_manifests { label: "urn:c2pa:active" }
+  )pb");
+  auto consumer = std::make_unique<RecordingConsumer>();
+  RecordingConsumer* consumer_ptr = consumer.get();
+  IngredientResultConverter converter(std::move(consumer));
+
+  auto result = converter.Convert(ValidationResult(std::move(input), ""));
+  ABSL_ASSERT_OK(result);
+
+  EXPECT_THAT(consumer_ptr->labels(),
+              ElementsAre("urn:c2pa:active", "urn:c2pa:child"));
 }
 
 TEST(IngredientResultConverterTest,

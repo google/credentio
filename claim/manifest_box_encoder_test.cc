@@ -32,10 +32,13 @@
 #include "assertion/assertion_cbor_encoder.h"
 #include "assertion/assertion_referencer.h"
 #include "async/async_context.h"
+#include "cbor/cbor.h"
+#include "cbor/parse.h"
 #include "claim/claim_cbor_encoder.h"
 #include "claim/local_signer.h"
 #include "claim/manifest_box.h"
 #include "claim/manifest_store_builder.h"
+#include "claim/manifest_store_view.h"
 #include "claim/signer.h"
 #include "constants/labels.h"
 #include "crypto/algorithms.h"
@@ -47,6 +50,7 @@
 #include "gmock/gmock.h"
 #include "google/protobuf/util/message_differencer.h"
 #include "gtest/gtest.h"
+#include "jumbf/box.h"
 #include "jumbf/box_builder.h"
 #include "proto/actions_assertion.pb.h"
 #include "proto/assertion.pb.h"
@@ -2065,6 +2069,68 @@ TEST_F(ManifestBoxEncoderTest, ReturnsErrorWhenSaltGenerationFails) {
 
   EXPECT_THAT(Encode(manifest_box_encoder),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("salt failure")));
+}
+
+TEST_F(ManifestBoxEncoderTest, EncodesAbsoluteClaimSignatureUri) {
+  ManifestBox manifest_box = CreateMinimalManifestBox();
+  generator_info_.set_spec_version("2.4.0");
+  AssertionReferencer assertion_reference(&hasher_factory_);
+  LocalClaimSigner claim_signer(crypto_writer_.get(), &hasher_factory_);
+  ManifestBoxEncoder manifest_box_encoder(
+      &assertion_reference, &generator_info_, &claim_signer,
+      &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
+
+  absl::StatusOr<jumbf::BuiltSuperBox> built_manifest_store_box =
+      Encode(manifest_box_encoder);
+  ABSL_ASSERT_OK(built_manifest_store_box);
+  std::string manifest_store_bytes(
+      std::move(*built_manifest_store_box).AsCord());
+
+  absl::StatusOr<ManifestStoreView> manifest_store_view =
+      ManifestStoreView::Create(manifest_store_bytes);
+  ABSL_ASSERT_OK(manifest_store_view);
+  absl::StatusOr<ManifestView> active_manifest =
+      manifest_store_view->GetActiveManifest();
+  ABSL_ASSERT_OK(active_manifest);
+
+  jumbf::SuperBox active_manifest_box = active_manifest->superbox();
+  const jumbf::SuperBox* claim_box = nullptr;
+  for (const jumbf::ContentBox& content : active_manifest_box.contents) {
+    if (content.Holds<jumbf::SuperBox>() &&
+        content.Get<jumbf::SuperBox>().description.label == kClaimV2Label) {
+      claim_box = &content.Get<jumbf::SuperBox>();
+      break;
+    }
+  }
+  ASSERT_NE(claim_box, nullptr);
+  ASSERT_EQ(claim_box->contents.size(), 1);
+  ASSERT_TRUE(claim_box->contents[0].Holds<jumbf::CborBox>());
+
+  absl::StatusOr<std::unique_ptr<cbor::ParseResult>> parsed_claim =
+      cbor::Parse(claim_box->contents[0].Get<jumbf::CborBox>().payload);
+  ABSL_ASSERT_OK(parsed_claim);
+  absl::StatusOr<cbor::MapView> claim_map = (*parsed_claim)->AsMap();
+  ABSL_ASSERT_OK(claim_map);
+  EXPECT_THAT(claim_map->GetString("signature"),
+              IsOkAndHolds("self#jumbf=/c2pa/"
+                           "urn:c2pa:03020100-0504-0706-0908-0f0e0d0c0b0a/"
+                           "c2pa.signature"));
+}
+
+TEST_F(ManifestBoxEncoderTest, ReturnsErrorWhenManifestLabelIsEmpty) {
+  ManifestBox manifest_box = CreateMinimalManifestBox();
+  manifest_box.label.clear();
+  AssertionReferencer assertion_reference(&hasher_factory_);
+  LocalClaimSigner claim_signer(crypto_writer_.get(), &hasher_factory_);
+  ManifestBoxEncoder manifest_box_encoder(
+      &assertion_reference, &generator_info_, &claim_signer,
+      &assertion_cbor_encoder_, &claim_cbor_encoder_, &manifest_box,
+      hasher_factory_.algorithm(), &SaltGenerator::NoOp());
+
+  EXPECT_THAT(Encode(manifest_box_encoder),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("manifest label")));
 }
 
 }  // namespace

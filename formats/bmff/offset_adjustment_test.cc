@@ -623,6 +623,39 @@ TEST(OffsetAdjustmentTest, IlocExtentCountExceedsData) {
                                  "bytes")));
 }
 
+TEST(OffsetAdjustmentTest, IlocZeroExtentCount) {
+  BmffBoxHeader header;
+  header.version = 0;
+  std::string data = absl::StrCat(Uint8Str(0x44),  // offset/length size
+                                  Uint8Str(0x00),  // base offset/index size
+                                  Uint16Str(1),    // item_count
+                                  Uint16Str(7),    // item_ID
+                                  Uint16Str(0),    // data_reference_index
+                                  Uint16Str(0));   // extent_count
+  riegeli::StringReader reader(data);
+  EXPECT_THAT(ParseIloc(reader, header),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("iloc item 7 has no extents")));
+}
+
+TEST(OffsetAdjustmentTest, IlocSerializeZeroExtentCount) {
+  BmffBoxHeader header;
+  header.version = 0;
+
+  IlocBox box;
+  box.offset_size = 4;
+  box.length_size = 4;
+  IlocItem& item = box.items.emplace_back();
+  item.item_id = 7;
+
+  std::string serialized;
+  riegeli::StringWriter writer(&serialized);
+  EXPECT_THAT(SerializeIloc(box, header, writer),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("iloc item 7 has no extents")));
+  writer.Close();
+}
+
 TEST(OffsetAdjustmentTest, IlocZeroSizeExtent) {
   // With all extent fields absent, a single extent occupies no bytes and refers
   // to the entire referenced container.

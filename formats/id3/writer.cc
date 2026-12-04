@@ -54,7 +54,7 @@ absl::StatusOr<int64_t> CopyAndEmbedCord(riegeli::Reader& input,
 
 absl::Status Id3Writer::Write(GenerateManifestStoreRequest request,
                               riegeli::Reader* absl_nonnull source,
-                              riegeli::Writer* absl_nonnull destination) {
+                              riegeli::Writer* absl_nonnull destination) const {
   if (request.has_hard_binding()) {
     return absl::InvalidArgumentError(
         "request must not include `hard_binding` (binding is computed by "

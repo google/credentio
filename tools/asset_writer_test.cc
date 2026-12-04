@@ -21,6 +21,7 @@
 #include <ios>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -60,6 +61,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
+using ::testing::Eq;
 using ::testing::IsEmpty;
 using ::testing::Not;
 
@@ -190,15 +192,28 @@ struct FormatTestCase {
 class AssetWriterFormatTest : public testing::TestWithParam<FormatTestCase> {
  protected:
   // Checks that `signed_asset` has an active manifest that validates against
-  // `pki` without failures.
+  // `pki` without failures, both with an explicit media type and when sniffing
+  // the media type from the asset bytes.
   void ExpectSignedAndValid(riegeli::Reader& signed_asset, const TestPki& pki) {
+    std::unique_ptr<AssetValidatorImpl> validator = CreateTestValidator(pki);
     auto validation_result =
-        CreateTestValidator(pki)->Validate(signed_asset, GetParam().media_type);
+        validator->Validate(signed_asset, GetParam().media_type);
     ABSL_ASSERT_OK(validation_result);
     const ValidationStatusSet& validation =
         (*validation_result)->proto().active_manifest().validation();
     EXPECT_THAT(validation.failures(), IsEmpty());
     EXPECT_THAT(validation.successes(), Not(IsEmpty()));
+    EXPECT_THAT((*validation_result)->proto().media_type(),
+                Eq(GetParam().media_type));
+
+    auto sniffed_result =
+        validator->Validate(signed_asset, /*media_type=*/std::nullopt);
+    ABSL_ASSERT_OK(sniffed_result);
+    EXPECT_THAT(
+        (*sniffed_result)->proto().active_manifest().validation().failures(),
+        IsEmpty());
+    EXPECT_THAT((*sniffed_result)->proto().media_type(),
+                Eq(GetParam().media_type));
   }
 };
 

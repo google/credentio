@@ -170,6 +170,37 @@ cc_library(
     ],
 )
 
+cc_test(
+    name = "verifier_test",
+    srcs = ["verifier_test.cc"],
+    data = ["//testing/testdata/keys"],
+    deps = [
+        ":sig_structure",
+        ":verifier",
+        "//constants:spec_version",
+        "//constants:status_codes",
+        "//crypto:algorithms",
+        "//crypto:crypto_read_handler",
+        "//crypto/default:default_crypto_read_handler",
+        "//proto:signature_info_cc_proto",
+        "//testing:cbor_utils",
+        "//testing:crypto_testing",
+        "//testing:proto_test_utils",
+        "//testing:test_file_utils",
+        "//testing:test_validation_tracker",
+        "@abseil-cpp//absl/log:absl_check",
+        "@abseil-cpp//absl/status:status_matchers",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:string_view",
+        "@abseil-cpp//absl/time",
+        "@abseil-cpp//absl/time:simulated_clock",
+        "@boringssl//:crypto",
+        "@googletest//:gtest_main",
+        "@libcppbor",
+    ],
+)
+
 cc_library(
     name = "simple_cms_parser",
     srcs = ["simple_cms_parser.cc"],

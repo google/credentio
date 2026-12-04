@@ -22,9 +22,11 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/hash/hash.h"
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
@@ -58,12 +60,16 @@ std::string GetAssertionUri(absl::string_view manifest_label,
                       assertion.label());
 }
 
-std::optional<std::string> ExtractTargetManifestLabel(
-    const IngredientAssertionV3& ingredient_v3) {
+// Extracts the target manifest label from a direct manifest URI
+// (`self#jumbf=/c2pa/<label>`) in `ingredient_v3`, returning a view into
+// `ingredient_v3`'s URL string.
+std::optional<absl::string_view> ExtractTargetManifestLabel(
+    const IngredientAssertionV3& ingredient_v3 ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   if (ingredient_v3.has_active_manifest()) {
     absl::string_view url = ingredient_v3.active_manifest().url();
-    if (absl::ConsumePrefix(&url, "self#jumbf=/c2pa/")) {
-      return std::string(url);
+    if (absl::ConsumePrefix(&url, "self#jumbf=/c2pa/") && !url.empty() &&
+        !absl::StrContains(url, '/')) {
+      return url;
     }
   }
   return std::nullopt;
@@ -152,6 +158,56 @@ struct ReferencingIngredientAssertion {
   const Assertion* assertion;
   std::string assertion_uri;
 };
+
+// Notifies `consumer` of every valid manifest (zero validation failures)
+// reachable from a valid active manifest via `ingredient_v3` references.
+absl::Status NotifyConsumerOfValidReachableManifests(
+    const ValidationResultProto& validation_result,
+    ManifestConsumer& consumer) {
+  if (!validation_result.has_active_manifest()) {
+    return absl::OkStatus();
+  }
+  const Manifest& active_manifest = validation_result.active_manifest();
+  if (!active_manifest.validation().failures().empty()) {
+    return absl::OkStatus();
+  }
+  ABSL_RETURN_IF_ERROR(consumer.OnManifestValidated(
+      active_manifest, /*is_active_manifest=*/true));
+
+  absl::flat_hash_map<absl::string_view, const Manifest*> valid_ingredients;
+  valid_ingredients.reserve(validation_result.ingredient_manifests_size());
+  for (const Manifest& manifest : validation_result.ingredient_manifests()) {
+    if (manifest.validation().failures().empty() && !manifest.label().empty()) {
+      valid_ingredients.emplace(manifest.label(), &manifest);
+    }
+  }
+
+  absl::flat_hash_set<absl::string_view> visited;
+  if (!active_manifest.label().empty()) {
+    visited.insert(active_manifest.label());
+  }
+  std::vector<const Manifest*> queue = {&active_manifest};
+  for (size_t i = 0; i < queue.size(); ++i) {
+    for (const Assertion& assertion : queue[i]->assertions()) {
+      if (!assertion.has_ingredient_v3()) {
+        continue;
+      }
+      std::optional<absl::string_view> target_label =
+          ExtractTargetManifestLabel(assertion.ingredient_v3());
+      if (!target_label.has_value() || !visited.insert(*target_label).second) {
+        continue;
+      }
+      auto it = valid_ingredients.find(*target_label);
+      if (it == valid_ingredients.end()) {
+        continue;
+      }
+      ABSL_RETURN_IF_ERROR(consumer.OnManifestValidated(
+          *it->second, /*is_active_manifest=*/false));
+      queue.push_back(it->second);
+    }
+  }
+  return absl::OkStatus();
+}
 
 }  // namespace
 
@@ -249,12 +305,8 @@ IngredientResultConverter::ConvertProto(
   // Let the consumer populate the fields the converter does not derive itself,
   // e.g. digital_source_type.
   if (consumer_ != nullptr) {
-    ABSL_RETURN_IF_ERROR(consumer_->OnManifestValidated(
-        validation_result.active_manifest(), /*is_active_manifest=*/true));
-    for (const auto& m : validation_result.ingredient_manifests()) {
-      ABSL_RETURN_IF_ERROR(
-          consumer_->OnManifestValidated(m, /*is_active_manifest=*/false));
-    }
+    ABSL_RETURN_IF_ERROR(
+        NotifyConsumerOfValidReachableManifests(validation_result, *consumer_));
     ABSL_RETURN_IF_ERROR(
         consumer_->OnIngredientValidationResultComplete(result.get()));
   }

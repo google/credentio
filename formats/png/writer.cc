@@ -49,10 +49,10 @@ PngWriter::PngWriter(const ManifestStoreGenerator* absl_nonnull generator,
                      Options options)
     : generator_(ABSL_DIE_IF_NULL(generator)), options_(std::move(options)) {}
 
-absl::Status PngWriter::Write(GenerateManifestStoreRequest request,
-                              riegeli::Reader* absl_nonnull source,
-                              riegeli::Writer* absl_nonnull destination,
-                              OutputMetadata* absl_nullable output_metadata) {
+absl::Status PngWriter::Write(
+    GenerateManifestStoreRequest request, riegeli::Reader* absl_nonnull source,
+    riegeli::Writer* absl_nonnull destination,
+    OutputMetadata* absl_nullable output_metadata) const {
   absl::Notification done;
   absl::Status status;
   Write(std::move(request), source, destination, output_metadata,
@@ -69,7 +69,7 @@ void PngWriter::Write(GenerateManifestStoreRequest request,
                       riegeli::Writer* absl_nonnull destination,
                       OutputMetadata* absl_nullable output_metadata,
                       AsyncContext context,
-                      absl::AnyInvocable<void(absl::Status) &&> cb) {
+                      absl::AnyInvocable<void(absl::Status) &&> cb) const {
   AsyncResolver<void> resolver(context, std::move(cb));
   std::shared_ptr<credentio_tracing::Tracer> tracer =
       credentio_tracing::GetTracer(credentio_tracing::kTracerPngWriter,

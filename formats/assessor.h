@@ -16,6 +16,9 @@
 #ifndef THIRD_PARTY_CREDENTIO_FORMATS_ASSESSOR_H_
 #define THIRD_PARTY_CREDENTIO_FORMATS_ASSESSOR_H_
 
+#include <optional>
+
+#include "absl/strings/string_view.h"
 #include "riegeli/bytes/reader.h"
 
 namespace credentio {
@@ -28,6 +31,15 @@ class FormatAssessor {
   // Returns true if the supplied asset is supported. Returns false if the
   // supplied asset is not supported or if there was an error reading the asset.
   virtual bool IsSupported(riegeli::Reader& input) const = 0;
+
+  // Returns the canonical media type of `input` if it can be determined, or
+  // `std::nullopt` otherwise. Any returned `absl::string_view` must remain
+  // valid for at least the lifetime of this `FormatAssessor`. The reader's
+  // position is not modified.
+  virtual std::optional<absl::string_view> DetermineMediaType(
+      riegeli::Reader& input) const {
+    return std::nullopt;
+  }
 };
 
 }  // namespace credentio

@@ -114,7 +114,6 @@ cc_library(
     hdrs = ["extractor.h"],
     deps = [
         ":constants",
-        ":manifest_store_merger",
         ":objects",
         ":reader",
         "//constants:labels",
@@ -199,47 +198,6 @@ cc_library(
         ":extractor",
         "//formats:format",
         "@abseil-cpp//absl/status:statusor",
-    ],
-)
-
-cc_library(
-    name = "manifest_store_merger",
-    srcs = ["manifest_store_merger.cc"],
-    hdrs = ["manifest_store_merger.h"],
-    deps = [
-        "//constants:labels",
-        "//jumbf:box",
-        "//jumbf:box_builder",
-        "//jumbf:encode_params",
-        "//jumbf:parse",
-        "@abseil-cpp//absl/status",
-        "@abseil-cpp//absl/status:status_macros",
-        "@abseil-cpp//absl/status:statusor",
-        "@abseil-cpp//absl/strings:cord",
-        "@abseil-cpp//absl/strings:string_view",
-        "@abseil-cpp//absl/types:span",
-    ],
-)
-
-cc_test(
-    name = "manifest_store_merger_test",
-    srcs = ["manifest_store_merger_test.cc"],
-    deps = [
-        ":manifest_store_merger",
-        "//constants:labels",
-        "//jumbf:box",
-        "//jumbf:box_builder",
-        "//jumbf:constants",
-        "//jumbf:encode_params",
-        "//jumbf:parse",
-        "//uuid",
-        "@abseil-cpp//absl/log:absl_check",
-        "@abseil-cpp//absl/status",
-        "@abseil-cpp//absl/status:status_matchers",
-        "@abseil-cpp//absl/status:statusor",
-        "@abseil-cpp//absl/strings:cord",
-        "@abseil-cpp//absl/strings:string_view",
-        "@googletest//:gtest_main",
     ],
 )
 
