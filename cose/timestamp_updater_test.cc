@@ -85,12 +85,11 @@ TEST(TimestampUpdater, UpdateTimestamp) {
   // Create a timestamp placeholder.
   CoseSign1TaggedStructure to_be_updated{
       .protected_header = "def",
-      .unprotected_header =
-          {
-              .sig_tst2 = TstContainer{.tst_tokens = {{.val = std::string(
-                                                           1200, '\0')}}},
-              .pad = std::string(25, '\0'),
-          },
+      .unprotected_header = {
+          .sig_tst2 =
+              TstContainer{.tst_tokens = {{.val = std::string(1200, '\0')}}},
+          .pad = std::string(25, '\0'),
+      },
       .signature = "abc",
   };
   std::string encoded_cose_sign1 =

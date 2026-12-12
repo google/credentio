@@ -19,6 +19,7 @@
 #include <memory>
 #include <string>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
 #include "crypto/algorithms.h"
@@ -36,6 +37,14 @@ class Hasher {
 
   // Returns digest of the previously provided content.
   virtual std::string Digest() = 0;
+
+  // Returns an independent copy of this hasher with the same accumulated state.
+  // Must not be called after `Digest()` (implementations may return
+  // `FAILED_PRECONDITION`).
+  // Returns `UNIMPLEMENTED` if this hasher does not support cloning.
+  virtual absl::StatusOr<std::unique_ptr<Hasher>> Clone() const {
+    return absl::UnimplementedError("Clone is not supported by this Hasher");
+  }
 };
 
 // A hasher for size estimation. Returns all-zero hashes.
@@ -45,6 +54,9 @@ class TemplatedHasher : public Hasher {
   void Update(absl::string_view content) override {}
   std::string Digest() override {
     return std::string(HashSizeBytes(algorithm_), '\0');
+  }
+  absl::StatusOr<std::unique_ptr<Hasher>> Clone() const override {
+    return std::make_unique<TemplatedHasher>(algorithm_);
   }
 
  private:

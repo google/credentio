@@ -15,6 +15,7 @@
 
 #include "bindings/input_hasher.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -29,6 +30,7 @@
 #include "crypto/hash.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/string_reader.h"
 
 namespace credentio {
@@ -90,6 +92,69 @@ TEST(InputHasherTest, UpdateStringView) {
 
   EXPECT_THAT(absl::BytesToHexString((*hasher)->Digest()),
               Eq(absl::BytesToHexString(Sha256Digest("hello world"))));
+}
+
+TEST(InputHasherTest, ClonePreservesPrefixAndSeparatesBranches) {
+  auto hasher = InputHasher::Create("sha256");
+  ABSL_ASSERT_OK(hasher);
+  (*hasher)->Update("hello ");
+
+  auto cloned = (*hasher)->Clone();
+  ABSL_ASSERT_OK(cloned);
+
+  (*hasher)->Update("world");
+  (*cloned)->Update("there");
+
+  EXPECT_THAT(absl::BytesToHexString((*hasher)->Digest()),
+              Eq(absl::BytesToHexString(Sha256Digest("hello world"))));
+  EXPECT_THAT(absl::BytesToHexString((*cloned)->Digest()),
+              Eq(absl::BytesToHexString(Sha256Digest("hello there"))));
+}
+
+TEST(InputHasherTest, DefaultCloneReturnsUnimplemented) {
+  class MinimalInputHasher : public InputHasher {
+   public:
+    absl::Status Update(riegeli::Reader& input, uint64_t offset,
+                        uint64_t length) override {
+      return absl::OkStatus();
+    }
+    void Update(absl::string_view data) override {}
+    std::string Digest() override { return ""; }
+  };
+
+  MinimalInputHasher hasher;
+  EXPECT_THAT(hasher.Clone(), StatusIs(absl::StatusCode::kUnimplemented));
+}
+
+TEST(InputHasherTest, ClonePropagatesUnimplementedFromCustomHasher) {
+  auto input_hasher = InputHasher::Create(std::make_unique<MockHasher>());
+  ABSL_ASSERT_OK(input_hasher);
+  EXPECT_THAT((*input_hasher)->Clone(),
+              StatusIs(absl::StatusCode::kUnimplemented));
+}
+
+TEST(InputHasherTest, CloneAfterDigestFails) {
+  auto hasher = InputHasher::Create("sha256");
+  ABSL_ASSERT_OK(hasher);
+  (*hasher)->Update("hello");
+  (void)(*hasher)->Digest();
+  EXPECT_THAT((*hasher)->Clone(),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+}
+
+TEST(InputHasherTest, CloneReturnsInternalErrorWhenCustomHasherReturnsNull) {
+  class NullCloneHasher : public Hasher {
+   public:
+    void Update(absl::string_view content) override {}
+    std::string Digest() override { return ""; }
+    absl::StatusOr<std::unique_ptr<Hasher>> Clone() const override {
+      return std::unique_ptr<Hasher>(nullptr);
+    }
+  };
+
+  auto input_hasher = InputHasher::Create(std::make_unique<NullCloneHasher>());
+  ABSL_ASSERT_OK(input_hasher);
+  EXPECT_THAT((*input_hasher)->Clone(), StatusIs(absl::StatusCode::kInternal));
 }
 
 TEST(InputHasherTest, UpdateRiegeliEmpty) {

@@ -93,7 +93,19 @@ class DefaultHasher : public Hasher {
     // We don't check the return value because BoringSSL's implementation always
     // returns 1.
     EVP_DigestFinal_ex(ctx_.get(), digest, &len);
+    finalized_ = true;
     return std::string(reinterpret_cast<char*>(digest), len);
+  }
+
+  absl::StatusOr<std::unique_ptr<Hasher>> Clone() const override {
+    if (finalized_) {
+      return absl::FailedPreconditionError("Cannot clone a finalized hasher");
+    }
+    bssl::UniquePtr<EVP_MD_CTX> copy(EVP_MD_CTX_new());
+    if (copy == nullptr || EVP_MD_CTX_copy_ex(copy.get(), ctx_.get()) != 1) {
+      return absl::InternalError("Failed to clone hasher");
+    }
+    return std::unique_ptr<Hasher>(new DefaultHasher(std::move(copy)));
   }
 
  private:
@@ -101,6 +113,7 @@ class DefaultHasher : public Hasher {
       : ctx_(std::move(ctx)) {}
 
   bssl::UniquePtr<EVP_MD_CTX> ctx_;
+  bool finalized_ = false;
 };
 
 }  // namespace

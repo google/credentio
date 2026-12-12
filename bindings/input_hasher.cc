@@ -77,6 +77,16 @@ class SimpleInputHasher : public InputHasher {
 
   std::string Digest() override { return hasher_->Digest(); }
 
+  absl::StatusOr<std::unique_ptr<InputHasher> absl_nonnull> Clone()
+      const override {
+    ABSL_ASSIGN_OR_RETURN(std::unique_ptr<Hasher> cloned_hasher,
+                          hasher_->Clone());
+    if (cloned_hasher == nullptr) {
+      return absl::InternalError("Hasher::Clone() returned null");
+    }
+    return std::make_unique<SimpleInputHasher>(std::move(cloned_hasher));
+  }
+
  private:
   std::unique_ptr<Hasher> hasher_;
 };

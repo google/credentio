@@ -28,13 +28,13 @@ absl::StatusOr<std::unique_ptr<Format>> CreateZipFormat() {
   return Format::Create(FormatOptions{
       .assessor = std::make_unique<ZipAssessor>(),
       .extractor = std::make_unique<ZipExtractor>(),
-      .mime_types =
-          {"application/"
-           "vnd.openxmlformats-officedocument.presentationml.presentation",
-           "application/"
-           "vnd.openxmlformats-officedocument.wordprocessingml.document",
-           "application/"
-           "vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+      .mime_types = {
+          "application/"
+          "vnd.openxmlformats-officedocument.presentationml.presentation",
+          "application/"
+          "vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "application/"
+          "vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
   });
 }
 

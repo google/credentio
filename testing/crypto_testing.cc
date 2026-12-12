@@ -258,24 +258,21 @@ TestPki CreateTestPki() {
   });
 
   return TestPki{
-      .root_ca =
-          {
-              .key_pem = KeyToPem(ca_key.get()),
-              .cert_pem = CertToPem(ca_cert.get()),
-              .cert_der = CertToDer(ca_cert.get()),
-          },
-      .claim_signer =
-          {
-              .key_pem = KeyToPem(claim_signer_key.get()),
-              .cert_pem = CertToPem(claim_signer_cert.get()),
-              .cert_der = CertToDer(claim_signer_cert.get()),
-          },
-      .tsa =
-          {
-              .key_pem = KeyToPem(tsa_key.get()),
-              .cert_pem = CertToPem(tsa_cert.get()),
-              .cert_der = CertToDer(tsa_cert.get()),
-          },
+      .root_ca = {
+          .key_pem = KeyToPem(ca_key.get()),
+          .cert_pem = CertToPem(ca_cert.get()),
+          .cert_der = CertToDer(ca_cert.get()),
+      },
+      .claim_signer = {
+          .key_pem = KeyToPem(claim_signer_key.get()),
+          .cert_pem = CertToPem(claim_signer_cert.get()),
+          .cert_der = CertToDer(claim_signer_cert.get()),
+      },
+      .tsa = {
+          .key_pem = KeyToPem(tsa_key.get()),
+          .cert_pem = CertToPem(tsa_cert.get()),
+          .cert_der = CertToDer(tsa_cert.get()),
+      },
   };
 }
 

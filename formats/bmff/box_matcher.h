@@ -32,6 +32,10 @@ namespace credentio {
 // BmffBasedHashAssertion.
 class BMFFBoxMatcher {
  public:
+  // Maximum lookahead distance (in bytes) from `input_.pos()` that `Matches()`
+  // will buffer via `riegeli::Reader::Pull()` without advancing the stream.
+  static constexpr uint64_t kMaxPullLookaheadBytes = 4096;
+
   struct Range {
     uint64_t offset;  // The offset within the file.
     int64_t length;

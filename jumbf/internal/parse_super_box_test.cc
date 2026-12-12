@@ -83,11 +83,10 @@ TEST(ParseSuperBoxTest, ParseOkSingleContent) {
   EXPECT_THAT(
       ParseSuperBox(unwrapped_super_box),
       IsOkAndHolds(IntermediateSuperBox{
-          .description =
-              IntermediateDescriptionBox{
-                  .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                  .label = "fakelabel",
-              },
+          .description = IntermediateDescriptionBox{
+              .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+              .label = "fakelabel",
+          },
           .content = {IntermediateBox{.payload = "fake CBOR data",
                                       .serialized = serialized_content_box,
                                       .type = jumbf::kCborBoxType}},
@@ -114,20 +113,18 @@ TEST(ParseSuperBoxTest, ParseOkTwoContent) {
   EXPECT_THAT(
       ParseSuperBox(unwrapped_super_box),
       IsOkAndHolds(IntermediateSuperBox{
-          .description =
-              IntermediateDescriptionBox{
-                  .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                  .label = "fakelabel",
-              },
-          .content =
-              {
-                  IntermediateBox{.payload = "first fake CBOR data",
-                                  .serialized = serialized_first_content_box,
-                                  .type = jumbf::kCborBoxType},
-                  IntermediateBox{.payload = "second fake CBOR data",
-                                  .serialized = serialized_second_content_box,
-                                  .type = jumbf::kCborBoxType},
-              },
+          .description = IntermediateDescriptionBox{
+              .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+              .label = "fakelabel",
+          },
+          .content = {
+              IntermediateBox{.payload = "first fake CBOR data",
+                              .serialized = serialized_first_content_box,
+                              .type = jumbf::kCborBoxType},
+              IntermediateBox{.payload = "second fake CBOR data",
+                              .serialized = serialized_second_content_box,
+                              .type = jumbf::kCborBoxType},
+          },
           .serialized = serialized_super_box}));
 }
 
@@ -150,17 +147,15 @@ TEST(ParseSuperBoxTest, ParseOkPaddingBox) {
 
   EXPECT_THAT(ParseSuperBox(unwrapped_super_box),
               IsOkAndHolds(IntermediateSuperBox{
-                  .description =
-                      IntermediateDescriptionBox{
-                          .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                          .label = "fakelabel",
-                      },
-                  .content =
-                      {
-                          IntermediateBox{.payload = "fake CBOR data",
-                                          .serialized = serialized_content_box,
-                                          .type = jumbf::kCborBoxType},
-                      },
+                  .description = IntermediateDescriptionBox{
+                      .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                      .label = "fakelabel",
+                  },
+                  .content = {
+                      IntermediateBox{.payload = "fake CBOR data",
+                                      .serialized = serialized_content_box,
+                                      .type = jumbf::kCborBoxType},
+                  },
                   .serialized = serialized_super_box}));
 }
 
@@ -182,20 +177,18 @@ TEST(ParseSuperBoxTest, ParseImplicitSuperBoxAndContent) {
 
   EXPECT_THAT(ParseSuperBox(unwrapped_super_box),
               IsOkAndHolds(IntermediateSuperBox{
-                  .description =
-                      IntermediateDescriptionBox{
-                          .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                          .label = "fakelabel",
+                  .description = IntermediateDescriptionBox{
+                      .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                      .label = "fakelabel",
+                  },
+                  .content = {
+                      IntermediateBox{
+                          .payload = "fake CBOR data",
+                          .serialized = serialized_content_box,
+                          .type = jumbf::kCborBoxType,
+                          .implicit_length = true,
                       },
-                  .content =
-                      {
-                          IntermediateBox{
-                              .payload = "fake CBOR data",
-                              .serialized = serialized_content_box,
-                              .type = jumbf::kCborBoxType,
-                              .implicit_length = true,
-                          },
-                      },
+                  },
                   .serialized = serialized_super_box}));
 }
 

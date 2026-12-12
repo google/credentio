@@ -120,8 +120,11 @@ class StreamingTestReader : public riegeli::Reader {
   bool SupportsSize() override { return false; }
   bool SupportsNewReader() override { return false; }
 
+  size_t max_pull_requested() const { return max_pull_requested_; }
+
  protected:
   bool PullSlow(size_t min_length, size_t recommended_length) override {
+    max_pull_requested_ = std::max(max_pull_requested_, min_length);
     if (available() >= min_length) return true;
     const riegeli::Position current_pos = pos();
     if (current_pos >= data_.size()) {
@@ -140,6 +143,7 @@ class StreamingTestReader : public riegeli::Reader {
  private:
   std::string data_;
   size_t max_chunk_size_;
+  size_t max_pull_requested_ = 0;
 };
 
 }  // namespace credentio_testing

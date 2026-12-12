@@ -40,9 +40,14 @@ using AttributeValue =
 // that ends inside an RPC callback while its siblings end on the calling
 // thread. Implementations must therefore synchronize any state they share
 // between spans, such as a destination shared by all spans of an operation.
-// A single span instance must not be used concurrently from multiple threads;
-// callers hand a span off to at most one thread at a time, which establishes
-// the happens-before edge that makes its own state safe to access unguarded.
+// Mutating operations (`SetAttribute`, `AddEvent`, `SetStatus`, `End`) must not
+// be invoked concurrently from multiple threads; callers hand ownership to at
+// most one thread at a time, which establishes the happens-before edge for
+// those mutations. Any parent-identity metadata inspected by
+// `Tracer::StartSpanImpl` via `StartSpanOptions::parent` must be immutable (or
+// internally synchronized) after creation because an async span may remain
+// bound as the active parent in the initiating thread's `ThreadContext` until
+// its initiating scope exits.
 class Span {
  public:
   virtual ~Span() = default;

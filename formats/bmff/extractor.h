@@ -33,7 +33,14 @@ namespace credentio {
 // Extracts C2PA Manifest Store from an ISO BMFF based file (e.g., mp4).
 class BmffExtractor : public FormatExtractor {
  public:
-  BmffExtractor() = default;
+  struct Options {
+    // If true, allow the manifest store to be located immediately before or
+    // after the `moov` box, regardless of the `mdat` box.
+    bool allow_manifest_adjacent_to_moov = false;
+  };
+
+  BmffExtractor() : BmffExtractor(Options{}) {}
+  explicit BmffExtractor(Options options) : options_(options) {}
   ~BmffExtractor() override = default;
 
   absl::StatusOr<std::string> ExtractManifestStore(
@@ -50,6 +57,9 @@ class BmffExtractor : public FormatExtractor {
   }
 
   bool MightBeC2paManifestStore(absl::string_view payload) const override;
+
+ private:
+  const Options options_;
 };
 
 }  // namespace credentio

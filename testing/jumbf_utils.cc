@@ -75,11 +75,10 @@ jumbf::SuperBox ParseSuperBoxOrDie(const std::string* bytes) {
 jumbf::SuperBox CreateManifestStore(
     absl::Span<const jumbf::SuperBox> manifests) {
   jumbf::SuperBox box = {
-      .description =
-          {
-              .type_uuid = kManifestStoreUuid,
-              .label = kManifestStoreLabel,
-          },
+      .description = {
+          .type_uuid = kManifestStoreUuid,
+          .label = kManifestStoreLabel,
+      },
       .raw_bytes = "b64'testing'",
   };
   for (const auto& m : manifests) {
@@ -91,11 +90,10 @@ jumbf::SuperBox CreateManifestStore(
 jumbf::SuperBox CreateStandardManifest(
     absl::string_view label, absl::Span<const jumbf::SuperBox> boxes) {
   jumbf::SuperBox box = {
-      .description =
-          {
-              .type_uuid = kStandardManifestUuid,
-              .label = label,
-          },
+      .description = {
+          .type_uuid = kStandardManifestUuid,
+          .label = label,
+      },
       .raw_bytes = "b64'testing'",
   };
   for (const auto& b : boxes) {
@@ -107,11 +105,10 @@ jumbf::SuperBox CreateStandardManifest(
 jumbf::SuperBox CreateUpdateManifest(absl::string_view label,
                                      absl::Span<const jumbf::SuperBox> boxes) {
   jumbf::SuperBox box = {
-      .description =
-          {
-              .type_uuid = kUpdateManifestUuid,
-              .label = label,
-          },
+      .description = {
+          .type_uuid = kUpdateManifestUuid,
+          .label = label,
+      },
       .raw_bytes = "b64'testing'",
   };
   for (const auto& b : boxes) {
@@ -137,11 +134,10 @@ std::string EncodeAssertionBoxOrDie(const Assertion& assertion,
 
 jumbf::SuperBox CreateAssertionStoreBox() {
   return {
-      .description =
-          {
-              .type_uuid = kAssertionStoreUuid,
-              .label = kAssertionStoreLabel,
-          },
+      .description = {
+          .type_uuid = kAssertionStoreUuid,
+          .label = kAssertionStoreLabel,
+      },
       .raw_bytes = "b64'testing'",
   };
 }
@@ -159,8 +155,8 @@ jumbf::SuperBox CreateAssertionBoxFromCbor(absl::string_view label,
                                            absl::string_view cbor) {
   return {
       .description = {.label = label},
-      .contents = {jumbf::ContentBox{.payload =
-                                         jumbf::CborBox{.payload = cbor}}},
+      .contents = {
+          jumbf::ContentBox{.payload = jumbf::CborBox{.payload = cbor}}},
       .raw_bytes = "b64'testing'",
   };
 }
@@ -169,8 +165,8 @@ jumbf::SuperBox CreateAssertionBoxFromJson(absl::string_view label,
                                            absl::string_view json) {
   return {
       .description = {.label = label},
-      .contents = {jumbf::ContentBox{.payload =
-                                         jumbf::JsonBox{.payload = json}}},
+      .contents = {
+          jumbf::ContentBox{.payload = jumbf::JsonBox{.payload = json}}},
       .raw_bytes = "b64'testing'",
   };
 }
@@ -181,13 +177,11 @@ jumbf::SuperBox CreateAssertionBoxFromEmbeddedFile(
     std::optional<absl::string_view> file_name) {
   return {
       .description = {.label = label},
-      .contents = {jumbf::ContentBox{.payload =
-                                         jumbf::EmbeddedFileDescriptionBox{
-                                             .media_type = media_type,
-                                             .file_name = file_name}},
-                   jumbf::ContentBox{
-                       .payload =
-                           jumbf::BinaryDataBox{.payload = file_contents}}},
+      .contents = {jumbf::ContentBox{
+                       .payload = jumbf::EmbeddedFileDescriptionBox{
+                           .media_type = media_type, .file_name = file_name}},
+                   jumbf::ContentBox{.payload = jumbf::BinaryDataBox{
+                                         .payload = file_contents}}},
       .raw_bytes = "b64'testing'",
   };
 }

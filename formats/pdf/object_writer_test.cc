@@ -302,10 +302,9 @@ TEST(WriteIndirectObjectTest, WriteStream) {
   IndirectObject indirect_obj = {
       .object_number = 1,
       .generation_number = 2,
-      .stream_dictionary =
-          Object::Dictionary{
-              .entries = {{"Length",
-                           Object{.value = Object::Integer{.value = 10}}}}},
+      .stream_dictionary = Object::Dictionary{
+          .entries = {
+              {"Length", Object{.value = Object::Integer{.value = 10}}}}},
       .object = {.value = Object::Stream{.raw_value = "1234567890"}}};
 
   std::string output_s;
@@ -343,10 +342,9 @@ TEST(ComputeIndirectStreamHeaderLengthTest, ComputeHeaderLengthCorrectly) {
   IndirectObject indirect_obj = {
       .object_number = 1,
       .generation_number = 2,
-      .stream_dictionary =
-          Object::Dictionary{
-              .entries = {{"Length",
-                           Object{.value = Object::Integer{.value = 10}}}}},
+      .stream_dictionary = Object::Dictionary{
+          .entries = {
+              {"Length", Object{.value = Object::Integer{.value = 10}}}}},
       .object = {.value = Object::Stream{.raw_value = "1234567890"}}};
 
   auto header_len = ComputeIndirectStreamHeaderByteSize(indirect_obj);
@@ -371,12 +369,10 @@ TEST(ComputeIndirectStreamHeaderLengthTest,
   IndirectObject indirect_obj = {
       .object_number = 1,
       .generation_number = 2,
-      .stream_dictionary =
-          Object::Dictionary{
-              .entries = {{"Title",
-                           Object{.value =
-                                      Object::LiteralString{
-                                          .raw_value = "my stream\n title"}}}}},
+      .stream_dictionary = Object::Dictionary{
+          .entries = {
+              {"Title", Object{.value = Object::LiteralString{
+                                   .raw_value = "my stream\n title"}}}}},
       .object = {.value = Object::Stream{.raw_value = "1234567890"}}};
 
   auto header_len = ComputeIndirectStreamHeaderByteSize(indirect_obj);
@@ -437,10 +433,9 @@ TEST(WriteIndirectObjectTest, EmptyStreamLengthSynchronization) {
     IndirectObject indirect_obj = {
         .object_number = 1,
         .generation_number = 2,
-        .stream_dictionary =
-            Object::Dictionary{
-                .entries = {{"Length",
-                             Object{.value = Object::Integer{.value = 10}}}}},
+        .stream_dictionary = Object::Dictionary{
+            .entries = {
+                {"Length", Object{.value = Object::Integer{.value = 10}}}}},
         .object = {.value = Object::Stream{.raw_value = ""}}};
 
     std::string output_s;
@@ -463,13 +458,11 @@ endobj
     IndirectObject indirect_obj = {
         .object_number = 1,
         .generation_number = 2,
-        .stream_dictionary =
-            Object::Dictionary{
-                .entries =
-                    {{"Length", Object{.value = Object::Integer{.value = 100}}},
-                     {"Subtype",
-                      Object{.value =
-                                 Object::Name{.value = "application/c2pa"}}}}},
+        .stream_dictionary = Object::Dictionary{
+            .entries = {
+                {"Length", Object{.value = Object::Integer{.value = 100}}},
+                {"Subtype",
+                 Object{.value = Object::Name{.value = "application/c2pa"}}}}},
         .object = {.value = Object::Stream{.raw_value = ""}}};
 
     std::string output_s;
@@ -491,12 +484,11 @@ endobj
     IndirectObject indirect_obj = {
         .object_number = 1,
         .generation_number = 2,
-        .stream_dictionary =
-            Object::Dictionary{
-                .entries = {{"Length",
-                             Object{.value = Object::Integer{.value = 100}}},
-                            {"_IsMeasurementCopy",
-                             Object{.value = Object::Boolean{.value = true}}}}},
+        .stream_dictionary = Object::Dictionary{
+            .entries = {
+                {"Length", Object{.value = Object::Integer{.value = 100}}},
+                {"_IsMeasurementCopy",
+                 Object{.value = Object::Boolean{.value = true}}}}},
         .object = {.value = Object::Stream{.raw_value = ""}}};
 
     std::string output_s;
@@ -546,10 +538,9 @@ INSTANTIATE_TEST_SUITE_P(
         FailureTestCase{
             .obj = Object{.value = Object::LiteralString{.raw_value = "test"}},
             .name = "LiteralString"},
-        FailureTestCase{
-            .obj =
-                Object{.value = Object::HexadecimalString{.raw_value = "AB"}},
-            .name = "HexadecimalString"},
+        FailureTestCase{.obj = Object{.value = Object::HexadecimalString{
+                                          .raw_value = "AB"}},
+                        .name = "HexadecimalString"},
         FailureTestCase{.obj = Object{.value = Object::Name{.value = "test"}},
                         .name = "Name"},
         FailureTestCase{.obj = Object{.value = Object::Array{.objects = {}}},
@@ -559,9 +550,8 @@ INSTANTIATE_TEST_SUITE_P(
             .name = "Dictionary"},
         FailureTestCase{.obj = Object{.value = Object::Null{}}, .name = "Null"},
         FailureTestCase{
-            .obj = Object{.value =
-                              Object::IndirectReference{
-                                  .object_number = 1, .generation_number = 0}},
+            .obj = Object{.value = Object::IndirectReference{
+                              .object_number = 1, .generation_number = 0}},
             .name = "IndirectReference"}),
     [](const ::testing::TestParamInfo<WriteObjectFailureTest::ParamType>&
            info) { return info.param.name; });
@@ -634,10 +624,9 @@ TEST(WriteIndirectObjectTest, WriteStreamObjectFailure) {
   IndirectObject indirect_obj = {
       .object_number = 1,
       .generation_number = 2,
-      .stream_dictionary =
-          Object::Dictionary{
-              .entries = {{"Length",
-                           Object{.value = Object::Integer{.value = 10}}}}},
+      .stream_dictionary = Object::Dictionary{
+          .entries = {
+              {"Length", Object{.value = Object::Integer{.value = 10}}}}},
       .object = {.value = Object::Stream{.raw_value = "1234567890"}}};
   StepFailingWriter writer(23, absl::InternalError("Simulated stream failure"));
 

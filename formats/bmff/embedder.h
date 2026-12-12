@@ -33,14 +33,27 @@ namespace credentio {
 // Embedder for inserting a C2PA manifest store into a BMFF file.
 class BmffEmbedder {
  public:
-  // Reads through the source, locating where the manifest should be inserted
-  // and where any atoms needing offset adjustment are located. Simultaneously
-  // computes the hard binding hash of the asset.
+  // Reads through the source, locating where any atoms needing offset
+  // adjustment or replacement are located and returning the corresponding byte
+  // instructions.
+  absl::StatusOr<std::vector<ByteInstruction>> Inspect(
+      riegeli::Reader& source, uint64_t manifest_store_size,
+      const ByteRange& insertion_point, bool can_replace_manifest) const;
+
+  // Reads through the source to generate offset-adjustment byte instructions
+  // and computes the hard binding hash of the post-embedding asset.
   absl::StatusOr<std::vector<ByteInstruction>> InspectAndHash(
       riegeli::Reader& source, uint64_t manifest_store_size,
       const ByteRange& insertion_point, bool can_replace_manifest,
       BmffBasedHashAssertion& assertion) const;
 };
+
+// Appends the byte instructions required to embed `manifest_store` at
+// `insertion_point` into `byte_instructions`.
+absl::Status GenerateManifestStoreInstructions(
+    const ByteRange& insertion_point, absl::string_view manifest_store,
+    std::vector<ByteInstruction>& byte_instructions,
+    bool client_supplied_hard_binding = false);
 
 // Calculates the size of the C2PA (UUID) box in the BMFF format.
 int64_t CalculateC2paSizeBmff(uint64_t manifest_store_size);

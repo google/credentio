@@ -86,157 +86,141 @@ INSTANTIATE_TEST_SUITE_P(
         },
         TestCase{
             .name = "OnlyPngMarker",
-            .contents =
-                []() {
-                  absl::StatusOr<std::string> png =
-                      CreatePng({}, /*add_header=*/true, /*add_end=*/false);
-                  CHECK_OK(png);
-                  return *png;
-                }(),
+            .contents = []() {
+              absl::StatusOr<std::string> png =
+                  CreatePng({}, /*add_header=*/true, /*add_end=*/false);
+              CHECK_OK(png);
+              return *png;
+            }(),
             .result = absl::NotFoundError("No manifest store found"),
         },
         TestCase{
             .name = "EmptyPng",
-            .contents =
-                []() {
-                  absl::StatusOr<std::string> png = CreatePng({});
-                  CHECK_OK(png);
-                  return *png;
-                }(),
+            .contents = []() {
+              absl::StatusOr<std::string> png = CreatePng({});
+              CHECK_OK(png);
+              return *png;
+            }(),
             .result = absl::NotFoundError("No manifest store found"),
         },
         TestCase{
             .name = "NonC2paInvalidCrcIsIgnored",
-            .contents =
-                []() {
-                  absl::StatusOr<std::string> png =
-                      CreatePng({{.type = 'IEND', .payload = ""}},
-                                /*add_header=*/true, /*add_end=*/false);
-                  CHECK_OK(png);
-                  return *png;
-                }(),
+            .contents = []() {
+              absl::StatusOr<std::string> png =
+                  CreatePng({{.type = 'IEND', .payload = ""}},
+                            /*add_header=*/true, /*add_end=*/false);
+              CHECK_OK(png);
+              return *png;
+            }(),
             .result = absl::NotFoundError("No manifest store found"),
         },
         TestCase{
             .name = "C2paFound",
-            .contents =
-                []() {
-                  absl::StatusOr<std::string> png = CreatePng({
-                      {.type = 'IDAT', .payload = "ignored IDAT chunk"},
-                      {.type = 'caBX',
-                       .payload = "A C2PA manifest store",
-                       .crc = 0xdb50c4b5},
-                  });
-                  CHECK_OK(png);
-                  return *png;
-                }(),
-            .result =
-                ExtractorResult{
-                    .manifest_store = "A C2PA manifest store",
-                    .asset_byte_info =
-                        {
-                            .manifest_store_box_location = {.offset = 38,
-                                                            .length = 33},
-                            .boxes = CreateBoxes({{"PNGh", /*size=*/8},
-                                                  {"IDAT", /*size=*/30},
-                                                  {"C2PA", /*size=*/33},
-                                                  {"IEND", /*size=*/12}}),
-                        },
+            .contents = []() {
+              absl::StatusOr<std::string> png = CreatePng({
+                  {.type = 'IDAT', .payload = "ignored IDAT chunk"},
+                  {.type = 'caBX',
+                   .payload = "A C2PA manifest store",
+                   .crc = 0xdb50c4b5},
+              });
+              CHECK_OK(png);
+              return *png;
+            }(),
+            .result = ExtractorResult{
+                .manifest_store = "A C2PA manifest store",
+                .asset_byte_info = {
+                    .manifest_store_box_location = {.offset = 38, .length = 33},
+                    .boxes = CreateBoxes({{"PNGh", /*size=*/8},
+                                          {"IDAT", /*size=*/30},
+                                          {"C2PA", /*size=*/33},
+                                          {"IEND", /*size=*/12}}),
                 },
+            },
         },
         TestCase{
             .name = "TruncatedChunk",
-            .contents =
-                []() {
-                  absl::StatusOr<std::string> data = CreatePng(
-                      {{.type = 'IDAT', .payload = "ignored IDAT chunk"}},
-                      /*add_header=*/true, /*add_end=*/false);
-                  CHECK_OK(data);
-                  data->resize(data->size() - 1);
-                  return *data;
-                }(),
+            .contents = []() {
+              absl::StatusOr<std::string> data =
+                  CreatePng({{.type = 'IDAT', .payload = "ignored IDAT chunk"}},
+                            /*add_header=*/true, /*add_end=*/false);
+              CHECK_OK(data);
+              data->resize(data->size() - 1);
+              return *data;
+            }(),
             .result = absl::InvalidArgumentError(
                 "PNG chunk extends beyond the end of the file"),
         },
         TestCase{
             .name = "C2paInvalidCrc",
-            .contents =
-                []() {
-                  absl::StatusOr<std::string> png = CreatePng(
-                      {{.type = 'caBX', .payload = "", .crc = 0x11111111}});
-                  CHECK_OK(png);
-                  return *png;
-                }(),
+            .contents = []() {
+              absl::StatusOr<std::string> png = CreatePng(
+                  {{.type = 'caBX', .payload = "", .crc = 0x11111111}});
+              CHECK_OK(png);
+              return *png;
+            }(),
             .result = absl::InvalidArgumentError("does not match computed CRC"),
         },
         TestCase{
             .name = "C2paChunkTooLarge",
-            .contents =
-                []() {
-                  absl::StatusOr<std::string> png = CreatePng({
-                      {.type = 'caBX',
-                       .payload = std::string(10 * 1024 * 1024 + 1, 'a')},
-                  });
-                  CHECK_OK(png);
-                  return *png;
-                }(),
+            .contents = []() {
+              absl::StatusOr<std::string> png = CreatePng({
+                  {.type = 'caBX',
+                   .payload = std::string(10 * 1024 * 1024 + 1, 'a')},
+              });
+              CHECK_OK(png);
+              return *png;
+            }(),
             .result = absl::InvalidArgumentError(
                 "PNG C2PA chunk is too large to extract"),
         },
         TestCase{
             .name = "MultipleC2paChunks",
-            .contents =
-                []() {
-                  absl::StatusOr<std::string> png = CreatePng({
-                      {.type = 'caBX', .payload = "", .crc = 0xe63dd2a7},
-                      {.type = 'caBX', .payload = "", .crc = 0xe63dd2a7},
-                  });
-                  CHECK_OK(png);
-                  return *png;
-                }(),
+            .contents = []() {
+              absl::StatusOr<std::string> png = CreatePng({
+                  {.type = 'caBX', .payload = "", .crc = 0xe63dd2a7},
+                  {.type = 'caBX', .payload = "", .crc = 0xe63dd2a7},
+              });
+              CHECK_OK(png);
+              return *png;
+            }(),
             .result = absl::NotFoundError("Multiple manifest stores found"),
         },
         TestCase{
             .name = "LargeIDATChunk",
-            .contents =
-                []() {
-                  absl::StatusOr<std::string> png = CreatePng({
-                      {.type = 'IDAT',
-                       .payload = "this_is_a_large_idat_chunk",
-                       .crc = 2230102072},
-                  });
-                  CHECK_OK(png);
-                  return *png;
-                }(),
+            .contents = []() {
+              absl::StatusOr<std::string> png = CreatePng({
+                  {.type = 'IDAT',
+                   .payload = "this_is_a_large_idat_chunk",
+                   .crc = 2230102072},
+              });
+              CHECK_OK(png);
+              return *png;
+            }(),
             .result = absl::NotFoundError("No manifest store found"),
         },
         TestCase{
             .name = "ContainsAdditionalData",
-            .contents =
-                []() {
-                  absl::StatusOr<std::string> png = CreatePng({
-                      {.type = 'IDAT', .payload = "ignored IDAT chunk"},
-                      {.type = 'caBX',
-                       .payload = "A C2PA manifest store",
-                       .crc = 0xdb50c4b5},
-                  });
-                  CHECK_OK(png);
-                  return *png + *png;
-                }(),
-            .result =
-                ExtractorResult{
-                    .manifest_store = "A C2PA manifest store",
-                    .asset_byte_info =
-                        {
-                            .manifest_store_box_location = {.offset = 38,
-                                                            .length = 33},
-                            .boxes = CreateBoxes({{"PNGh", /*size=*/8},
-                                                  {"IDAT", /*size=*/30},
-                                                  {"C2PA", /*size=*/33},
-                                                  {"IEND", /*size=*/12},
-                                                  {"c2pa.after", /*size=*/83}}),
-                        },
+            .contents = []() {
+              absl::StatusOr<std::string> png = CreatePng({
+                  {.type = 'IDAT', .payload = "ignored IDAT chunk"},
+                  {.type = 'caBX',
+                   .payload = "A C2PA manifest store",
+                   .crc = 0xdb50c4b5},
+              });
+              CHECK_OK(png);
+              return *png + *png;
+            }(),
+            .result = ExtractorResult{
+                .manifest_store = "A C2PA manifest store",
+                .asset_byte_info = {
+                    .manifest_store_box_location = {.offset = 38, .length = 33},
+                    .boxes = CreateBoxes({{"PNGh", /*size=*/8},
+                                          {"IDAT", /*size=*/30},
+                                          {"C2PA", /*size=*/33},
+                                          {"IEND", /*size=*/12},
+                                          {"c2pa.after", /*size=*/83}}),
                 },
+            },
         },
     }),
     [](const testing::TestParamInfo<ExtractorTest::ParamType>& info) {

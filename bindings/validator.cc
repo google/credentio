@@ -494,7 +494,12 @@ absl::Status ContentBindingValidator::ValidateMultiAssetHash(
     bool requires_c2pa, AssertionFetcherRef assertion_fetcher,
     TwoStageStatusTracker& tracker,
     bool assertion_in_ingredient_manifest) const {
+  // True once an assertion-level `assertion.multiAssetHash.*` failure has been
+  // written to `tracker` (rather than held in stage 2), preventing an extra
+  // mismatch or malformed failure after the loop.
   bool recorded_multi_asset_failure = false;
+  // True if a located optional part failed validation.
+  bool optional_part_failed = false;
   int64_t max_offset_validated = 0;
 
   if (!contents.SupportsSize() || !contents.Size().has_value()) {
@@ -558,7 +563,6 @@ absl::Status ContentBindingValidator::ValidateMultiAssetHash(
         multi_asset_tracker.RecordFailure(
             FailureStatusCode::kAssertionMultiAssetHashMalformed,
             {.url = assertion_uri});
-        recorded_multi_asset_failure = true;
       }
     }
 
@@ -569,11 +573,13 @@ absl::Status ContentBindingValidator::ValidateMultiAssetHash(
            .explanation =
                absl::Substitute("missing location for part $0 of $1",
                                 part_index + 1, assertion.parts_size())});
-      recorded_multi_asset_failure = true;
       if (part.is_optional()) {
+        // Held in stage 2, so no multi-asset failure has been written yet and
+        // the checks after the loop still apply.
         multi_asset_tracker.MoveStage1ToStage2();
       } else {
         multi_asset_tracker.WriteStage1();
+        recorded_multi_asset_failure = true;
       }
       requires_c2pa = false;
       continue;
@@ -617,8 +623,11 @@ absl::Status ContentBindingValidator::ValidateMultiAssetHash(
 
     if (part.is_optional()) {
       if (multi_asset_tracker.HasFailuresInStage1()) {
-        // Optional, but failed, move to stage 2.
+        // Optional, but present and failed. Only the absence of an optional
+        // part is tolerated, so the multi-asset hash must fail even if later
+        // parts validate. Move to stage 2, which is written with that failure.
         multi_asset_tracker.MoveStage1ToStage2();
+        optional_part_failed = true;
       } else {
         // Optional, but succeeded, write.
         multi_asset_tracker.WriteStage1();
@@ -638,11 +647,13 @@ absl::Status ContentBindingValidator::ValidateMultiAssetHash(
     requires_c2pa = false;
   }
 
-  if (!recorded_multi_asset_failure && max_offset_validated != asset_size) {
-    // Less than the whole file was validated, if the whole file was read it's
-    // a mismatch, otherwise it's malformed.
+  if (!recorded_multi_asset_failure &&
+      (optional_part_failed || max_offset_validated != asset_size)) {
+    // A present optional part failed, or less than the whole file was
+    // validated. In the latter case, if the whole file was read it's a
+    // mismatch, otherwise it's malformed.
     multi_asset_tracker.RecordFailure(
-        contents.pos() == asset_size
+        optional_part_failed || contents.pos() == asset_size
             ? FailureStatusCode::kAssertionMultiAssetHashMismatch
             : FailureStatusCode::kAssertionMultiAssetHashMalformed,
         {.url = assertion_uri});

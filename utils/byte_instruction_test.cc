@@ -72,153 +72,140 @@ INSTANTIATE_TEST_SUITE_P(
         {
             .name = "EmptyInsert",
             .input = "",
-            .instructions =
-                {
-                    {.operation = ByteInstruction::Operation::kInsert,
-                     .offset = 0,
-                     .bytes = "foo"},
-                },
+            .instructions = {
+                {.operation = ByteInstruction::Operation::kInsert,
+                 .offset = 0,
+                 .bytes = "foo"},
+            },
             .expected = "foo",
         },
         {
             .name = "EmptyReplace",
             .input = "",
-            .instructions =
-                {
-                    {.operation = ByteInstruction::Operation::kReplace,
-                     .offset = 0,
-                     .bytes = "foo"},
-                },
+            .instructions = {
+                {.operation = ByteInstruction::Operation::kReplace,
+                 .offset = 0,
+                 .bytes = "foo"},
+            },
             .expected = "foo",
         },
         {
             .name = "EmptyInstruction",
             .input = "bar",
-            .instructions =
-                {
-                    {.operation = ByteInstruction::Operation::kInsert,
-                     .offset = 0,
-                     .bytes = ""},
-                },
+            .instructions = {
+                {.operation = ByteInstruction::Operation::kInsert,
+                 .offset = 0,
+                 .bytes = ""},
+            },
             .expected = "bar",
         },
         {
             .name = "InsertAtStart",
             .input = "bar",
-            .instructions =
-                {
-                    {.operation = ByteInstruction::Operation::kInsert,
-                     .offset = 0,
-                     .bytes = "foo"},
-                },
+            .instructions = {
+                {.operation = ByteInstruction::Operation::kInsert,
+                 .offset = 0,
+                 .bytes = "foo"},
+            },
             .expected = "foobar",
         },
         {
             .name = "InsertAtEnd",
             .input = "bar",
-            .instructions =
-                {
-                    {.operation = ByteInstruction::Operation::kInsert,
-                     .offset = 3,
-                     .bytes = "foo"},
-                },
+            .instructions = {
+                {.operation = ByteInstruction::Operation::kInsert,
+                 .offset = 3,
+                 .bytes = "foo"},
+            },
             .expected = "barfoo",
         },
         {
             .name = "ReplaceAtStart",
             .input = "bar",
-            .instructions =
-                {
-                    {.operation = ByteInstruction::Operation::kReplace,
-                     .offset = 0,
-                     .bytes = "foo"},
-                },
+            .instructions = {
+                {.operation = ByteInstruction::Operation::kReplace,
+                 .offset = 0,
+                 .bytes = "foo"},
+            },
             .expected = "foo",
         },
         {
             .name = "ReplaceAtEnd",
             .input = "bar",
-            .instructions =
-                {
-                    {.operation = ByteInstruction::Operation::kReplace,
-                     .offset = 3,
-                     .bytes = "foo"},
-                },
+            .instructions = {
+                {.operation = ByteInstruction::Operation::kReplace,
+                 .offset = 3,
+                 .bytes = "foo"},
+            },
             .expected = "barfoo",
         },
         {
             .name = "InsertAtMiddle",
             .input = "bar",
-            .instructions =
-                {
-                    {.operation = ByteInstruction::Operation::kInsert,
-                     .offset = 1,
-                     .bytes = "foo"},
-                },
+            .instructions = {
+                {.operation = ByteInstruction::Operation::kInsert,
+                 .offset = 1,
+                 .bytes = "foo"},
+            },
             .expected = "bfooar",
         },
         {
             .name = "ReplaceAtMiddle",
             .input = "bar",
-            .instructions =
-                {
-                    {.operation = ByteInstruction::Operation::kReplace,
-                     .offset = 1,
-                     .bytes = "foo"},
-                },
+            .instructions = {
+                {.operation = ByteInstruction::Operation::kReplace,
+                 .offset = 1,
+                 .bytes = "foo"},
+            },
             .expected = "bfoo",
         },
         {
             .name = "ReplaceInsertReplace",
             .input = "0_________0_________0_________0_________",
-            .instructions =
-                {
-                    {.operation = ByteInstruction::Operation::kReplace,
-                     .offset = 10,
-                     .bytes = "replace"},
-                    {.operation = ByteInstruction::Operation::kInsert,
-                     .offset = 17,
-                     .bytes = "insert"},
-                    {.operation = ByteInstruction::Operation::kReplace,
-                     .offset = 30,
-                     .bytes = "second"},
-                },
+            .instructions = {
+                {.operation = ByteInstruction::Operation::kReplace,
+                 .offset = 10,
+                 .bytes = "replace"},
+                {.operation = ByteInstruction::Operation::kInsert,
+                 .offset = 17,
+                 .bytes = "insert"},
+                {.operation = ByteInstruction::Operation::kReplace,
+                 .offset = 30,
+                 .bytes = "second"},
+            },
             .expected = "0_________replaceinsert___0_________second____",
         },
         {
             .name = "InsertPastEndOfInput",
             .input = "hello world",
-            .instructions =
-                {
-                    {.operation = ByteInstruction::Operation::kInsert,
-                     .offset = 30,
-                     .bytes = " goodnight"},
-                },
+            .instructions = {
+                {.operation = ByteInstruction::Operation::kInsert,
+                 .offset = 30,
+                 .bytes = " goodnight"},
+            },
             .expected = "hello world goodnight",
         },
         {
             .name = "ReplacePastEndOfInput",
             .input = "hello world",
-            .instructions =
-                {
-                    {.operation = ByteInstruction::Operation::kReplace,
-                     .offset = 30,
-                     .bytes = " goodnight"},
-                },
+            .instructions = {
+                {.operation = ByteInstruction::Operation::kReplace,
+                 .offset = 30,
+                 .bytes = " goodnight"},
+            },
             .expected = "hello world goodnight",
         },
         {
             .name = "ReplacePastEndOfInputWithTrailingInstructions",
             .input = "hello world",
-            .instructions =
-                {
-                    {.operation = ByteInstruction::Operation::kReplace,
-                     .offset = 6,
-                     .bytes = "world goodnight"},
-                    {.operation = ByteInstruction::Operation::kInsert,
-                     .offset = 30,
-                     .bytes = " and goodbye"},
-                },
+            .instructions = {
+                {.operation = ByteInstruction::Operation::kReplace,
+                 .offset = 6,
+                 .bytes = "world goodnight"},
+                {.operation = ByteInstruction::Operation::kInsert,
+                 .offset = 30,
+                 .bytes = " and goodbye"},
+            },
             .expected = "hello world goodnight and goodbye",
         },
     }),
@@ -473,6 +460,16 @@ TEST(FailedApplicationInPlaceTest, WriterClosed) {
                        HasSubstr("failed to seek to start of file")));
 }
 
+TEST(FailedApplicationInPlaceTest, WriterClosedAtStart) {
+  riegeli::StringWriter<std::string> writer;
+  ABSL_ASSERT_OK(writer.status());
+  writer.Close();
+
+  EXPECT_THAT(ApplyByteInstructions({}, &writer),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       HasSubstr("failed to seek to start of file")));
+}
+
 TEST(FailedApplicationInPlaceTest, InstructionOutOfOrder) {
   riegeli::StringWriter<std::string> writer(
       "hello world", riegeli::StringWriterBase::Options().set_append(true));
@@ -488,6 +485,43 @@ TEST(FailedApplicationInPlaceTest, InstructionOutOfOrder) {
                             &writer),
       StatusIs(absl::StatusCode::kInvalidArgument,
                HasSubstr("must be in ascending order")));
+}
+
+TEST(FailedApplicationInPlaceTest, TrailingInstructionOutOfOrder) {
+  riegeli::StringWriter<std::string> writer(
+      "hello world", riegeli::StringWriterBase::Options().set_append(true));
+  ABSL_ASSERT_OK(writer.status());
+
+  EXPECT_THAT(
+      ApplyByteInstructions({{.operation = ByteInstruction::Operation::kInsert,
+                              .offset = 100,
+                              .bytes = "da"},
+                             {.operation = ByteInstruction::Operation::kInsert,
+                              .offset = 2,
+                              .bytes = "da"}},
+                            &writer),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("must be in ascending order")));
+}
+
+TEST(SuccessfulApplicationTest, InPlaceMultiChunkShift) {
+  // Exceeds the 1 MiB internal chunk size to exercise multi-chunk Chain copies.
+  const std::string original(2 * 1024 * 1024 + 123, 'a');
+  riegeli::StringWriter<std::string> writer(
+      original, riegeli::StringWriterBase::Options().set_append(true));
+  ABSL_ASSERT_OK(writer.status());
+
+  EXPECT_THAT(
+      ApplyByteInstructions({{.operation = ByteInstruction::Operation::kInsert,
+                              .offset = 10,
+                              .bytes = "INSERTED_HEADER"}},
+                            &writer),
+      IsOk());
+  ASSERT_TRUE(writer.Close());
+
+  std::string expected = original;
+  expected.insert(10, "INSERTED_HEADER");
+  EXPECT_EQ(writer.dest(), expected);
 }
 
 TEST(CalculateBytesWrittenTest, IsCopyEmptyFile) {
@@ -904,25 +938,51 @@ class UnsizableReader : public riegeli::StringReader<> {
   std::optional<riegeli::Position> SizeImpl() override { return std::nullopt; }
 };
 
-class HintTrackingReader : public riegeli::StringReader<std::string> {
+// Supports both newer Riegeli (`HintReadAllImpl()`) and older Riegeli
+// (`SetReadAllHintImpl(bool)`) pinned in MODULE.bazel.
+template <typename Base,
+          bool kHasHintReadAll = requires(Base& r) { r.HintReadAll(); }>
+class HintTrackingReaderImpl;
+
+template <typename Base>
+class HintTrackingReaderImpl<Base, true> : public Base {
  public:
-  using riegeli::StringReader<std::string>::StringReader;
-  bool read_all_hint() const { return read_all_hint_; }
+  using Base::Base;
+  bool hinted_read_all() const { return hinted_read_all_; }
 
  protected:
-  void SetReadAllHintImpl(bool read_all_hint) override {
-    read_all_hint_ = read_all_hint;
-    riegeli::StringReader<std::string>::SetReadAllHintImpl(read_all_hint);
+  void HintReadAllImpl() override {
+    hinted_read_all_ = true;
+    Base::HintReadAllImpl();
   }
 
  private:
-  bool read_all_hint_ = false;
+  bool hinted_read_all_ = false;
 };
 
-TEST(ByteInstructionReaderTest, SetsReadAllHintOnSource) {
+template <typename Base>
+class HintTrackingReaderImpl<Base, false> : public Base {
+ public:
+  using Base::Base;
+  bool hinted_read_all() const { return hinted_read_all_; }
+
+ protected:
+  void SetReadAllHintImpl(bool read_all_hint) override {
+    hinted_read_all_ = read_all_hint;
+    Base::SetReadAllHintImpl(read_all_hint);
+  }
+
+ private:
+  bool hinted_read_all_ = false;
+};
+
+using HintTrackingReader =
+    HintTrackingReaderImpl<riegeli::StringReader<std::string>>;
+
+TEST(ByteInstructionReaderTest, HintsReadAllOnSource) {
   HintTrackingReader source("hello world");
   ByteInstructionReader reader(&source, {});
-  EXPECT_TRUE(source.read_all_hint());
+  EXPECT_TRUE(source.hinted_read_all());
 }
 
 TEST(ByteInstructionReaderTest, FailsWhenSourceDoesNotSupportSize) {

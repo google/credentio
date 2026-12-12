@@ -259,9 +259,9 @@ TEST(SigStructureTest, CoseSign1TaggedStructureEncodeNonNullPayload) {
 TEST(SigStructureTest, CoseSign1TaggedStructureEncodeTstTokens) {
   const CoseSign1TaggedStructure payload = {
       .protected_header = "abc",
-      .unprotected_header = {.sig_tst2 =
-                                 TstContainer{.tst_tokens = {{.val = "val1"},
-                                                             {.val = "val2"}}}},
+      .unprotected_header = {
+          .sig_tst2 =
+              TstContainer{.tst_tokens = {{.val = "val1"}, {.val = "val2"}}}},
       .signature = "def",
   };
   const std::string cbor = EncodeCoseSign1TaggedStructure(payload);
@@ -300,14 +300,11 @@ TEST(SigStructureTest, CoseSign1TaggedStructureDecodeSignature) {
   signature = "\xD2" + signature;
   CoseSign1TaggedStructure expected{
       .protected_header = Base64Unescape(protected_headers_b64),
-      .unprotected_header =
-          {
-              .sig_tst2 =
-                  TstContainer{
-                      .tst_tokens = {{.val =
-                                          Base64Unescape(timestamp_cms_b64)}},
-                  },
+      .unprotected_header = {
+          .sig_tst2 = TstContainer{
+              .tst_tokens = {{.val = Base64Unescape(timestamp_cms_b64)}},
           },
+      },
       .signature = Base64Unescape(signature_b64),
   };
   EXPECT_THAT(DecodeCoseSign1TaggedStructure(signature),
@@ -327,14 +324,11 @@ TEST(SigStructureTest, DecodeUnprotectedHeaderContainingSigTst) {
   signature = "\xD2" + signature;
   CoseSign1TaggedStructure expected{
       .protected_header = Base64Unescape(protected_headers_b64),
-      .unprotected_header =
-          {
-              .sig_tst =
-                  TstContainer{
-                      .tst_tokens = {{.val =
-                                          Base64Unescape(timestamp_cms_b64)}},
-                  },
+      .unprotected_header = {
+          .sig_tst = TstContainer{
+              .tst_tokens = {{.val = Base64Unescape(timestamp_cms_b64)}},
           },
+      },
       .signature = Base64Unescape(signature_b64),
   };
   EXPECT_THAT(DecodeCoseSign1TaggedStructure(signature),
@@ -354,15 +348,12 @@ TEST(SigStructureTest, DecodeUnprotectedHeaderContainingCertificateChain) {
   signature = "\xD2" + signature;
   CoseSign1TaggedStructure expected{
       .protected_header = Base64Unescape(protected_headers_b64),
-      .unprotected_header =
-          {
-              .sig_tst =
-                  TstContainer{
-                      .tst_tokens = {{.val =
-                                          Base64Unescape(timestamp_cms_b64)}},
-                  },
-              .certificate_chain = {Base64Unescape(certificate_64)},
+      .unprotected_header = {
+          .sig_tst = TstContainer{
+              .tst_tokens = {{.val = Base64Unescape(timestamp_cms_b64)}},
           },
+          .certificate_chain = {Base64Unescape(certificate_64)},
+      },
       .signature = Base64Unescape(signature_b64),
   };
   EXPECT_THAT(DecodeCoseSign1TaggedStructure(signature),

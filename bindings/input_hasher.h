@@ -47,6 +47,16 @@ class InputHasher {
   // Returns the hash digest.
   virtual std::string Digest() = 0;
 
+  // Returns an independent copy of this hasher with the same accumulated state.
+  // Must not be called after `Digest()` (implementations may return
+  // `FAILED_PRECONDITION`).
+  // Returns `UNIMPLEMENTED` if this hasher does not support cloning.
+  virtual absl::StatusOr<std::unique_ptr<InputHasher> absl_nonnull> Clone()
+      const {
+    return absl::UnimplementedError(
+        "Clone is not supported by this InputHasher");
+  }
+
   static absl::StatusOr<std::unique_ptr<InputHasher> absl_nonnull> Create(
       absl::string_view alg);
   static absl::StatusOr<std::unique_ptr<InputHasher> absl_nonnull> Create(

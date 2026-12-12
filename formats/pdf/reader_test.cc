@@ -544,9 +544,8 @@ startxref
           IndirectObject{
               .object_number = 4,
               .generation_number = 0,
-              .stream_dictionary =
-                  Object::Dictionary{
-                      .entries = {{"Length", CreateInteger(35)}}},
+              .stream_dictionary = Object::Dictionary{
+                  .entries = {{"Length", CreateInteger(35)}}},
               .object = CreateStream("BT /F1 12 Tf 35 50 Td (Hello) Tj ET")},
           IndirectObject{.object_number = 5,
                          .generation_number = 0,
@@ -578,9 +577,8 @@ startxref
           IndirectObject{
               .object_number = 8,
               .generation_number = 0,
-              .stream_dictionary =
-                  Object::Dictionary{
-                      .entries = {{"Length", CreateInteger(35)}}},
+              .stream_dictionary = Object::Dictionary{
+                  .entries = {{"Length", CreateInteger(35)}}},
               .object = CreateStream("BT /F1 12 Tf 10 20 Td (Hello) Tj ET")}));
 }
 

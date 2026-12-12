@@ -218,6 +218,11 @@ Credentio recommends that users **live-at-head** (updating to the latest commit
 on the main branch as often as possible). We are actively developing this
 project and may introduce breaking changes without notice.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor guidelines and how to
+submit changes.
+
 ## License & Disclaimer
 
 Credentio is licensed under the terms of the Apache 2.0 License. See

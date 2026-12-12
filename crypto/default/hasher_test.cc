@@ -83,6 +83,72 @@ TEST(CreateHasherTest, UnknownAlgorithm) {
                        "unrecognized hash algorithm name"));
 }
 
+TEST(CreateHasherTest, ClonePreservesPrefixAndSeparatesBranches) {
+  for (absl::string_view alg : {"sha256", "sha384", "sha512"}) {
+    auto hasher_or = CreateHasher(alg);
+    ASSERT_TRUE(hasher_or.ok());
+    auto hasher = std::move(hasher_or).value();
+    hasher->Update("hello");
+
+    auto clone_or = hasher->Clone();
+    ASSERT_TRUE(clone_or.ok());
+    auto clone = std::move(clone_or).value();
+
+    hasher->Update("world");
+    clone->Update("there");
+
+    auto expected_world = CreateHasher(alg);
+    ASSERT_TRUE(expected_world.ok());
+    (*expected_world)->Update("helloworld");
+
+    auto expected_there = CreateHasher(alg);
+    ASSERT_TRUE(expected_there.ok());
+    (*expected_there)->Update("hellothere");
+
+    EXPECT_EQ(hasher->Digest(), (*expected_world)->Digest());
+    EXPECT_EQ(clone->Digest(), (*expected_there)->Digest());
+  }
+}
+
+TEST(CreateHasherTest, CloneAfterDigestFails) {
+  for (absl::string_view alg : {"sha256", "sha384", "sha512"}) {
+    auto hasher_or = CreateHasher(alg);
+    ASSERT_TRUE(hasher_or.ok());
+    auto hasher = std::move(hasher_or).value();
+    hasher->Update("hello");
+
+    auto clone_or = hasher->Clone();
+    ASSERT_TRUE(clone_or.ok());
+    auto clone = std::move(clone_or).value();
+
+    (void)hasher->Digest();
+    EXPECT_THAT(hasher->Clone(),
+                StatusIs(absl::StatusCode::kFailedPrecondition));
+
+    auto clone2_or = clone->Clone();
+    ASSERT_TRUE(clone2_or.ok());
+    clone->Update("world");
+
+    auto expected_world = CreateHasher(alg);
+    ASSERT_TRUE(expected_world.ok());
+    (*expected_world)->Update("helloworld");
+    EXPECT_EQ(clone->Digest(), (*expected_world)->Digest());
+    EXPECT_THAT(clone->Clone(),
+                StatusIs(absl::StatusCode::kFailedPrecondition));
+  }
+}
+
+TEST(HasherTest, DefaultCloneReturnsUnimplemented) {
+  class MinimalHasher : public Hasher {
+   public:
+    void Update(absl::string_view content) override {}
+    std::string Digest() override { return ""; }
+  };
+
+  MinimalHasher hasher;
+  EXPECT_THAT(hasher.Clone(), StatusIs(absl::StatusCode::kUnimplemented));
+}
+
 TEST(HashCheckerTest, Valid) {
   auto checker_or = DefaultHashCheckerFactory().Create(HashAlgorithm::kSha256);
   ASSERT_TRUE(checker_or.ok());

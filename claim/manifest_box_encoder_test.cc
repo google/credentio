@@ -458,31 +458,30 @@ TEST_F(ManifestBoxEncoderTest,
           }
         }
       )pb"),
-      .ingredient_assertions =
-          {
-              ParseTextProtoOrDie(R"pb(
-                label: "c2pa.ingredient.v3"
-                ingredient_v3 {
-                  title: "test ingredient"
-                  media_type: "video/mp4"
-                  relationship: "parentOf"
-                  instance_id: "test_ingredient"
-                  description: "test ingredient"
-                  informational_uri: "https://test.com/ingredient"
-                }
-              )pb"),
-              ParseTextProtoOrDie(R"pb(
-                label: "c2pa.ingredient.v3__1"
-                ingredient_v3 {
-                  title: "test ingredient 2"
-                  media_type: "video/mp4"
-                  relationship: "parentOf"
-                  instance_id: "test_ingredient"
-                  description: "test ingredient"
-                  informational_uri: "https://test.com/ingredient"
-                }
-              )pb"),
-          },
+      .ingredient_assertions = {
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3"
+            ingredient_v3 {
+              title: "test ingredient"
+              media_type: "video/mp4"
+              relationship: "parentOf"
+              instance_id: "test_ingredient"
+              description: "test ingredient"
+              informational_uri: "https://test.com/ingredient"
+            }
+          )pb"),
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3__1"
+            ingredient_v3 {
+              title: "test ingredient 2"
+              media_type: "video/mp4"
+              relationship: "parentOf"
+              instance_id: "test_ingredient"
+              description: "test ingredient"
+              informational_uri: "https://test.com/ingredient"
+            }
+          )pb"),
+      },
       .manifest_store_builder = ManifestStoreBuilder(&hasher_factory_),
   };
   AssertionReferencer assertion_reference(&hasher_factory_);
@@ -524,29 +523,29 @@ TEST_F(ManifestBoxEncoderTest, EncodedManifestWithCreatedActionIngredient) {
           }
         }
       )pb"),
-      .ingredient_assertions =
-          {ParseTextProtoOrDie(R"pb(
-             label: "c2pa.ingredient.v3"
-             ingredient_v3 {
-               title: "test ingredient 1"
-               media_type: "video/mp4"
-               relationship: "inputTo"
-               instance_id: "test_ingredient"
-               description: "test ingredient"
-               informational_uri: "https://test.com/ingredient"
-             }
-           )pb"),
-           ParseTextProtoOrDie(R"pb(
-             label: "c2pa.ingredient.v3__1"
-             ingredient_v3 {
-               title: "test ingredient 2"
-               media_type: "video/mp4"
-               relationship: "inputTo"
-               instance_id: "test_ingredient"
-               description: "test ingredient"
-               informational_uri: "https://test.com/ingredient"
-             }
-           )pb")},
+      .ingredient_assertions = {
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3"
+            ingredient_v3 {
+              title: "test ingredient 1"
+              media_type: "video/mp4"
+              relationship: "inputTo"
+              instance_id: "test_ingredient"
+              description: "test ingredient"
+              informational_uri: "https://test.com/ingredient"
+            }
+          )pb"),
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3__1"
+            ingredient_v3 {
+              title: "test ingredient 2"
+              media_type: "video/mp4"
+              relationship: "inputTo"
+              instance_id: "test_ingredient"
+              description: "test ingredient"
+              informational_uri: "https://test.com/ingredient"
+            }
+          )pb")},
       .manifest_store_builder = ManifestStoreBuilder(&hasher_factory_),
   };
   PartialValidationResultProto expected_validated_result = ParseTextProtoOrDie(
@@ -728,42 +727,41 @@ TEST_F(ManifestBoxEncoderTest, EncodeManifestWithPlacedActionIngredients) {
           }
         }
       )pb"),
-      .ingredient_assertions =
-          {
-              ParseTextProtoOrDie(R"pb(
-                label: "c2pa.ingredient.v3"
-                ingredient_v3 {
-                  title: "test ingredient"
-                  media_type: "video/mp4"
-                  relationship: "parentOf"
-                  instance_id: "test_ingredient"
-                  description: "test ingredient"
-                  informational_uri: "https://test.com/ingredient"
-                }
-              )pb"),
-              ParseTextProtoOrDie(R"pb(
-                label: "c2pa.ingredient.v3__1"
-                ingredient_v3 {
-                  title: "test ingredient 2"
-                  media_type: "video/mp4"
-                  relationship: "componentOf"
-                  instance_id: "test_ingredient"
-                  description: "test ingredient"
-                  informational_uri: "https://test.com/ingredient"
-                }
-              )pb"),
-              ParseTextProtoOrDie(R"pb(
-                label: "c2pa.ingredient.v3__2"
-                ingredient_v3 {
-                  title: "test ingredient 3"
-                  media_type: "video/mp4"
-                  relationship: "componentOf"
-                  instance_id: "test_ingredient"
-                  description: "test ingredient"
-                  informational_uri: "https://test.com/ingredient"
-                }
-              )pb"),
-          },
+      .ingredient_assertions = {
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3"
+            ingredient_v3 {
+              title: "test ingredient"
+              media_type: "video/mp4"
+              relationship: "parentOf"
+              instance_id: "test_ingredient"
+              description: "test ingredient"
+              informational_uri: "https://test.com/ingredient"
+            }
+          )pb"),
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3__1"
+            ingredient_v3 {
+              title: "test ingredient 2"
+              media_type: "video/mp4"
+              relationship: "componentOf"
+              instance_id: "test_ingredient"
+              description: "test ingredient"
+              informational_uri: "https://test.com/ingredient"
+            }
+          )pb"),
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3__2"
+            ingredient_v3 {
+              title: "test ingredient 3"
+              media_type: "video/mp4"
+              relationship: "componentOf"
+              instance_id: "test_ingredient"
+              description: "test ingredient"
+              informational_uri: "https://test.com/ingredient"
+            }
+          )pb"),
+      },
       .manifest_store_builder = ManifestStoreBuilder(&hasher_factory_),
   };
   PartialValidationResultProto expected_validated_result = ParseTextProtoOrDie(
@@ -970,20 +968,19 @@ TEST_F(ManifestBoxEncoderTest, EncodeManifestWithOpenedAction) {
           }
         }
       )pb"),
-      .ingredient_assertions =
-          {
-              ParseTextProtoOrDie(R"pb(
-                label: "c2pa.ingredient.v3"
-                ingredient_v3 {
-                  title: "test ingredient"
-                  media_type: "video/mp4"
-                  relationship: "parentOf"
-                  instance_id: "test_ingredient"
-                  description: "test ingredient"
-                  informational_uri: "https://test.com/ingredient"
-                }
-              )pb"),
-          },
+      .ingredient_assertions = {
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3"
+            ingredient_v3 {
+              title: "test ingredient"
+              media_type: "video/mp4"
+              relationship: "parentOf"
+              instance_id: "test_ingredient"
+              description: "test ingredient"
+              informational_uri: "https://test.com/ingredient"
+            }
+          )pb"),
+      },
       .manifest_store_builder = ManifestStoreBuilder(&hasher_factory_),
   };
   PartialValidationResultProto expected_validated_result = ParseTextProtoOrDie(
@@ -1148,20 +1145,19 @@ TEST_F(ManifestBoxEncoderTest, EncodeManifestWithC2paOpenedAction) {
           }
         }
       )pb"),
-      .ingredient_assertions =
-          {
-              ParseTextProtoOrDie(R"pb(
-                label: "c2pa.ingredient.v3"
-                ingredient_v3 {
-                  title: "test ingredient"
-                  media_type: "video/mp4"
-                  relationship: "parentOf"
-                  instance_id: "test_ingredient"
-                  description: "test ingredient"
-                  informational_uri: "https://test.com/ingredient"
-                }
-              )pb"),
-          },
+      .ingredient_assertions = {
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3"
+            ingredient_v3 {
+              title: "test ingredient"
+              media_type: "video/mp4"
+              relationship: "parentOf"
+              instance_id: "test_ingredient"
+              description: "test ingredient"
+              informational_uri: "https://test.com/ingredient"
+            }
+          )pb"),
+      },
       .manifest_store_builder = manifest_store_builder,
   };
   *manifest_box.ingredient_assertions[0]
@@ -1421,20 +1417,19 @@ TEST_F(ManifestBoxEncoderTest, EncodeManifestWithRedactions) {
           }
         }
       )pb"),
-      .ingredient_assertions =
-          {
-              ParseTextProtoOrDie(R"pb(
-                label: "c2pa.ingredient.v3"
-                ingredient_v3 {
-                  title: "test ingredient"
-                  media_type: "video/mp4"
-                  relationship: "parentOf"
-                  instance_id: "test_ingredient"
-                  description: "test ingredient"
-                  informational_uri: "https://test.com/ingredient"
-                }
-              )pb"),
-          },
+      .ingredient_assertions = {
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3"
+            ingredient_v3 {
+              title: "test ingredient"
+              media_type: "video/mp4"
+              relationship: "parentOf"
+              instance_id: "test_ingredient"
+              description: "test ingredient"
+              informational_uri: "https://test.com/ingredient"
+            }
+          )pb"),
+      },
       .manifest_store_builder = manifest_store_builder,
   };
   std::string redacted_uri =
@@ -1694,20 +1689,17 @@ TEST_F(ManifestBoxEncoderTest, EncodesPartHashAssertionsWithRelativePath) {
           }
         }
       )pb"),
-      .part_hash_assertions = {ParseTextProtoOrDie(
-                                   R"pb(
-                                     label: "c2pa.hash.bmff.v3.part"
-                                     bmff_based_hash {
-                                       exclusions { xpath: "" }
-                                     }
-                                   )pb"),
-                               ParseTextProtoOrDie(
-                                   R"pb(
-                                     label: "c2pa.hash.bmff.v3.part__1"
-                                     bmff_based_hash {
-                                       exclusions { xpath: "" }
-                                     }
-                                   )pb")},
+      .part_hash_assertions = {
+          ParseTextProtoOrDie(
+              R"pb(
+                label: "c2pa.hash.bmff.v3.part"
+                bmff_based_hash { exclusions { xpath: "" } }
+              )pb"),
+          ParseTextProtoOrDie(
+              R"pb(
+                label: "c2pa.hash.bmff.v3.part__1"
+                bmff_based_hash { exclusions { xpath: "" } }
+              )pb")},
       .multi_part_assertion = {ParseTextProtoOrDie(
           R"pb(
             label: "c2pa.hash.multi-asset"

@@ -104,17 +104,15 @@ INSTANTIATE_TEST_SUITE_P(
         TestCase{
             .name = "SingleC2paChunk",
             .contents = RiffChunk("WEBP", Chunk("C2PA", kManifestStore)),
-            .result =
-                ExtractorResult{
-                    .manifest_store = std::string(kManifestStore),
-                    .asset_byte_info =
-                        {
-                            .manifest_store_box_location =
-                                ByteRange{.offset = 12, .length = 18},
-                            .boxes = CreateBoxes({{"RIFF", /*size=*/12},
-                                                  {"C2PA", /*size=*/18}}),
-                        },
+            .result = ExtractorResult{
+                .manifest_store = std::string(kManifestStore),
+                .asset_byte_info = {
+                    .manifest_store_box_location = ByteRange{.offset = 12,
+                                                             .length = 18},
+                    .boxes = CreateBoxes({{"RIFF", /*size=*/12},
+                                          {"C2PA", /*size=*/18}}),
                 },
+            },
         },
         TestCase{
             .name = "VariousChunksIncludingC2pa",
@@ -126,19 +124,17 @@ INSTANTIATE_TEST_SUITE_P(
                               "123456789"),  // odd length, will have pad byte
                         Chunk("EFGH", std::string(100000, 'Z')),  // large chunk
                         Chunk("C2PA", kManifestStore), Chunk("DEFG", "12"))),
-            .result =
-                ExtractorResult{
-                    .manifest_store = std::string(kManifestStore),
-                    .asset_byte_info =
-                        {
-                            .manifest_store_box_location =
-                                ByteRange{.offset = 100038, .length = 18},
-                            .boxes = CreateBoxes({{"RIFF", /*size=*/12},
-                                                  {"ABCD", /*size=*/18},
-                                                  {"EFGH", /*size=*/100008},
-                                                  {"C2PA", /*size=*/18},
-                                                  {"DEFG", /*size=*/10}}),
-                        }},
+            .result = ExtractorResult{
+                .manifest_store = std::string(kManifestStore),
+                .asset_byte_info = {
+                    .manifest_store_box_location = ByteRange{.offset = 100038,
+                                                             .length = 18},
+                    .boxes = CreateBoxes({{"RIFF", /*size=*/12},
+                                          {"ABCD", /*size=*/18},
+                                          {"EFGH", /*size=*/100008},
+                                          {"C2PA", /*size=*/18},
+                                          {"DEFG", /*size=*/10}}),
+                }},
         },
         TestCase{
             .name = "ContainingListChunk",
@@ -147,19 +143,17 @@ INSTANTIATE_TEST_SUITE_P(
                                      ListChunk("DATA", Chunk("HIJK", "1234")),
                                      Chunk("DEFG", "1234"),
                                      Chunk("C2PA", kManifestStore))),
-            .result =
-                ExtractorResult{
-                    .manifest_store = std::string(kManifestStore),
-                    .asset_byte_info =
-                        {
-                            .manifest_store_box_location =
-                                ByteRange{.offset = 60, .length = 18},
-                            .boxes = CreateBoxes({{"RIFF", /*size=*/12},
-                                                  {"ABCD", /*size=*/12},
-                                                  {"LIST", /*size=*/24},
-                                                  {"DEFG", /*size=*/12},
-                                                  {"C2PA", /*size=*/18}}),
-                        }},
+            .result = ExtractorResult{
+                .manifest_store = std::string(kManifestStore),
+                .asset_byte_info = {
+                    .manifest_store_box_location = ByteRange{.offset = 60,
+                                                             .length = 18},
+                    .boxes = CreateBoxes({{"RIFF", /*size=*/12},
+                                          {"ABCD", /*size=*/12},
+                                          {"LIST", /*size=*/24},
+                                          {"DEFG", /*size=*/12},
+                                          {"C2PA", /*size=*/18}}),
+                }},
         },
     }),
     [](const testing::TestParamInfo<ExtractorTest::ParamType>& info) {

@@ -48,6 +48,7 @@ cc_library(
     hdrs = ["hash.h"],
     deps = [
         ":algorithms",
+        "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings:string_view",
     ],

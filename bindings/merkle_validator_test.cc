@@ -218,10 +218,10 @@ INSTANTIATE_TEST_SUITE_P(
             )pb"),
             .expected_status =
                 absl::InternalError("failed to extract leaf data"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kGoogleInternalError,
-                  .url = "assertion_uri",
-                  .explanation = "truncated BMFF box; at byte 0"}},
+            .expected_failures = {
+                {.code = FailureStatusCode::kGoogleInternalError,
+                 .url = "assertion_uri",
+                 .explanation = "truncated BMFF box; at byte 0"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsMdatCountNotMatching",
@@ -236,11 +236,11 @@ INSTANTIATE_TEST_SUITE_P(
             .expected_status = absl::InternalError(
                 "number of mdat atoms does not match the "
                 "number of merkle maps"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kAssertionBmffHashMalformed,
-                  .url = "assertion_uri",
-                  .explanation = "number of mdat atoms does not match "
-                                 "the number of merkle maps"}},
+            .expected_failures = {
+                {.code = FailureStatusCode::kAssertionBmffHashMalformed,
+                 .url = "assertion_uri",
+                 .explanation = "number of mdat atoms does not match "
+                                "the number of merkle maps"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsFragmentedUnsupported",
@@ -256,11 +256,11 @@ INSTANTIATE_TEST_SUITE_P(
             )pb"),
             .expected_status = absl::UnimplementedError(
                 "fragmented merkle validations are not supported yet"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kGoogleInternalError,
-                  .url = "assertion_uri",
-                  .explanation =
-                      "fragmented merkle validations are not supported yet"}},
+            .expected_failures = {
+                {.code = FailureStatusCode::kGoogleInternalError,
+                 .url = "assertion_uri",
+                 .explanation =
+                     "fragmented merkle validations are not supported yet"}},
         },
         MerkleValidatorTestCase{
             .name = "NonPowerOfTwoSuccess",
@@ -347,11 +347,11 @@ INSTANTIATE_TEST_SUITE_P(
             )pb"),
             .expected_status = absl::InvalidArgumentError(
                 "hashes row size is larger than the leaf row size"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kAssertionBmffHashMalformed,
-                  .url = "assertion_uri",
-                  .explanation =
-                      "hashes row size is larger than the leaf row size"}},
+            .expected_failures = {
+                {.code = FailureStatusCode::kAssertionBmffHashMalformed,
+                 .url = "assertion_uri",
+                 .explanation =
+                     "hashes row size is larger than the leaf row size"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsLeafSizesTooLarge",
@@ -364,11 +364,11 @@ INSTANTIATE_TEST_SUITE_P(
             .expected_status = absl::InvalidArgumentError(
                 "merkle map's variable block sizes do "
                 "not sum to the mdat box size"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kAssertionBmffHashMalformed,
-                  .url = "assertion_uri",
-                  .explanation = "merkle map's variable block sizes do not sum "
-                                 "to the mdat box size"}},
+            .expected_failures = {
+                {.code = FailureStatusCode::kAssertionBmffHashMalformed,
+                 .url = "assertion_uri",
+                 .explanation = "merkle map's variable block sizes do not sum "
+                                "to the mdat box size"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsLeafHashMismatch",
@@ -385,10 +385,10 @@ INSTANTIATE_TEST_SUITE_P(
               }
             )pb"),
             .expected_status = absl::InternalError("merkle map hash mismatch"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kAssertionBmffHashMismatch,
-                  .url = "assertion_uri",
-                  .explanation = "merkle map hash mismatch on leaf: 0"}},
+            .expected_failures = {
+                {.code = FailureStatusCode::kAssertionBmffHashMismatch,
+                 .url = "assertion_uri",
+                 .explanation = "merkle map hash mismatch on leaf: 0"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsAuxiliaryDataBeforeLastMdat",
@@ -417,11 +417,11 @@ INSTANTIATE_TEST_SUITE_P(
             )pb"),
             .expected_status =
                 absl::InternalError("failed to extract leaf data"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kGoogleInternalError,
-                  .url = "assertion_uri",
-                  .explanation =
-                      "encountered auxiliary atom before the first mdat atom"}},
+            .expected_failures = {
+                {.code = FailureStatusCode::kGoogleInternalError,
+                 .url = "assertion_uri",
+                 .explanation =
+                     "encountered auxiliary atom before the first mdat atom"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsIncorrectAuxiliaryCount",
@@ -438,10 +438,10 @@ INSTANTIATE_TEST_SUITE_P(
               }
             )pb"),
             .expected_status = absl::InternalError("merkle map hash mismatch"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kAssertionBmffHashMismatch,
-                  .url = "assertion_uri",
-                  .explanation = "merkle map hash mismatch on leaf: 0"}},
+            .expected_failures = {
+                {.code = FailureStatusCode::kAssertionBmffHashMismatch,
+                 .url = "assertion_uri",
+                 .explanation = "merkle map hash mismatch on leaf: 0"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsUnsupportedHashAlgorithm",
@@ -459,10 +459,10 @@ INSTANTIATE_TEST_SUITE_P(
             )pb"),
             .expected_status =
                 absl::InvalidArgumentError("unsupported hash algorithm: error"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kAssertionBmffHashMalformed,
-                  .url = "assertion_uri",
-                  .explanation = "unsupported hash algorithm: error"}},
+            .expected_failures = {
+                {.code = FailureStatusCode::kAssertionBmffHashMalformed,
+                 .url = "assertion_uri",
+                 .explanation = "unsupported hash algorithm: error"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsInvalidHashWithAuxiliaryData",
@@ -499,10 +499,10 @@ INSTANTIATE_TEST_SUITE_P(
               }
             )pb"),
             .expected_status = absl::InternalError("merkle map hash mismatch"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kAssertionBmffHashMismatch,
-                  .url = "assertion_uri",
-                  .explanation = "merkle map hash mismatch on leaf: 0"}},
+            .expected_failures = {
+                {.code = FailureStatusCode::kAssertionBmffHashMismatch,
+                 .url = "assertion_uri",
+                 .explanation = "merkle map hash mismatch on leaf: 0"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsBoxSizeTooSmallForMetadataHeaders",
@@ -533,10 +533,10 @@ INSTANTIATE_TEST_SUITE_P(
             )pb"),
             .expected_status =
                 absl::InternalError("failed to extract leaf data"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kGoogleInternalError,
-                  .url = "assertion_uri",
-                  .explanation = "box size too small for metadata headers"}},
+            .expected_failures = {
+                {.code = FailureStatusCode::kGoogleInternalError,
+                 .url = "assertion_uri",
+                 .explanation = "box size too small for metadata headers"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsMdatBoxSizeSmallerThanHeaderSize",
@@ -549,11 +549,11 @@ INSTANTIATE_TEST_SUITE_P(
             )pb"),
             .expected_status =
                 absl::InternalError("failed to extract leaf data"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kGoogleInternalError,
-                  .url = "assertion_uri",
-                  .explanation = "kInvalidData; box size too small for header; "
-                                 "at byte 0"}},
+            .expected_failures = {
+                {.code = FailureStatusCode::kGoogleInternalError,
+                 .url = "assertion_uri",
+                 .explanation = "kInvalidData; box size too small for header; "
+                                "at byte 0"}},
         },
         MerkleValidatorTestCase{
             .name = "FailsTruncatedMerkleCrashPrevention",
@@ -573,13 +573,13 @@ INSTANTIATE_TEST_SUITE_P(
             .expected_status = absl::InvalidArgumentError(
                 "hashes count is not equal to the expected hashes count: "
                 "Hashes Count: 3, Leaf Count: 14, Expected Hashes Count: 4"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kAssertionBmffHashMalformed,
-                  .url = "assertion_uri",
-                  .explanation =
-                      "hashes count is not equal to the expected hashes count: "
-                      "Hashes Count: 3, Leaf Count: 14, Expected Hashes Count: "
-                      "4"}},
+            .expected_failures = {
+                {.code = FailureStatusCode::kAssertionBmffHashMalformed,
+                 .url = "assertion_uri",
+                 .explanation =
+                     "hashes count is not equal to the expected hashes count: "
+                     "Hashes Count: 3, Leaf Count: 14, Expected Hashes Count: "
+                     "4"}},
         },
         MerkleValidatorTestCase{
             .name = "SuccessFixedBlockSizeWithHashesAsLeafRow",
@@ -685,11 +685,11 @@ INSTANTIATE_TEST_SUITE_P(
             )pb"),
             .expected_status = absl::InternalError(
                 "auxiliary merkle map location does not match leaf index"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kAssertionBmffHashMismatch,
-                  .url = "assertion_uri",
-                  .explanation = "auxiliary merkle map location 0 does not "
-                                 "match leaf: 1"}}},
+            .expected_failures = {
+                {.code = FailureStatusCode::kAssertionBmffHashMismatch,
+                 .url = "assertion_uri",
+                 .explanation = "auxiliary merkle map location 0 does not "
+                                "match leaf: 1"}}},
         MerkleValidatorTestCase{
             // Leaves are swapped along with their auxiliary boxes.
             .name = "FailsSwappedLeavesWithSwappedAuxiliaryData",
@@ -727,11 +727,11 @@ INSTANTIATE_TEST_SUITE_P(
             )pb"),
             .expected_status = absl::InternalError(
                 "auxiliary merkle map location does not match leaf index"),
-            .expected_failures =
-                {{.code = FailureStatusCode::kAssertionBmffHashMismatch,
-                  .url = "assertion_uri",
-                  .explanation = "auxiliary merkle map location 1 does not "
-                                 "match leaf: 0"}}}),
+            .expected_failures = {
+                {.code = FailureStatusCode::kAssertionBmffHashMismatch,
+                 .url = "assertion_uri",
+                 .explanation = "auxiliary merkle map location 1 does not "
+                                "match leaf: 0"}}}),
     [](const testing::TestParamInfo<MerkleValidatorTestCase>& info) {
       return info.param.name;
     });

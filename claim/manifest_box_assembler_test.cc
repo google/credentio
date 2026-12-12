@@ -1389,23 +1389,16 @@ TEST_F(ManifestAssemblerTest, HasCreatedActionWithInputToIngredients) {
           }
         }
       )pb"),
-      .ingredient_assertions =
-          {
-              ParseTextProtoOrDie(R"pb(
-                label: "c2pa.ingredient.v3"
-                ingredient_v3 {
-                  title: "test ingredient 1"
-                  relationship: "inputTo"
-                }
-              )pb"),
-              ParseTextProtoOrDie(R"pb(
-                label: "c2pa.ingredient.v3__1"
-                ingredient_v3 {
-                  title: "test ingredient 2"
-                  relationship: "inputTo"
-                }
-              )pb"),
-          },
+      .ingredient_assertions = {
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3"
+            ingredient_v3 { title: "test ingredient 1" relationship: "inputTo" }
+          )pb"),
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3__1"
+            ingredient_v3 { title: "test ingredient 2" relationship: "inputTo" }
+          )pb"),
+      },
       .manifest_store_builder = ManifestStoreBuilder(&hash_factory_),
   };
   auto manifest_box_or = manifest_assembler_->Assemble(request);
@@ -1464,23 +1457,19 @@ TEST_F(ManifestAssemblerTest, EditedActionWithInputToIngredient) {
           }
         }
       )pb"),
-      .ingredient_assertions =
-          {
-              ParseTextProtoOrDie(R"pb(
-                label: "c2pa.ingredient.v3"
-                ingredient_v3 {
-                  title: "test ingredient 0"
-                  relationship: "parentOf"
-                }
-              )pb"),
-              ParseTextProtoOrDie(R"pb(
-                label: "c2pa.ingredient.v3__1"
-                ingredient_v3 {
-                  title: "test ingredient 1"
-                  relationship: "inputTo"
-                }
-              )pb"),
-          },
+      .ingredient_assertions = {
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3"
+            ingredient_v3 {
+              title: "test ingredient 0"
+              relationship: "parentOf"
+            }
+          )pb"),
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3__1"
+            ingredient_v3 { title: "test ingredient 1" relationship: "inputTo" }
+          )pb"),
+      },
       .manifest_store_builder = ManifestStoreBuilder(&hash_factory_),
   };
   auto manifest_box_or = manifest_assembler_->Assemble(request);
@@ -1539,23 +1528,19 @@ TEST_F(ManifestAssemblerTest, FilteredActionWithInputToIngredient) {
           }
         }
       )pb"),
-      .ingredient_assertions =
-          {
-              ParseTextProtoOrDie(R"pb(
-                label: "c2pa.ingredient.v3"
-                ingredient_v3 {
-                  title: "test ingredient 0"
-                  relationship: "parentOf"
-                }
-              )pb"),
-              ParseTextProtoOrDie(R"pb(
-                label: "c2pa.ingredient.v3__1"
-                ingredient_v3 {
-                  title: "test ingredient 1"
-                  relationship: "inputTo"
-                }
-              )pb"),
-          },
+      .ingredient_assertions = {
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3"
+            ingredient_v3 {
+              title: "test ingredient 0"
+              relationship: "parentOf"
+            }
+          )pb"),
+          ParseTextProtoOrDie(R"pb(
+            label: "c2pa.ingredient.v3__1"
+            ingredient_v3 { title: "test ingredient 1" relationship: "inputTo" }
+          )pb"),
+      },
       .manifest_store_builder = ManifestStoreBuilder(&hash_factory_),
   };
   auto manifest_box_or = manifest_assembler_->Assemble(request);

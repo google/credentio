@@ -25,6 +25,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/notification.h"
@@ -45,7 +46,11 @@
 #include "testing/nonprod_generator.h"
 #include "testing/proto_test_utils.h"
 #include "tracing/labels.h"
+#include "tracing/scoped_span.h"
+#include "tracing/span.h"
 #include "tracing/test_tracing.h"
+#include "tracing/thread_context.h"
+#include "tracing/tracer.h"
 
 namespace credentio {
 namespace {
@@ -59,6 +64,24 @@ using ::credentio_testing::ParseTextProtoOrDie;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::UnorderedElementsAre;
+
+class NonRandomAccessReader : public riegeli::StringReader<> {
+ public:
+  using StringReader::StringReader;
+  bool SupportsRandomAccess() override { return false; }
+};
+
+class NonRandomAccessWriter : public riegeli::StringWriter<> {
+ public:
+  using StringWriter::StringWriter;
+  bool SupportsRandomAccess() override { return false; }
+};
+
+class NonReadModeWriter : public riegeli::StringWriter<> {
+ public:
+  using StringWriter::StringWriter;
+  bool SupportsReadMode() override { return false; }
+};
 
 MATCHER_P(SpanNamed, name, "") {
   return arg != nullptr && arg->span_name_ == name;
@@ -138,6 +161,68 @@ void VerifyWriteSpanTree(
       finalize_children,
       UnorderedElementsAre(SpanNamed(credentio_tracing::kSpanSign),
                            SpanNamed(credentio_tracing::kSpanCreateTimestamp)));
+}
+
+// Verifies that `span_name` on `tracer` was recorded, has ended, and carries an
+// error status matching `expected_code` and `expected_message`.
+testing::AssertionResult VerifyEndedErrorSpan(
+    const credentio_tracing::TestTracer& tracer, absl::string_view span_name,
+    absl::StatusCode expected_code, absl::string_view expected_message) {
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> span =
+      tracer.GetSpan(span_name);
+  if (span == nullptr) {
+    return testing::AssertionFailure() << span_name << " span is null";
+  }
+  if (!span->ended()) {
+    return testing::AssertionFailure() << span_name << " span has not ended";
+  }
+  const absl::Status status = span->status();
+  if (status.code() != expected_code ||
+      !absl::StrContains(status.message(), expected_message)) {
+    return testing::AssertionFailure()
+           << span_name << " span status mismatch: expected code "
+           << expected_code << " and message containing \"" << expected_message
+           << "\", but got: " << status;
+  }
+  return testing::AssertionSuccess();
+}
+
+// Verifies that `kSpanWrite` (root) and child `kSpanWriteInternal` spans on
+// `kTracerBmffWriter` have ended with `expected_code` and `expected_message`.
+testing::AssertionResult VerifyWriteInternalErrorSpans(
+    const credentio_tracing::TestTracerFactory& tracer_factory,
+    absl::StatusCode expected_code, absl::string_view expected_message) {
+  std::shared_ptr<credentio_tracing::TestTracer> tracer =
+      tracer_factory.GetTestTracer(credentio_tracing::kTracerBmffWriter);
+  if (tracer == nullptr) {
+    return testing::AssertionFailure()
+           << "tracer '" << credentio_tracing::kTracerBmffWriter << "' is null";
+  }
+
+  testing::AssertionResult write_result = VerifyEndedErrorSpan(
+      *tracer, credentio_tracing::kSpanWrite, expected_code, expected_message);
+  if (!write_result) {
+    return write_result;
+  }
+  testing::AssertionResult write_internal_result =
+      VerifyEndedErrorSpan(*tracer, credentio_tracing::kSpanWriteInternal,
+                           expected_code, expected_message);
+  if (!write_internal_result) {
+    return write_internal_result;
+  }
+
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> write_span =
+      tracer->GetSpan(credentio_tracing::kSpanWrite);
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> write_internal_span =
+      tracer->GetSpan(credentio_tracing::kSpanWriteInternal);
+  if (!write_span->is_root()) {
+    return testing::AssertionFailure() << "kSpanWrite is not a root span";
+  }
+  if (!write_internal_span->IsChildOf(*write_span)) {
+    return testing::AssertionFailure()
+           << "kSpanWriteInternal is not a child of kSpanWrite";
+  }
+  return testing::AssertionSuccess();
 }
 
 class BmffWriterTest : public testing::Test {
@@ -1018,5 +1103,508 @@ TEST_F(BmffWriterTest, GenerateManifestStoreFailsMismatchSize) {
                HasSubstr("manifest store size does not match template")));
 }
 
+TEST_F(BmffWriterTest,
+       WriteFailsAndRecordsErrorSpanWhenSourceDoesNotSupportRandomAccess) {
+  auto tracer_factory = credentio_tracing::TestTracerFactory::Register();
+
+  std::string input = CreateMinimalBmffAsset();
+  NonRandomAccessReader source(input);
+  std::string output;
+  riegeli::StringWriter destination(&output);
+
+  EXPECT_THAT(
+      writer_->Write(
+          ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+            actions { created { action_metadata { description: "test" } } }
+          )pb"),
+          &source, &destination),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("source does not support random access")));
+
+  auto tracer =
+      tracer_factory->GetTestTracer(credentio_tracing::kTracerBmffWriter);
+  ASSERT_NE(tracer, nullptr);
+  auto write_span = tracer->GetSpan(credentio_tracing::kSpanWrite);
+  ASSERT_NE(write_span, nullptr);
+  EXPECT_TRUE(write_span->ended());
+  EXPECT_THAT(write_span->status(),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("source does not support random access")));
+}
+
+TEST_F(
+    BmffWriterTest,
+    InPlaceWriteFailsAndRecordsErrorSpanWhenAssetDoesNotSupportRandomAccess) {
+  auto tracer_factory = credentio_tracing::TestTracerFactory::Register();
+
+  std::string asset_bytes = CreateMinimalBmffAsset();
+  NonRandomAccessWriter asset(&asset_bytes);
+
+  EXPECT_THAT(
+      writer_->Write(
+          ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+            actions { created { action_metadata { description: "test" } } }
+          )pb"),
+          &asset),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("asset does not support random access")));
+
+  auto tracer =
+      tracer_factory->GetTestTracer(credentio_tracing::kTracerBmffWriter);
+  ASSERT_NE(tracer, nullptr);
+  auto write_span = tracer->GetSpan(credentio_tracing::kSpanWrite);
+  ASSERT_NE(write_span, nullptr);
+  EXPECT_TRUE(write_span->ended());
+  EXPECT_THAT(write_span->status(),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("asset does not support random access")));
+}
+
+TEST_F(BmffWriterTest,
+       InPlaceWriteFailsAndRecordsErrorSpanWhenAssetDoesNotSupportReadMode) {
+  auto tracer_factory = credentio_tracing::TestTracerFactory::Register();
+
+  std::string asset_bytes = CreateMinimalBmffAsset();
+  NonReadModeWriter asset(&asset_bytes);
+
+  EXPECT_THAT(
+      writer_->Write(
+          ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+            actions { created { action_metadata { description: "test" } } }
+          )pb"),
+          &asset),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("asset does not support read mode")));
+
+  auto tracer =
+      tracer_factory->GetTestTracer(credentio_tracing::kTracerBmffWriter);
+  ASSERT_NE(tracer, nullptr);
+  auto write_span = tracer->GetSpan(credentio_tracing::kSpanWrite);
+  ASSERT_NE(write_span, nullptr);
+  EXPECT_TRUE(write_span->ended());
+  EXPECT_THAT(write_span->status(),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("asset does not support read mode")));
+}
+
+TEST_F(BmffWriterTest,
+       InPlaceWriteFailsAndRecordsErrorSpanWhenMaxBytesToShiftIsNegative) {
+  auto tracer_factory = credentio_tracing::TestTracerFactory::Register();
+
+  std::string asset_bytes = CreateMinimalBmffAsset();
+  riegeli::StringWriter asset(
+      &asset_bytes, riegeli::StringWriterBase::Options().set_append(true));
+
+  EXPECT_THAT(
+      writer_->Write(
+          ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+            actions { created { action_metadata { description: "test" } } }
+            options { max_bytes_to_shift: -1 }
+          )pb"),
+          &asset),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("max_bytes_to_shift must be non-negative")));
+
+  auto tracer =
+      tracer_factory->GetTestTracer(credentio_tracing::kTracerBmffWriter);
+  ASSERT_NE(tracer, nullptr);
+  auto write_span = tracer->GetSpan(credentio_tracing::kSpanWrite);
+  ASSERT_NE(write_span, nullptr);
+  EXPECT_TRUE(write_span->ended());
+  EXPECT_THAT(write_span->status(),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("max_bytes_to_shift must be non-negative")));
+}
+
+TEST_F(BmffWriterTest, WriteFailsAndRecordsErrorSpanWhenSourceNotAtStart) {
+  std::shared_ptr<credentio_tracing::TestTracerFactory> tracer_factory =
+      credentio_tracing::TestTracerFactory::Register();
+
+  std::string input = CreateMinimalBmffAsset();
+  riegeli::StringReader source(input);
+  ASSERT_TRUE(source.Seek(4));
+
+  std::string output;
+  riegeli::StringWriter destination(&output);
+
+  EXPECT_THAT(
+      writer_->Write(
+          ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+            actions { created { action_metadata { description: "test" } } }
+          )pb"),
+          &source, &destination),
+      StatusIs(
+          absl::StatusCode::kInvalidArgument,
+          HasSubstr("source must be positioned at the start of the file")));
+
+  EXPECT_TRUE(VerifyWriteInternalErrorSpans(
+      *tracer_factory, absl::StatusCode::kInvalidArgument,
+      "source must be positioned at the start of the file"));
+}
+
+TEST_F(BmffWriterTest,
+       WriteFailsAndRecordsErrorSpanWhenHardBindingIsNotBmffBasedHash) {
+  std::shared_ptr<credentio_tracing::TestTracerFactory> tracer_factory =
+      credentio_tracing::TestTracerFactory::Register();
+
+  std::string input = CreateMinimalBmffAsset();
+  riegeli::StringReader source(input);
+  std::string output;
+  riegeli::StringWriter destination(&output);
+
+  EXPECT_THAT(
+      writer_->Write(
+          ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+            actions { created { action_metadata { description: "test" } } }
+            hard_binding { data_hash {} }
+          )pb"),
+          &source, &destination),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("request `hard_binding` must be a `bmff_based_hash` "
+                         "assertion")));
+
+  EXPECT_TRUE(VerifyWriteInternalErrorSpans(
+      *tracer_factory, absl::StatusCode::kInvalidArgument,
+      "request `hard_binding` must be a `bmff_based_hash` assertion"));
+}
+
+TEST_F(BmffWriterTest,
+       WriteFailsAndRecordsErrorSpanWhenInsertionPointCannotBeLocated) {
+  std::shared_ptr<credentio_tracing::TestTracerFactory> tracer_factory =
+      credentio_tracing::TestTracerFactory::Register();
+
+  std::string input = Box("ftyp", "mp420000");
+  riegeli::StringReader source(input);
+  std::string output;
+  riegeli::StringWriter destination(&output);
+
+  EXPECT_THAT(
+      writer_->Write(
+          ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+            actions { created { action_metadata { description: "test" } } }
+          )pb"),
+          &source, &destination),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("no mdat/moov box found; locating manifest insertion "
+                         "point")));
+
+  EXPECT_TRUE(VerifyWriteInternalErrorSpans(
+      *tracer_factory, absl::StatusCode::kInvalidArgument,
+      "no mdat/moov box found; locating manifest insertion point"));
+}
+
+TEST_F(BmffWriterTest,
+       WriteFailsAndRecordsErrorSpanWhenExclusionProcessorFails) {
+  std::shared_ptr<credentio_tracing::TestTracerFactory> tracer_factory =
+      credentio_tracing::TestTracerFactory::Register();
+
+  BmffWriter writer(
+      generator_.get(),
+      BmffWriter::Options{
+          .exclusion_processor = [](riegeli::Reader&,
+                                    GenerateManifestStoreRequest&) {
+            return absl::UnavailableError("exclusion processor failed");
+          },
+      });
+
+  std::string input = CreateMinimalBmffAsset();
+  riegeli::StringReader source(input);
+  std::string output;
+  riegeli::StringWriter destination(&output);
+
+  EXPECT_THAT(
+      writer.Write(
+          ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+            actions { created { action_metadata { description: "test" } } }
+          )pb"),
+          &source, &destination),
+      StatusIs(absl::StatusCode::kUnavailable,
+               HasSubstr("exclusion processor failed")));
+
+  EXPECT_TRUE(VerifyWriteInternalErrorSpans(*tracer_factory,
+                                            absl::StatusCode::kUnavailable,
+                                            "exclusion processor failed"));
+}
+
+TEST_F(BmffWriterTest,
+       WriteFailsAndRecordsErrorSpanWhenClientSuppliedHardBindingLacksSpace) {
+  std::shared_ptr<credentio_tracing::TestTracerFactory> tracer_factory =
+      credentio_tracing::TestTracerFactory::Register();
+
+  std::string input = CreateMinimalBmffAsset();
+  riegeli::StringReader source(input);
+  std::string output;
+  riegeli::StringWriter destination(&output);
+
+  EXPECT_THAT(
+      writer_->Write(
+          ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+            actions {
+              created { action_metadata { description: "client hard binding" } }
+            }
+            hard_binding {
+              bmff_based_hash {
+                alg: "sha256"
+                hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                exclusions { xpath: "/ftyp" }
+                exclusions { xpath: "/uuid" }
+                exclusions { xpath: "/mfra" }
+                exclusions { xpath: "/free" }
+              }
+            }
+          )pb"),
+          &source, &destination),
+      StatusIs(absl::StatusCode::kResourceExhausted,
+               HasSubstr("not enough space to embed C2PA manifest")));
+
+  EXPECT_TRUE(VerifyWriteInternalErrorSpans(
+      *tracer_factory, absl::StatusCode::kResourceExhausted,
+      "not enough space to embed C2PA manifest"));
+}
+
+// Verifies the span hierarchy and attributes recorded when writing with a
+// client-supplied `bmff_based_hash` hard binding.
+void VerifyClientSuppliedHardBindingSpanTree(
+    const credentio_tracing::TestTracerFactory& tracer_factory) {
+  std::shared_ptr<credentio_tracing::TestTracer> writer_tracer =
+      tracer_factory.GetTestTracer(credentio_tracing::kTracerBmffWriter);
+  ASSERT_NE(writer_tracer, nullptr);
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> write_span =
+      writer_tracer->GetSpan(credentio_tracing::kSpanWrite);
+  ASSERT_NE(write_span, nullptr);
+  EXPECT_TRUE(write_span->is_root());
+  EXPECT_TRUE(write_span->ended());
+  EXPECT_THAT(write_span->status(), IsOk());
+
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> write_internal =
+      writer_tracer->GetSpan(credentio_tracing::kSpanWriteInternal);
+  ASSERT_NE(write_internal, nullptr);
+  EXPECT_TRUE(write_internal->ended());
+  EXPECT_THAT(write_internal->status(), IsOk());
+
+  std::shared_ptr<credentio_tracing::TestTracer> byte_instruction_tracer =
+      tracer_factory.GetTestTracer(credentio_tracing::kTracerByteInstruction);
+  ASSERT_NE(byte_instruction_tracer, nullptr);
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> apply_bytes =
+      byte_instruction_tracer->GetSpan(
+          credentio_tracing::kSpanApplyByteInstructions);
+  ASSERT_NE(apply_bytes, nullptr);
+  EXPECT_THAT(tracer_factory.GetChildSpans(*write_span),
+              UnorderedElementsAre(write_internal, apply_bytes));
+  EXPECT_TRUE(
+      write_internal->GetAttribute(credentio_tracing::kAttrInputAssetSize)
+          .has_value());
+  EXPECT_TRUE(apply_bytes->GetAttribute(credentio_tracing::kAttrInputAssetSize)
+                  .has_value());
+  EXPECT_TRUE(apply_bytes->GetAttribute(credentio_tracing::kAttrBytesWritten)
+                  .has_value());
+  EXPECT_TRUE(apply_bytes->GetAttribute(credentio_tracing::kAttrOutputAssetSize)
+                  .has_value());
+
+  std::shared_ptr<credentio_tracing::TestTracer> generator_tracer =
+      tracer_factory.GetTestTracer(
+          credentio_tracing::kTracerManifestStoreGenerator);
+  ASSERT_NE(generator_tracer, nullptr);
+  std::shared_ptr<credentio_tracing::TestRecordedSpan> generate_span =
+      generator_tracer->GetSpan(credentio_tracing::kSpanGenerateManifestStore);
+  ASSERT_NE(generate_span, nullptr);
+  EXPECT_THAT(tracer_factory.GetChildSpans(*write_internal),
+              UnorderedElementsAre(generate_span));
+  EXPECT_TRUE(
+      generate_span->GetAttribute(credentio_tracing::kAttrManifestStoreSize)
+          .has_value());
+  EXPECT_THAT(
+      tracer_factory.GetChildSpans(*generate_span),
+      UnorderedElementsAre(SpanNamed(credentio_tracing::kSpanSign),
+                           SpanNamed(credentio_tracing::kSpanCreateTimestamp)));
+}
+
+TEST_F(BmffWriterTest,
+       TracingSpansRecordedForWriteWithClientSuppliedHardBinding) {
+  std::shared_ptr<credentio_tracing::TestTracerFactory> tracer_factory =
+      credentio_tracing::TestTracerFactory::Register();
+
+  std::string input = absl::StrCat(Box("ftyp", "mp420000"),
+                                   Box("free", std::string(32768, '\0')),
+                                   Box("mdat", "payload"));
+  riegeli::StringReader source(input);
+  std::string output;
+  riegeli::StringWriter destination(&output);
+
+  EXPECT_THAT(
+      writer_->Write(
+          ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+            actions {
+              created { action_metadata { description: "client hard binding" } }
+            }
+            hard_binding {
+              bmff_based_hash {
+                alg: "sha256"
+                hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                exclusions { xpath: "/ftyp" }
+                exclusions { xpath: "/uuid" }
+                exclusions { xpath: "/mfra" }
+                exclusions { xpath: "/free" }
+              }
+            }
+          )pb"),
+          &source, &destination),
+      IsOk());
+
+  VerifyClientSuppliedHardBindingSpanTree(*tracer_factory);
+}
+
+TEST_F(BmffWriterTest,
+       TracingSpansRecordedForInPlaceWriteWithClientSuppliedHardBinding) {
+  std::shared_ptr<credentio_tracing::TestTracerFactory> tracer_factory =
+      credentio_tracing::TestTracerFactory::Register();
+
+  std::string asset_bytes = absl::StrCat(Box("ftyp", "mp420000"),
+                                         Box("free", std::string(32768, '\0')),
+                                         Box("mdat", "payload"));
+  riegeli::StringWriter asset(
+      &asset_bytes, riegeli::StringWriterBase::Options().set_append(true));
+  ABSL_ASSERT_OK(asset.status());
+
+  EXPECT_THAT(
+      writer_->Write(
+          ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+            actions {
+              created {
+                action_metadata { description: "in-place client hard binding" }
+              }
+            }
+            hard_binding {
+              bmff_based_hash {
+                alg: "sha256"
+                hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                exclusions { xpath: "/ftyp" }
+                exclusions { xpath: "/uuid" }
+                exclusions { xpath: "/mfra" }
+                exclusions { xpath: "/free" }
+              }
+            }
+          )pb"),
+          &asset),
+      IsOk());
+
+  VerifyClientSuppliedHardBindingSpanTree(*tracer_factory);
+}
+
+TEST_F(BmffWriterTest, EarlyReturnEndsSpanBeforeInvokingCallback) {
+  auto tracer_factory = credentio_tracing::TestTracerFactory::Register();
+
+  std::string input = CreateMinimalBmffAsset();
+  NonRandomAccessReader source(input);
+  std::string output;
+  riegeli::StringWriter destination(&output);
+
+  bool callback_invoked = false;
+  writer_->Write(
+      ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+        actions { created { action_metadata { description: "test" } } }
+      )pb"),
+      &source, &destination, /*output_metadata=*/nullptr, AsyncContext(),
+      [&](absl::Status status) {
+        callback_invoked = true;
+        EXPECT_THAT(status, StatusIs(absl::StatusCode::kInvalidArgument,
+                                     HasSubstr("random access")));
+        EXPECT_EQ(credentio_tracing::ThreadContext::GetCurrentSpan(), nullptr);
+        std::shared_ptr<credentio_tracing::TestTracer> tracer =
+            tracer_factory->GetTestTracer(credentio_tracing::kTracerBmffWriter);
+        ASSERT_NE(tracer, nullptr);
+        EXPECT_TRUE(VerifyEndedErrorSpan(*tracer, credentio_tracing::kSpanWrite,
+                                         absl::StatusCode::kInvalidArgument,
+                                         "random access"));
+      });
+  EXPECT_TRUE(callback_invoked);
+}
+
+TEST_F(BmffWriterTest, WriteInternalEarlyReturnEndsSpansBeforeCallback) {
+  auto tracer_factory = credentio_tracing::TestTracerFactory::Register();
+
+  std::string input = CreateMinimalBmffAsset();
+  riegeli::StringReader source(input);
+  ASSERT_TRUE(source.Seek(1));
+  std::string output;
+  riegeli::StringWriter destination(&output);
+
+  bool callback_invoked = false;
+  writer_->Write(
+      ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+        actions { created { action_metadata { description: "test" } } }
+      )pb"),
+      &source, &destination, /*output_metadata=*/nullptr, AsyncContext(),
+      [&](absl::Status status) {
+        callback_invoked = true;
+        EXPECT_EQ(credentio_tracing::ThreadContext::GetCurrentSpan(), nullptr);
+        EXPECT_THAT(status, StatusIs(absl::StatusCode::kInvalidArgument,
+                                     HasSubstr("start of the file")));
+        EXPECT_TRUE(VerifyWriteInternalErrorSpans(
+            *tracer_factory, absl::StatusCode::kInvalidArgument,
+            "start of the file"));
+      });
+  EXPECT_TRUE(callback_invoked);
+}
+
+TEST_F(BmffWriterTest, InlineWriteRestoresThreadContextBeforeInvokingCallback) {
+  auto tracer_factory = credentio_tracing::TestTracerFactory::Register();
+
+  // Without an outer active span, inline completion restores ThreadContext to
+  // nullptr before invoking the caller's callback.
+  {
+    std::string input = CreateMinimalBmffAsset();
+    riegeli::StringReader source(input);
+    std::string output;
+    riegeli::StringWriter destination(&output);
+
+    bool callback_invoked = false;
+    writer_->Write(
+        ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+          actions { created { action_metadata { description: "test" } } }
+        )pb"),
+        &source, &destination, /*output_metadata=*/nullptr, AsyncContext(),
+        [&](absl::Status status) {
+          callback_invoked = true;
+          EXPECT_THAT(status, IsOk());
+          EXPECT_EQ(credentio_tracing::ThreadContext::GetCurrentSpan(),
+                    nullptr);
+        });
+    EXPECT_TRUE(callback_invoked);
+    EXPECT_EQ(credentio_tracing::ThreadContext::GetCurrentSpan(), nullptr);
+  }
+
+  // With an outer active span, inline completion restores ThreadContext to the
+  // outer span before invoking the caller's callback.
+  {
+    std::shared_ptr<credentio_tracing::Tracer> outer_tracer =
+        tracer_factory->GetTracer("outer");
+    credentio_tracing::ScopedSpan outer_scope(
+        outer_tracer->StartSpan("outer_op"));
+    credentio_tracing::Span* outer_span = outer_scope.get();
+    ASSERT_NE(outer_span, nullptr);
+
+    std::string input = CreateMinimalBmffAsset();
+    riegeli::StringReader source(input);
+    std::string output;
+    riegeli::StringWriter destination(&output);
+
+    bool callback_invoked = false;
+    writer_->Write(
+        ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+          actions { created { action_metadata { description: "test" } } }
+        )pb"),
+        &source, &destination, /*output_metadata=*/nullptr, AsyncContext(),
+        [&](absl::Status status) {
+          callback_invoked = true;
+          EXPECT_THAT(status, IsOk());
+          EXPECT_EQ(credentio_tracing::ThreadContext::GetCurrentSpan(),
+                    outer_span);
+        });
+    EXPECT_TRUE(callback_invoked);
+    EXPECT_EQ(credentio_tracing::ThreadContext::GetCurrentSpan(), outer_span);
+  }
+  EXPECT_EQ(credentio_tracing::ThreadContext::GetCurrentSpan(), nullptr);
+}
 }  // namespace
 }  // namespace credentio

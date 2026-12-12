@@ -126,9 +126,9 @@ TEST(ClaimTimestampUpdater, InsertTimestampInUpdateManifest) {
           ->max_timestamp_byte_size(DefaultHasherFactory().algorithm()),
       '\0');
   CoseSign1TaggedStructure cose_sign1{
-      .unprotected_header =
-          {.sig_tst2 =
-               TstContainer{.tst_tokens = {{.val = timestamp_placeholder}}}},
+      .unprotected_header = {
+          .sig_tst2 =
+              TstContainer{.tst_tokens = {{.val = timestamp_placeholder}}}},
       .signature = "abc",
   };
   std::string claim_signature = jumbf::EncodeSuperBox(

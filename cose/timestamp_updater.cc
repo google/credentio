@@ -52,9 +52,8 @@ void TimestampUpdater::UpdateTimestamp(
           return;
         }
         cose_sign1.unprotected_header = {
-            .sig_tst2 =
-                TstContainer{
-                    .tst_tokens = {{.val = std::move(*status_or_timestamp)}}},
+            .sig_tst2 = TstContainer{
+                .tst_tokens = {{.val = std::move(*status_or_timestamp)}}},
             .pad = "",
         };
         int64_t delta =

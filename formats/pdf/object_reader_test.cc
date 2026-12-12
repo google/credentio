@@ -349,14 +349,12 @@ TEST(ReadObjectTest, ReadArrayNested) {
   EXPECT_THAT(
       obj.value,
       VariantWith<Object::Array>(Object::Array{
-          .objects = {
-              Object{.value = Object::Integer{.value = 549}},
-              Object{
-                  .value = Object::Array{.objects = {Object{
-                                             .value =
-                                                 Object::RealNumber{
+          .objects = {Object{.value = Object::Integer{.value = 549}},
+                      Object{
+                          .value = Object::Array{
+                              .objects = {Object{.value = Object::RealNumber{
                                                      .raw_value = "3.14"}}}},
-              }}}));
+                      }}}));
 }
 
 TEST(ReadObjectTest, ReadArrayWithComments) {

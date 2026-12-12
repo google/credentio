@@ -98,6 +98,7 @@ std::string StandardManifestBox(absl::string_view label,
 struct TestCase {
   std::string name;
   std::string contents;
+  BmffExtractor::Options options = {};
   absl::StatusOr<ExtractorResult> result;
 };
 
@@ -115,22 +116,20 @@ INSTANTIATE_TEST_SUITE_P(
             .name = "C2paBox",
             .contents = absl::StrCat(Box("blah", "irrelevant content"),
                                      ManifestBox(/*merkle_offset=*/0, "foo")),
-            .result = ExtractorResult{.manifest_store = "foo",
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{.offset = 26,
-                                                         .length = 48}}},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 26, .length = 48}}},
         },
         TestCase{
             .name = "BigC2paBox",
             .contents = absl::StrCat(Box("blah", "irrelevant content"),
                                      ManifestBigBox(/*merkle_offset=*/0,
                                                     "foo")),
-            .result = ExtractorResult{.manifest_store = "foo",
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{.offset = 26,
-                                                         .length = 56}}},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 26, .length = 56}}},
         },
         TestCase{
             .name = "C2paBoxTooLarge",
@@ -153,22 +152,20 @@ INSTANTIATE_TEST_SUITE_P(
             .contents = absl::StrCat(
                 Box("ftyp", "isomisom"), C2paUuidBox("foo"),
                 Box("moov", "movie metadata"), Box("mdat", "media data")),
-            .result = ExtractorResult{.manifest_store = "foo",
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{.offset = 16,
-                                                         .length = 48}}},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 16, .length = 48}}},
         },
         TestCase{
             .name = "ManifestBetweenFtypAndMdat",
             .contents = absl::StrCat(
                 Box("ftyp", "isomisom"), C2paUuidBox("foo"),
                 Box("mdat", "media data"), Box("moov", "movie metadata")),
-            .result = ExtractorResult{.manifest_store = "foo",
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{.offset = 16,
-                                                         .length = 48}}},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 16, .length = 48}}},
         },
         TestCase{
             .name = "ManifestAfterFreeBeforeMoov",
@@ -176,22 +173,20 @@ INSTANTIATE_TEST_SUITE_P(
                                      Box("free", "padding"), C2paUuidBox("foo"),
                                      Box("moov", "movie metadata"),
                                      Box("mdat", "media data")),
-            .result = ExtractorResult{.manifest_store = "foo",
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{.offset = 31,
-                                                         .length = 48}}},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 31, .length = 48}}},
         },
         TestCase{
             .name = "ManifestWithoutFtyp",
             .contents = absl::StrCat(C2paUuidBox("foo"),
                                      Box("moov", "movie metadata"),
                                      Box("mdat", "media data")),
-            .result = ExtractorResult{.manifest_store = "foo",
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{
-                                                   .offset = 0, .length = 48}}},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 0, .length = 48}}},
         },
         TestCase{
             .name = "MerkleBoxAfterMdatIgnored",
@@ -199,22 +194,20 @@ INSTANTIATE_TEST_SUITE_P(
                 Box("ftyp", "isomisom"), C2paUuidBox("foo"),
                 Box("moov", "movie metadata"), Box("mdat", "media data"),
                 Box("uuid", C2paBoxPayload("merkle", "merkle data"))),
-            .result = ExtractorResult{.manifest_store = "foo",
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{.offset = 16,
-                                                         .length = 48}}},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 16, .length = 48}}},
         },
         TestCase{
             .name = "UnknownC2paPurposeAfterMdatIgnored",
             .contents = absl::StrCat(
                 Box("ftyp", "isomisom"), C2paUuidBox("foo"),
                 Box("mdat", "media data"), C2paUuidBox("bar", "unknown")),
-            .result = ExtractorResult{.manifest_store = "foo",
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{.offset = 16,
-                                                         .length = 48}}},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 16, .length = 48}}},
         },
         TestCase{
             .name = "NonC2paUuidBoxAfterMdatIgnored",
@@ -222,11 +215,10 @@ INSTANTIATE_TEST_SUITE_P(
                                      C2paUuidBox("foo"),
                                      Box("mdat", "media data"),
                                      Box("uuid", "abcdefghijklmnop data")),
-            .result = ExtractorResult{.manifest_store = "foo",
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{.offset = 16,
-                                                         .length = 48}}},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 16, .length = 48}}},
         },
         TestCase{
             .name = "ManifestBeforeFtyp",
@@ -261,6 +253,81 @@ INSTANTIATE_TEST_SUITE_P(
             .contents = absl::StrCat(Box("moov", "movie metadata"),
                                      C2paUuidBox("foo")),
             .result = absl::NotFoundError("manifest resides after moov"),
+        },
+
+        // --- Manifest box adjacent to moov (C2PA v2.5+). ---
+        // A manifest directly before or after moov is accepted in C2PA v2.5+,
+        // even if it follows mdat.
+        TestCase{
+            .name = "ManifestDirectlyAfterMoov",
+            .contents = absl::StrCat(
+                Box("ftyp", "isomisom"), Box("moov", "movie metadata"),
+                C2paUuidBox("foo"), Box("mdat", "media data")),
+            .options = {.allow_manifest_adjacent_to_moov = true},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 38, .length = 48}}},
+        },
+        TestCase{
+            .name = "ManifestDirectlyAfterMoovAfterMdat",
+            .contents =
+                absl::StrCat(Box("ftyp", "isomisom"), Box("mdat", "media data"),
+                             Box("moov", "movie metadata"), C2paUuidBox("foo")),
+            .options = {.allow_manifest_adjacent_to_moov = true},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 56, .length = 48}}},
+        },
+        TestCase{
+            .name = "ManifestDirectlyBeforeMoovAfterMdat",
+            .contents =
+                absl::StrCat(Box("ftyp", "isomisom"), Box("mdat", "media data"),
+                             C2paUuidBox("foo"), Box("moov", "movie metadata")),
+            .options = {.allow_manifest_adjacent_to_moov = true},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 34, .length = 48}}},
+        },
+        TestCase{
+            .name = "ManifestDirectlyAfterMoovWithoutFtyp",
+            .contents = absl::StrCat(Box("moov", "movie metadata"),
+                                     C2paUuidBox("foo")),
+            .options = {.allow_manifest_adjacent_to_moov = true},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 22, .length = 48}}},
+        },
+        TestCase{
+            .name = "ManifestAfterMoovNotAdjacent",
+            .contents = absl::StrCat(Box("ftyp", "isomisom"),
+                                     Box("moov", "movie metadata"),
+                                     Box("free", "padding"), C2paUuidBox("foo"),
+                                     Box("mdat", "media data")),
+            .options = {.allow_manifest_adjacent_to_moov = true},
+            .result = absl::NotFoundError(
+                "manifest resides after moov but is not adjacent to it"),
+        },
+        TestCase{
+            .name = "ManifestAfterMoovAndMdat",
+            .contents = absl::StrCat(
+                Box("ftyp", "isomisom"), Box("moov", "movie metadata"),
+                Box("mdat", "media data"), C2paUuidBox("foo")),
+            .options = {.allow_manifest_adjacent_to_moov = true},
+            .result = absl::NotFoundError(
+                "manifest resides after moov but is not adjacent to it"),
+        },
+        TestCase{
+            .name = "ManifestAfterMdatNotAdjacentToMoov",
+            .contents = absl::StrCat(Box("ftyp", "isomisom"),
+                                     Box("mdat", "media data"),
+                                     C2paUuidBox("foo"), Box("free", "padding"),
+                                     Box("moov", "movie metadata")),
+            .options = {.allow_manifest_adjacent_to_moov = true},
+            .result = absl::NotFoundError("manifest resides after mdat"),
         },
 
         // --- Whole-file scanning. ---
@@ -344,13 +411,12 @@ INSTANTIATE_TEST_SUITE_P(
                     C2paBoxPayload("update",
                                    ManifestStoreWithBoxes(
                                        {UpdateManifestBox("upd", "upd")})))),
-            .result = ExtractorResult{.manifest_store = ManifestStoreWithBoxes(
-                                          {jumbf::EncodeCborBox("orig"),
-                                           UpdateManifestBox("upd", "upd")}),
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{.offset = 16,
-                                                         .length = 95}}},
+            .result = ExtractorResult{
+                .manifest_store =
+                    ManifestStoreWithBoxes({jumbf::EncodeCborBox("orig"),
+                                            UpdateManifestBox("upd", "upd")}),
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 16, .length = 95}}},
         },
         TestCase{
             .name = "OriginalAndMultipleUpdateManifests",
@@ -363,14 +429,13 @@ INSTANTIATE_TEST_SUITE_P(
                                    ManifestStoreWithBoxes(
                                        {UpdateManifestBox("upd1", "upd1"),
                                         UpdateManifestBox("upd2", "upd2")})))),
-            .result = ExtractorResult{.manifest_store = ManifestStoreWithBoxes(
-                                          {jumbf::EncodeCborBox("orig"),
-                                           UpdateManifestBox("upd1", "upd1"),
-                                           UpdateManifestBox("upd2", "upd2")}),
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{.offset = 16,
-                                                         .length = 95}}},
+            .result = ExtractorResult{
+                .manifest_store =
+                    ManifestStoreWithBoxes({jumbf::EncodeCborBox("orig"),
+                                            UpdateManifestBox("upd1", "upd1"),
+                                            UpdateManifestBox("upd2", "upd2")}),
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 16, .length = 95}}},
         },
         TestCase{
             .name = "OriginalDirectlyFollowedByUpdate",
@@ -380,13 +445,12 @@ INSTANTIATE_TEST_SUITE_P(
                     C2paBoxPayload("update",
                                    ManifestStoreWithBoxes(
                                        {UpdateManifestBox("upd", "upd")})))),
-            .result = ExtractorResult{.manifest_store = ManifestStoreWithBoxes(
-                                          {jumbf::EncodeCborBox("orig"),
-                                           UpdateManifestBox("upd", "upd")}),
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{
-                                                   .offset = 0, .length = 95}}},
+            .result = ExtractorResult{
+                .manifest_store =
+                    ManifestStoreWithBoxes({jumbf::EncodeCborBox("orig"),
+                                            UpdateManifestBox("upd", "upd")}),
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 0, .length = 95}}},
         },
         TestCase{
             .name = "OriginalAndBigBoxUpdate",
@@ -398,13 +462,12 @@ INSTANTIATE_TEST_SUITE_P(
                        C2paBoxPayload("update",
                                       ManifestStoreWithBoxes(
                                           {UpdateManifestBox("upd", "upd")})))),
-            .result = ExtractorResult{.manifest_store = ManifestStoreWithBoxes(
-                                          {jumbf::EncodeCborBox("orig"),
-                                           UpdateManifestBox("upd", "upd")}),
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{.offset = 16,
-                                                         .length = 95}}},
+            .result = ExtractorResult{
+                .manifest_store =
+                    ManifestStoreWithBoxes({jumbf::EncodeCborBox("orig"),
+                                            UpdateManifestBox("upd", "upd")}),
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 16, .length = 95}}},
         },
         TestCase{
             .name = "UpdateContainsStandardManifest",
@@ -575,11 +638,10 @@ INSTANTIATE_TEST_SUITE_P(
             .contents = absl::StrCat(Box("uuid",
                                          "abcdefghijklmnop not a C2PA box"),
                                      ManifestBox(/*merkle_offset=*/0, "foo")),
-            .result = ExtractorResult{.manifest_store = "foo",
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{.offset = 39,
-                                                         .length = 48}}},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 39, .length = 48}}},
         },
         TestCase{
             .name = "TruncatedBoxHeader",
@@ -588,12 +650,11 @@ INSTANTIATE_TEST_SUITE_P(
         },
         TestCase{
             .name = "TruncatedBoxPayload",
-            .contents =
-                []() {
-                  std::string contents = Box("asdf", "payload");
-                  contents.resize(contents.size() - 1);
-                  return contents;
-                }(),
+            .contents = []() {
+              std::string contents = Box("asdf", "payload");
+              contents.resize(contents.size() - 1);
+              return contents;
+            }(),
             .result = absl::NotFoundError("truncated BMFF box"),
         },
         TestCase{
@@ -638,11 +699,10 @@ INSTANTIATE_TEST_SUITE_P(
             .contents = absl::StrCat(
                 Box("uuid", C2paBoxPayload("merkle", "ignored data")),
                 ManifestBox(/*merkle_offset=*/0, "foo")),
-            .result = ExtractorResult{.manifest_store = "foo",
-                                      .asset_byte_info =
-                                          {.manifest_store_box_location =
-                                               ByteRange{.offset = 47,
-                                                         .length = 48}}},
+            .result = ExtractorResult{
+                .manifest_store = "foo",
+                .asset_byte_info = {.manifest_store_box_location = ByteRange{
+                                        .offset = 47, .length = 48}}},
         },
         TestCase{
             // Not enough bytes for the merkle offset.
@@ -658,7 +718,7 @@ INSTANTIATE_TEST_SUITE_P(
 TEST_P(ExtractorTest, ExtractManifestStore) {
   riegeli::StringReader<> input(GetParam().contents);
   absl::StatusOr<std::string> result =
-      BmffExtractor().ExtractManifestStore(input);
+      BmffExtractor(GetParam().options).ExtractManifestStore(input);
 
   absl::StatusOr<ExtractorResult> expected_result = GetParam().result;
   if (expected_result.ok()) {
@@ -677,7 +737,7 @@ TEST_P(ExtractorTest, ExtractWorksWhenPrefixPadded) {
 
   ASSERT_TRUE(input.Seek(7));
   absl::StatusOr<std::string> result =
-      BmffExtractor().ExtractManifestStore(input);
+      BmffExtractor(GetParam().options).ExtractManifestStore(input);
 
   absl::StatusOr<ExtractorResult> expected_result = GetParam().result;
   if (expected_result.ok()) {
@@ -693,8 +753,8 @@ TEST_P(ExtractorTest, ExtractWorksWhenPrefixPadded) {
 TEST_P(ExtractorTest, ExtractManifestStoreLocation) {
   riegeli::StringReader<> input(GetParam().contents);
   absl::StatusOr<std::optional<ByteRange>> result =
-      BmffExtractor().ExtractManifestStoreLocation(input,
-                                                   /*options=*/{});
+      BmffExtractor(GetParam().options)
+          .ExtractManifestStoreLocation(input, /*options=*/{});
 
   absl::StatusOr<ExtractorResult> expected_result = GetParam().result;
   if (expected_result.ok()) {
@@ -712,8 +772,7 @@ TEST_P(ExtractorTest, ExtractManifestStoreLocation) {
 TEST_P(ExtractorTest, ExtractBoxes) {
   riegeli::StringReader<> input(GetParam().contents);
   absl::StatusOr<std::vector<AssetBox>> result =
-      BmffExtractor().ExtractBoxes(input,
-                                   /*options=*/{});
+      BmffExtractor(GetParam().options).ExtractBoxes(input, /*options=*/{});
 
   // BMFF does not have a concept of boxes, calling this method should always
   // fail.

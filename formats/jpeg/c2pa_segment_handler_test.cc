@@ -217,34 +217,31 @@ TEST(RecordSegmentTest, RecordsNextSegment) {
                                          .tbox = jumbf::kSuperBoxType,
                                          .xlbox = 0,
                                      }}});
-  EXPECT_THAT(handler.AllRecorded(),
-              ElementsAre(ElementsAre(
-                  JpegSegment{
-                      .offset = 100,
-                      .length = 10,
-                      .app11_info =
-                          JpegApp11Segment{.segment_id = 1,
-                                           .sequence_number = 1,
-                                           .jumbf_data =
-                                               JpegJumbfData{
-                                                   .lbox = 10,
-                                                   .tbox = jumbf::kSuperBoxType,
-                                                   .xlbox = 0,
-                                               }},
-                  },
-                  JpegSegment{
-                      .offset = 110,
-                      .length = 10,
-                      .app11_info =
-                          JpegApp11Segment{.segment_id = 1,
-                                           .sequence_number = 2,
-                                           .jumbf_data =
-                                               JpegJumbfData{
-                                                   .lbox = 10,
-                                                   .tbox = jumbf::kSuperBoxType,
-                                                   .xlbox = 0,
-                                               }},
-                  })));
+  EXPECT_THAT(
+      handler.AllRecorded(),
+      ElementsAre(ElementsAre(
+          JpegSegment{
+              .offset = 100,
+              .length = 10,
+              .app11_info = JpegApp11Segment{.segment_id = 1,
+                                             .sequence_number = 1,
+                                             .jumbf_data = JpegJumbfData{
+                                                 .lbox = 10,
+                                                 .tbox = jumbf::kSuperBoxType,
+                                                 .xlbox = 0,
+                                             }},
+          },
+          JpegSegment{
+              .offset = 110,
+              .length = 10,
+              .app11_info = JpegApp11Segment{.segment_id = 1,
+                                             .sequence_number = 2,
+                                             .jumbf_data = JpegJumbfData{
+                                                 .lbox = 10,
+                                                 .tbox = jumbf::kSuperBoxType,
+                                                 .xlbox = 0,
+                                             }},
+          })));
   EXPECT_THAT(handler.AllIgnored(), IsEmpty());
 }
 

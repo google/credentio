@@ -15,8 +15,10 @@
 
 #include "formats/bmff/box_header.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -584,6 +586,152 @@ TEST_F(BoxHeaderTest, IterateOverBmffBoxesSubBoxTrailingPaddingUnderMinHeader) {
                                    [](const BmffBoxHeader&) { return true; }),
               IsOk());
 }
+
+TEST_F(BoxHeaderTest, IterateOverBmffBoxesInvokesPostContainerProcessor) {
+  std::string name_box = Box("name", "abc");
+  absl::string_view udta_trailing = "\x01\x02\x03\x04";
+  std::string udta_box = Box("udta", absl::StrCat(name_box, udta_trailing));
+  absl::string_view moov_trailing = "\x05\x06\x07";
+  std::string moov_box = Box("moov", absl::StrCat(udta_box, moov_trailing));
+  std::string mdat_box = Box("mdat", "payload");
+  std::string input = absl::StrCat(moov_box, mdat_box);
+
+  struct PostEvent {
+    std::string xpath;
+    uint64_t pos;
+    std::string trailing;
+  };
+  auto run_test = [&](riegeli::Reader& reader) {
+    std::vector<std::string> visited_xpaths;
+    std::vector<PostEvent> post_events;
+    EXPECT_THAT(
+        IterateOverBmffBoxes(
+            reader,
+            [&](const BmffBoxHeader& box) {
+              visited_xpaths.push_back(box.xpath);
+              return true;
+            },
+            [&](const BmffBoxHeader& box) -> absl::Status {
+              const uint64_t pos = reader.pos();
+              const uint64_t box_end = box.start + box.box_size;
+              std::string trailing;
+              if (pos < box_end &&
+                  !reader.Read(static_cast<size_t>(box_end - pos), trailing)) {
+                return reader.StatusOrAnnotate(
+                    absl::DataLossError("failed to read trailing bytes"));
+              }
+              post_events.push_back({.xpath = box.xpath,
+                                     .pos = pos,
+                                     .trailing = std::move(trailing)});
+              return absl::OkStatus();
+            }),
+        IsOk());
+    EXPECT_THAT(visited_xpaths,
+                ElementsAre("/moov[1]", "/moov[1]/udta[1]",
+                            "/moov[1]/udta[1]/name[1]", "/mdat[1]"));
+    ASSERT_EQ(post_events.size(), 2);
+    EXPECT_EQ(post_events[0].xpath, "/moov[1]/udta[1]");
+    EXPECT_EQ(post_events[0].pos, 8 + 8 + name_box.size());
+    EXPECT_EQ(post_events[0].trailing, udta_trailing);
+    EXPECT_EQ(post_events[1].xpath, "/moov[1]");
+    EXPECT_EQ(post_events[1].pos, 8 + udta_box.size());
+    EXPECT_EQ(post_events[1].trailing, moov_trailing);
+  };
+
+  riegeli::StringReader<> sized_reader(input);
+  run_test(sized_reader);
+
+  StreamingTestReader streaming_reader(input);
+  run_test(streaming_reader);
+}
+
+TEST_F(BoxHeaderTest,
+       IterateOverBmffBoxesSkipsPostContainerProcessorWhenSkippedOrStopped) {
+  std::string input =
+      Box("moov", absl::StrCat(Box("trak", "abcd"), std::string(4, '\0')));
+
+  {
+    riegeli::StringReader<> reader(input);
+    std::vector<std::string> post_xpaths;
+    EXPECT_THAT(IterateOverBmffBoxes(
+                    reader,
+                    [&](const BmffBoxHeader& box) {
+                      reader.Seek(box.start + box.box_size);
+                      return true;
+                    },
+                    [&](const BmffBoxHeader& box) -> absl::Status {
+                      post_xpaths.push_back(box.xpath);
+                      return absl::OkStatus();
+                    }),
+                IsOk());
+    EXPECT_THAT(post_xpaths, IsEmpty());
+  }
+
+  {
+    riegeli::StringReader<> reader(input);
+    std::vector<std::string> post_xpaths;
+    EXPECT_THAT(IterateOverBmffBoxes(
+                    reader, [](const BmffBoxHeader&) { return false; },
+                    [&](const BmffBoxHeader& box) -> absl::Status {
+                      post_xpaths.push_back(box.xpath);
+                      return absl::OkStatus();
+                    }),
+                IsOk());
+    EXPECT_THAT(post_xpaths, IsEmpty());
+  }
+
+  {
+    riegeli::StringReader<> reader(input);
+    std::vector<std::string> post_xpaths;
+    EXPECT_THAT(
+        IterateOverBmffBoxes(
+            reader, [](const BmffBoxHeader& box) { return box.type != "trak"; },
+            [&](const BmffBoxHeader& box) -> absl::Status {
+              post_xpaths.push_back(box.xpath);
+              return absl::OkStatus();
+            }),
+        IsOk());
+    EXPECT_THAT(post_xpaths, IsEmpty());
+  }
+
+  {
+    std::string truncated_container =
+        BadBox("moov", Box("mvhd", "abcd"), /*data_size=*/100);
+    StreamingTestReader streaming_reader(truncated_container);
+    std::vector<std::string> post_xpaths;
+    EXPECT_THAT(
+        IterateOverBmffBoxes(
+            streaming_reader, [](const BmffBoxHeader&) { return true; },
+            [&](const BmffBoxHeader& box) -> absl::Status {
+              post_xpaths.push_back(box.xpath);
+              return absl::OkStatus();
+            }),
+        StatusIs(absl::StatusCode::kDataLoss, HasSubstr("truncated BMFF box")));
+    EXPECT_THAT(post_xpaths, IsEmpty());
+  }
+}
+
+TEST_F(BoxHeaderTest,
+       IterateOverBmffBoxesPropagatesPostContainerProcessorError) {
+  std::string input =
+      Box("moov", absl::StrCat(Box("trak", "abcd"), std::string(4, '\0')));
+  absl::StrAppend(&input, Box("mdat", "payload"));
+
+  riegeli::StringReader<> reader(input);
+  std::vector<std::string> visited_xpaths;
+  EXPECT_THAT(IterateOverBmffBoxes(
+                  reader,
+                  [&](const BmffBoxHeader& box) {
+                    visited_xpaths.push_back(box.xpath);
+                    return true;
+                  },
+                  [](const BmffBoxHeader&) -> absl::Status {
+                    return absl::AbortedError("post error");
+                  }),
+              StatusIs(absl::StatusCode::kAborted, HasSubstr("post error")));
+  EXPECT_THAT(visited_xpaths, ElementsAre("/moov[1]", "/moov[1]/trak[1]"));
+}
+
 TEST_F(BoxHeaderTest, BoxSizeTooSmallForUuidExploit) {
   std::string custom_uuid = absl::StrCat(
       absl::string_view("\x00\x00\x00\x08", 4), "free", std::string(8, '\x00'));

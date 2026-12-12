@@ -119,12 +119,11 @@ TEST(ParseDescriptionBoxTest, ParseOkAllToggles) {
                   .label = kFakeLabel,
                   .id = kFakeId,
                   .hash = fake_hash,
-                  .private_box =
-                      IntermediateBox{
-                          .payload = kPrivatePayload,
-                          .serialized = private_box,
-                          .type = 12345,
-                      },
+                  .private_box = IntermediateBox{
+                      .payload = kPrivatePayload,
+                      .serialized = private_box,
+                      .type = 12345,
+                  },
               }));
 }
 
@@ -249,12 +248,11 @@ TEST(ParseDescriptionBoxTest, ParseOkWithPrivate) {
   EXPECT_THAT(ParseDescriptionBox(unwrapped_description),
               IsOkAndHolds(IntermediateDescriptionBox{
                   .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                  .private_box =
-                      IntermediateBox{
-                          .payload = kPrivatePayload,
-                          .serialized = private_box,
-                          .type = 12345,
-                      },
+                  .private_box = IntermediateBox{
+                      .payload = kPrivatePayload,
+                      .serialized = private_box,
+                      .type = 12345,
+                  },
               }));
 }
 

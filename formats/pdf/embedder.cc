@@ -226,8 +226,8 @@ IndirectObject BuildC2paManifestTemplate(uint32_t object_number,
           {"Length",
            Object{.value = Object::Integer{.value = manifest_store_size}}},
           {std::string(kPdfSubtypeKey),
-           Object{.value = Object::Name{.value = std::string(
-                                            kPdfC2paManifestMimeType)}}},
+           Object{.value = Object::Name{
+                      .value = std::string(kPdfC2paManifestMimeType)}}},
           {std::string(kPdfParamsKey), Object{.value = std::move(params_dict)}},
       }};
   store_template.object =
@@ -246,22 +246,18 @@ IndirectObject BuildC2paManifestFileSpec(
       .value = Dictionary{
           .entries = {
               {std::string(kPdfTypeKey),
-               Object{.value = Object::Name{.value = std::string(
-                                                kPdfFileSpecType)}}},
+               Object{.value = Object::Name{
+                          .value = std::string(kPdfFileSpecType)}}},
               {std::string(kPdfAfRelationshipKey),
-               Object{.value =
-                          Object::Name{.value = std::string(
-                                           kPdfC2paManifestAfRelationship)}}},
+               Object{
+                   .value = Object::Name{
+                       .value = std::string(kPdfC2paManifestAfRelationship)}}},
               {std::string(kPdfFKey),
-               Object{.value =
-                          Object::LiteralString{
-                              .raw_value =
-                                  std::string(kPdfC2paEmbeddedFileName)}}},
+               Object{.value = Object::LiteralString{
+                          .raw_value = std::string(kPdfC2paEmbeddedFileName)}}},
               {std::string(kPdfUfKey),
-               Object{.value =
-                          Object::LiteralString{
-                              .raw_value =
-                                  std::string(kPdfC2paEmbeddedFileName)}}},
+               Object{.value = Object::LiteralString{
+                          .raw_value = std::string(kPdfC2paEmbeddedFileName)}}},
               {std::string(kPdfEfKey),
                Object{
                    .value = Dictionary{

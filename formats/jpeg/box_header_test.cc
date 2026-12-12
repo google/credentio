@@ -49,8 +49,9 @@ TEST_P(BoxHeaderTest, ConsumeJpegBoxHeaderTest) {
 
   riegeli::StringReader<> input(data);
 
-  if (GetParam() < 0xff00 || GetParam() == 0xffff) {
-    // Invalid marker.
+  if (GetParam() <= 0xff00 || GetParam() == 0xffff) {
+    // Invalid marker. The second byte of a marker is never 0x00 or 0xff
+    // (ISO/IEC 10918-1 B.1.1.2).
     EXPECT_THAT(ConsumeJpegBoxHeader(input),
                 StatusIs(absl::StatusCode::kInvalidArgument));
     return;
@@ -92,6 +93,9 @@ TEST_P(BoxHeaderTest, ConvertMarkerToLabelTest) {
   switch (marker) {
     case 0xfeff:
       EXPECT_EQ(header.label(), "feff");
+      return;
+    case 0xff00:
+      EXPECT_EQ(header.label(), "ff00");
       return;
     case 0xff01:
       EXPECT_EQ(header.label(), "TEM");

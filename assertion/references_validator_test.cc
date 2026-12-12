@@ -73,10 +73,9 @@ TEST(ReferencesValidatorTest, ValidateIngredientV3ThumbnailOkay) {
       )pb",
       expected_hash));
   jumbf::SuperBox thumbnail_box = {
-      .description =
-          {
-              .label = "c2pa.thumbnail.ingredient_1.jpg",
-          },
+      .description = {
+          .label = "c2pa.thumbnail.ingredient_1.jpg",
+      },
       .raw_bytes = "00020000foo",
   };
   jumbf::SuperBox manifest_store = CreateManifestStore(
@@ -134,10 +133,9 @@ TEST(ReferencesValidatorTest, ValidateIngredientV3ThumbnailMismatch) {
       )pb",
       expected_hash));
   jumbf::SuperBox thumbnail_box = {
-      .description =
-          {
-              .label = "c2pa.thumbnail.ingredient_1.jpg",
-          },
+      .description = {
+          .label = "c2pa.thumbnail.ingredient_1.jpg",
+      },
       .raw_bytes = "00020000foo",
   };
   jumbf::SuperBox manifest_store = CreateManifestStore(
@@ -226,10 +224,9 @@ TEST(ReferencesValidatorTest,
       )pb",
       expected_hash));
   jumbf::SuperBox claim_signature_box = {
-      .description =
-          {
-              .label = "c2pa.signature",
-          },
+      .description = {
+          .label = "c2pa.signature",
+      },
       .raw_bytes = "00020000foo",
   };
   jumbf::SuperBox manifest_store = CreateManifestStore(
@@ -265,10 +262,9 @@ TEST(ReferencesValidatorTest, ValidateActionsV1IngredientOkay) {
       )pb",
       expected_hash));
   jumbf::SuperBox ingredient_box = {
-      .description =
-          {
-              .label = "c2pa.ingredient__1",
-          },
+      .description = {
+          .label = "c2pa.ingredient__1",
+      },
       .raw_bytes = "00020000foo",
   };
   auto assertion_store = CreateAssertionStoreBox({ingredient_box});
@@ -305,10 +301,9 @@ TEST(ReferencesValidatorTest, ValidateActionsV1IngredientMismatch) {
       )pb",
       expected_hash));
   jumbf::SuperBox ingredient_box = {
-      .description =
-          {
-              .label = "c2pa.ingredient__1",
-          },
+      .description = {
+          .label = "c2pa.ingredient__1",
+      },
       .raw_bytes = "00020000foo",
   };
   auto assertion_store = CreateAssertionStoreBox({ingredient_box});
@@ -346,10 +341,9 @@ TEST(ReferencesValidatorTest, ValidateActionsV2IngredientOkay) {
       )pb",
       expected_hash));
   jumbf::SuperBox ingredient_box = {
-      .description =
-          {
-              .label = "c2pa.ingredient__1",
-          },
+      .description = {
+          .label = "c2pa.ingredient__1",
+      },
       .raw_bytes = "00020000foo",
   };
   auto assertion_store = CreateAssertionStoreBox({ingredient_box});
@@ -386,10 +380,9 @@ TEST(ReferencesValidatorTest, ValidateActionsV2IngredientMismatch) {
       )pb",
       expected_hash));
   jumbf::SuperBox ingredient_box = {
-      .description =
-          {
-              .label = "c2pa.ingredient__1",
-          },
+      .description = {
+          .label = "c2pa.ingredient__1",
+      },
       .raw_bytes = "00020000foo",
   };
   auto assertion_store = CreateAssertionStoreBox({ingredient_box});
@@ -427,10 +420,9 @@ TEST(ReferencesValidatorTest, ValidateActionsV2RelatedAssertionsOkay) {
       )pb",
       expected_hash));
   jumbf::SuperBox other_assertion_box = {
-      .description =
-          {
-              .label = "c2pa.other",
-          },
+      .description = {
+          .label = "c2pa.other",
+      },
       .raw_bytes = "00020000foo",
   };
   auto assertion_store = CreateAssertionStoreBox({other_assertion_box});
@@ -503,10 +495,9 @@ TEST(ReferencesValidatorTest, ValidateActionsV2RelatedAssertionsMismatch) {
       )pb",
       expected_hash));
   jumbf::SuperBox other_assertion_box = {
-      .description =
-          {
-              .label = "c2pa.other",
-          },
+      .description = {
+          .label = "c2pa.other",
+      },
       .raw_bytes = "00020000foo",
   };
   auto assertion_store = CreateAssertionStoreBox({other_assertion_box});
@@ -546,10 +537,9 @@ TEST(ReferencesValidatorTest, ValidateActionsV2RelatedAssertionsIngredient) {
       )pb",
       expected_hash));
   jumbf::SuperBox ingredient_box = {
-      .description =
-          {
-              .label = "c2pa.ingredient__1",
-          },
+      .description = {
+          .label = "c2pa.ingredient__1",
+      },
       .raw_bytes = "00020000foo",
   };
   jumbf::SuperBox assertion_store = CreateAssertionStoreBox({ingredient_box});
@@ -596,10 +586,9 @@ TEST(ReferencesValidatorTest,
                              "/c2pa.assertions/c2pa.other"));
 
   jumbf::SuperBox ingredient_box = {
-      .description =
-          {
-              .label = "c2pa.other",
-          },
+      .description = {
+          .label = "c2pa.other",
+      },
       .raw_bytes = "00020000foo",
   };
   jumbf::SuperBox assertion_store = CreateAssertionStoreBox({ingredient_box});

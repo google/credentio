@@ -308,36 +308,33 @@ INSTANTIATE_TEST_SUITE_P(
             .leaf_count = 5,
             .hashes_count = 5,
             .auxiliary_count = 0,
-            .expected =
-                DerivedTreeData{
-                    .full_leaf_count = 8,
-                    .full_hashes_count = 8,
-                    .delta_rows = 0,
-                },
+            .expected = DerivedTreeData{
+                .full_leaf_count = 8,
+                .full_hashes_count = 8,
+                .delta_rows = 0,
+            },
         },
         TreeDataCase{
             .name = "ValidTreeDataSameRowWithAuxiliary",
             .leaf_count = 5,
             .hashes_count = 5,
             .auxiliary_count = 5,
-            .expected =
-                DerivedTreeData{
-                    .full_leaf_count = 8,
-                    .full_hashes_count = 8,
-                    .delta_rows = 0,
-                },
+            .expected = DerivedTreeData{
+                .full_leaf_count = 8,
+                .full_hashes_count = 8,
+                .delta_rows = 0,
+            },
         },
         TreeDataCase{
             .name = "ValidTreeDataDifferentRows",
             .leaf_count = 5,
             .hashes_count = 3,
             .auxiliary_count = 5,
-            .expected =
-                DerivedTreeData{
-                    .full_leaf_count = 8,
-                    .full_hashes_count = 4,
-                    .delta_rows = 1,
-                },
+            .expected = DerivedTreeData{
+                .full_leaf_count = 8,
+                .full_hashes_count = 4,
+                .delta_rows = 1,
+            },
         }),
     [](const testing::TestParamInfo<TreeDataCase>& info) {
       return info.param.name;
@@ -382,44 +379,40 @@ INSTANTIATE_TEST_SUITE_P(
                               .starting_offset = 0,
                               .length = 5,
                               .options = {},
-                              .expected =
-                                  MerkleTree{
-                                      {"abcde"},
-                                  }},
+                              .expected = MerkleTree{
+                                  {"abcde"},
+                              }},
         CreateWithOptionsCase{.name = "FixedBlockSizeSingleByte",
                               .contents = "abcde",
                               .starting_offset = 0,
                               .length = 5,
                               .options = {.fixed_block_size = 1},
-                              .expected =
-                                  MerkleTree{
-                                      {"a", "b", "c", "d", "e", "", "", ""},
-                                      {"ab", "cd", "e", ""},
-                                      {"abcd", "e"},
-                                      {"abcde"},
-                                  }},
+                              .expected = MerkleTree{
+                                  {"a", "b", "c", "d", "e", "", "", ""},
+                                  {"ab", "cd", "e", ""},
+                                  {"abcd", "e"},
+                                  {"abcde"},
+                              }},
         CreateWithOptionsCase{.name = "FixedBlockSizeTwoBytes",
                               .contents = "abcde",
                               .starting_offset = 0,
                               .length = 5,
                               .options = {.fixed_block_size = 2},
-                              .expected =
-                                  MerkleTree{
-                                      {"ab", "cd", "e", ""},
-                                      {"abcd", "e"},
-                                      {"abcde"},
-                                  }},
+                              .expected = MerkleTree{
+                                  {"ab", "cd", "e", ""},
+                                  {"abcd", "e"},
+                                  {"abcde"},
+                              }},
         CreateWithOptionsCase{.name = "VariableBlockSizes",
                               .contents = "abcde",
                               .starting_offset = 0,
                               .length = 5,
                               .options = {.variable_block_sizes = {3, 1, 1}},
-                              .expected =
-                                  MerkleTree{
-                                      {"abc", "d", "e", ""},
-                                      {"abcd", "e"},
-                                      {"abcde"},
-                                  }},
+                              .expected = MerkleTree{
+                                  {"abc", "d", "e", ""},
+                                  {"abcd", "e"},
+                                  {"abcde"},
+                              }},
         CreateWithOptionsCase{
             .name = "FailsWithBothFixedAndVariableBlockSizes",
             .contents = "abcde",

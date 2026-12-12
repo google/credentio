@@ -61,19 +61,35 @@ struct BmffC2paBoxLocations {
 };
 
 // Validates that a "manifest" or "original" box is located after the `ftyp` box
-// and before the first `moov` and `mdat` boxes. All boxes are top-level boxes,
+// and either before the first `moov` and `mdat` boxes or, when
+// `allow_adjacent_to_moov` is true, directly adjacent to (immediately before or
+// after) the `moov` box, regardless of `mdat`. All boxes are top-level boxes,
 // so they never overlap and comparing start offsets is sufficient.
 absl::Status ValidateManifestLocation(const BmffC2paBoxLocations& boxes,
-                                      const BmffBoxHeader& box) {
+                                      const BmffBoxHeader& box,
+                                      bool allow_adjacent_to_moov) {
   // Box must be after ftyp.
   if (boxes.ftyp_box.has_value() && boxes.ftyp_box->start > box.start) {
     return absl::NotFoundError(absl::StrCat(
         "No manifest store found; ", box.purpose, " resides before ftyp"));
   }
-  // Box must be before moov.
-  if (boxes.moov_box.has_value() && boxes.moov_box->start < box.start) {
-    return absl::NotFoundError(absl::StrCat(
-        "No manifest store found; ", box.purpose, " resides after moov"));
+  if (boxes.moov_box.has_value()) {
+    if (allow_adjacent_to_moov) {
+      // Box may be directly adjacent to moov, regardless of mdat.
+      if ((box.start + box.box_size) == boxes.moov_box->start ||
+          box.start == (boxes.moov_box->start + boxes.moov_box->box_size)) {
+        return absl::OkStatus();
+      }
+      // Otherwise, box must be before moov.
+      if (box.start > boxes.moov_box->start) {
+        return absl::NotFoundError(
+            absl::StrCat("No manifest store found; ", box.purpose,
+                         " resides after moov but is not adjacent to it"));
+      }
+    } else if (boxes.moov_box->start < box.start) {
+      return absl::NotFoundError(absl::StrCat(
+          "No manifest store found; ", box.purpose, " resides after moov"));
+    }
   }
   // Box must be before mdat.
   if (boxes.mdat_box.has_value() && boxes.mdat_box->start < box.start) {
@@ -226,7 +242,7 @@ absl::Status RecordHeadersForC2pa(const BmffBoxHeader& header,
 
 absl::StatusOr<Result> ValidateLocationAndExtractManifest(
     riegeli::Reader& input, const BmffC2paBoxLocations& c2pa_boxes,
-    uint64_t end_offset) {
+    uint64_t end_offset, const BmffExtractor::Options& options) {
   if (!c2pa_boxes.manifest.has_value() && !c2pa_boxes.original.has_value() &&
       !c2pa_boxes.update.has_value()) {
     return absl::NotFoundError("No manifest store found");
@@ -249,7 +265,8 @@ absl::StatusOr<Result> ValidateLocationAndExtractManifest(
                                           ? *c2pa_boxes.manifest
                                           : *c2pa_boxes.original;
 
-  ABSL_RETURN_IF_ERROR(ValidateManifestLocation(c2pa_boxes, manifest_box));
+  ABSL_RETURN_IF_ERROR(ValidateManifestLocation(
+      c2pa_boxes, manifest_box, options.allow_manifest_adjacent_to_moov));
 
   ABSL_ASSIGN_OR_RETURN(auto manifest, ReadC2paBoxPayload(input, manifest_box));
   if (manifest.empty()) {
@@ -283,7 +300,8 @@ absl::StatusOr<Result> ValidateLocationAndExtractManifest(
                 .manifest = std::move(manifest)};
 }
 
-absl::StatusOr<Result> ExtractManifest(riegeli::Reader& input) {
+absl::StatusOr<Result> ExtractManifest(riegeli::Reader& input,
+                                       const BmffExtractor::Options& options) {
   BmffC2paBoxLocations c2pa_boxes;
   auto status = IterateOverBmffBoxes(
       input,
@@ -304,21 +322,22 @@ absl::StatusOr<Result> ExtractManifest(riegeli::Reader& input) {
         absl::StrCat("No manifest store found; ", status.message()));
   }
 
-  return ValidateLocationAndExtractManifest(input, c2pa_boxes, input.pos());
+  return ValidateLocationAndExtractManifest(input, c2pa_boxes, input.pos(),
+                                            options);
 }
 
 }  // namespace
 
 absl::StatusOr<std::string> BmffExtractor::ExtractManifestStore(
     riegeli::Reader& input) const {
-  ABSL_ASSIGN_OR_RETURN(auto result, ExtractManifest(input));
+  ABSL_ASSIGN_OR_RETURN(auto result, ExtractManifest(input, options_));
   return result.manifest;
 }
 
 absl::StatusOr<std::optional<ByteRange>>
 BmffExtractor::ExtractManifestStoreLocation(riegeli::Reader& input,
                                             ExtractOptions options) const {
-  auto result = ExtractManifest(input);
+  auto result = ExtractManifest(input, options_);
   if (!result.ok()) {
     if (options.requires_c2pa) {
       return result.status();

@@ -21,6 +21,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -51,11 +52,6 @@ constexpr uint64_t kBufferChunkSize = 1024 * 1024;  // 1 MiB
 
 absl::Status ReadDataToBuffer(riegeli::Writer& writer, int64_t length,
                               riegeli::Chain& buffer) {
-  // Flush the writer to make sure the data is available for reading.
-  if (!writer.Flush()) {
-    return writer.status();
-  }
-
   // Create a reader at the current position of the writer.
   riegeli::Reader* reader = writer.ReadMode(writer.pos());
   if (reader == nullptr) {
@@ -68,12 +64,6 @@ absl::Status ReadDataToBuffer(riegeli::Writer& writer, int64_t length,
         absl::DataLossError("Failed to read data from buffer"));
   }
 
-  // Close the reader.
-  if (!reader->Close()) {
-    return reader->StatusOrAnnotate(
-        absl::DataLossError("Failed to close reader"));
-  }
-
   return absl::OkStatus();
 }
 
@@ -82,25 +72,14 @@ absl::Status WriteDataFromBuffer(riegeli::Chain& buffer, int64_t length,
   // Create a reader for the buffer.
   riegeli::ChainReader cr(&buffer);
 
-  // Read data from the buffer.
-  absl::string_view data;
-  if (!cr.Read(length, data)) {
+  // Copy data from the buffer directly to the writer without flattening across
+  // Chain blocks.
+  if (!cr.Copy(length, writer)) {
+    ABSL_RETURN_IF_ERROR(writer.status());
     return cr.StatusOrAnnotate(
         absl::DataLossError("Failed to read data from buffer"));
   }
 
-  // Write the data to the writer.
-  if (!writer.Write(data)) {
-    return writer.status();
-  }
-
-  // Close the reader.
-  if (!cr.Close()) {
-    return cr.StatusOrAnnotate(absl::DataLossError("Failed to close reader"));
-  }
-
-  // Remove data from the buffer, done after writing as the absl::string_view
-  // data is a ref into the buffer.
   buffer.RemovePrefix(length);
 
   return absl::OkStatus();
@@ -162,7 +141,7 @@ absl::Status ApplyByteInstructionsInternal(
 absl::Status ApplyByteInstructionsInternal(
     absl::Span<const credentio::ByteInstruction> instructions,
     riegeli::Writer* absl_nonnull writer) {
-  if (!writer->Seek(0)) {
+  if (!writer->Seek(0) || !writer->is_open()) {
     return absl::DataLossError("failed to seek to start of file");
   }
 
@@ -175,17 +154,38 @@ absl::Status ApplyByteInstructionsInternal(
   }
 
   uint64_t file_size = writer->Size().value();
-  riegeli::Chain buffer;
 
+  uint64_t min_next_offset = 0;
+  bool requires_read_mode = false;
+  for (const ByteInstruction& ins : instructions) {
+    if (ins.offset < min_next_offset) {
+      return absl::InvalidArgumentError(
+          "Byte instruction offsets must be in ascending order");
+    }
+    if (ins.offset >= file_size) {
+      min_next_offset = ins.offset;
+      continue;
+    }
+    if (ins.operation == credentio::ByteInstruction::Operation::kInsert) {
+      if (!ins.bytes.empty()) {
+        requires_read_mode = true;
+      }
+      min_next_offset = ins.offset;
+    } else if (ins.operation ==
+               credentio::ByteInstruction::Operation::kReplace) {
+      min_next_offset = ins.offset + std::min<uint64_t>(ins.bytes.size(),
+                                                        file_size - ins.offset);
+    }
+  }
+  if (requires_read_mode && !writer->SupportsReadMode()) {
+    return absl::InvalidArgumentError("Writer does not support read mode.");
+  }
+
+  riegeli::Chain buffer;
   uint64_t instruction_index = 0;
 
   while (writer->pos() < file_size && instruction_index < instructions.size()) {
     const ByteInstruction& ins = instructions[instruction_index];
-
-    if (ins.offset < writer->pos()) {
-      return absl::InvalidArgumentError(
-          "Byte instruction offsets must be in ascending order");
-    }
     if (ins.offset >= file_size) {
       // Next instruction is at or past the end of the file.
       break;
@@ -221,7 +221,7 @@ absl::Status ApplyByteInstructionsInternal(
   }
   if (!buffer.empty()) {
     // Write any remaining data in the buffer.
-    if (!writer->Write(buffer)) {
+    if (!writer->Write(std::move(buffer))) {
       return writer->status();
     }
   }
@@ -351,7 +351,15 @@ ByteInstructionReader::ByteInstructionReader(
     Fail(absl::InvalidArgumentError("Source does not have a size."));
     return;
   }
-  source_->SetReadAllHint(true);
+  // Supports both newer Riegeli (`HintReadAll()`) and older Riegeli
+  // (`SetReadAllHint(true)`) pinned in MODULE.bazel.
+  [](auto& r) {
+    if constexpr (requires { r.HintReadAll(); }) {
+      r.HintReadAll();
+    } else {
+      r.SetReadAllHint(true);
+    }
+  }(*source_);
 
   const uint64_t file_size = source_->Size().value_or(0);
   uint64_t source_pos = 0;

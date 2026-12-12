@@ -798,9 +798,8 @@ TEST(ZipReaderTest, LargeZipFile) {
               .central_directory_header_offset = cd_offset + cd_entry1.size(),
               .local_file_header_offset = lfh2_offset,
               .file_name = filename2,
-              .file_range =
-                  ByteRange{.offset = lfh2_offset + 30 + filename2.size(),
-                            .length = 0},
+              .file_range = ByteRange{
+                  .offset = lfh2_offset + 30 + filename2.size(), .length = 0},
               .has_data_descriptor = false,
           }));
 }

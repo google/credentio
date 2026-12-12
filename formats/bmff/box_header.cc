@@ -138,11 +138,11 @@ absl::StatusOr<bool> CanOverwrite(const BmffBoxHeader& box) {
   return true;
 }
 
-absl::StatusOr<bool> IterateOverBmffBoxesInternal(XPath* parent,
-                                                  riegeli::Reader& reader,
-                                                  uint64_t end_offset,
-                                                  BmffBoxProcessor processor,
-                                                  int depth = 0) {
+absl::StatusOr<bool> IterateOverBmffBoxesInternal(
+    XPath* parent, riegeli::Reader& reader, uint64_t end_offset,
+    BmffBoxProcessor processor,
+    std::optional<BmffBoxPostProcessor> post_container_processor,
+    int depth = 0) {
   if (depth > kMaxBmffDepth) {
     return absl::InvalidArgumentError("Too many nested BMFF boxes");
   }
@@ -198,7 +198,8 @@ absl::StatusOr<bool> IterateOverBmffBoxesInternal(XPath* parent,
             absl::DataLossError("truncated BMFF box"));
       }
       if (auto sub_continue_or = IterateOverBmffBoxesInternal(
-              &xpath, reader, box_end_offset, processor, depth + 1);
+              &xpath, reader, box_end_offset, processor,
+              post_container_processor, depth + 1);
           sub_continue_or.ok()) {
         continue_processing = *sub_continue_or;
       } else {
@@ -206,6 +207,9 @@ absl::StatusOr<bool> IterateOverBmffBoxesInternal(XPath* parent,
       }
       if (!continue_processing) {
         return false;
+      }
+      if (post_container_processor.has_value()) {
+        ABSL_RETURN_IF_ERROR((*post_container_processor)(box));
       }
     }
 
@@ -216,7 +220,23 @@ absl::StatusOr<bool> IterateOverBmffBoxesInternal(XPath* parent,
   if (!reader.ok()) {
     return reader.status();
   }
+  if (parent != nullptr && reader.pos() < end_offset &&
+      end_offset - reader.pos() >= kBmffMinSizeofBoxHeader) {
+    return reader.StatusOrAnnotate(absl::DataLossError("truncated BMFF box"));
+  }
   return true;
+}
+
+absl::Status IterateOverBmffBoxesImpl(
+    riegeli::Reader& reader, BmffBoxProcessor processor,
+    std::optional<BmffBoxPostProcessor> post_container_processor) {
+  uint64_t end_offset =
+      reader.SupportsSize()
+          ? reader.Size().value_or(std::numeric_limits<uint64_t>::max())
+          : std::numeric_limits<uint64_t>::max();
+  return IterateOverBmffBoxesInternal(nullptr, reader, end_offset, processor,
+                                      post_container_processor)
+      .status();
 }
 
 }  // namespace
@@ -375,12 +395,13 @@ absl::StatusOr<std::vector<BmffBoxHeader>> ReadBmffBoxHeaders(
 
 absl::Status IterateOverBmffBoxes(riegeli::Reader& reader,
                                   BmffBoxProcessor processor) {
-  uint64_t end_offset =
-      reader.SupportsSize()
-          ? reader.Size().value_or(std::numeric_limits<uint64_t>::max())
-          : std::numeric_limits<uint64_t>::max();
-  return IterateOverBmffBoxesInternal(nullptr, reader, end_offset, processor)
-      .status();
+  return IterateOverBmffBoxesImpl(reader, processor, std::nullopt);
+}
+
+absl::Status IterateOverBmffBoxes(
+    riegeli::Reader& reader, BmffBoxProcessor processor,
+    BmffBoxPostProcessor post_container_processor) {
+  return IterateOverBmffBoxesImpl(reader, processor, post_container_processor);
 }
 
 absl::StatusOr<ByteRange> LocateManifestInsertionPoint(

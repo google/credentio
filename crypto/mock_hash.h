@@ -31,6 +31,8 @@ class MockHasher : public Hasher {
  public:
   MOCK_METHOD(void, Update, (absl::string_view content), (override));
   MOCK_METHOD(std::string, Digest, (), (override));
+  MOCK_METHOD(absl::StatusOr<std::unique_ptr<Hasher>>, Clone, (),
+              (const, override));
 };
 
 class MockHasherFactory : public HasherFactory {

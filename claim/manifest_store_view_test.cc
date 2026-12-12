@@ -242,9 +242,8 @@ TEST(ClaimSignatureViewTest, GetPayloadSuccess) {
 
 TEST(ClaimSignatureViewTest, GetStructSuccess) {
   CoseSign1TaggedStructure cose_sign1{
-      .unprotected_header = {.sig_tst2 =
-                                 TstContainer{
-                                     .tst_tokens = {{.val = "timestamp"}}}},
+      .unprotected_header = {
+          .sig_tst2 = TstContainer{.tst_tokens = {{.val = "timestamp"}}}},
       .signature = "abc",
   };
   std::string claim_signature = jumbf::EncodeSuperBox(

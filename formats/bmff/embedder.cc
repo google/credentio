@@ -19,23 +19,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
-#include "absl/types/span.h"
-#include "bindings/input_hasher.h"
 #include "constants/labels.h"
 #include "formats/bmff/box_header.h"
-#include "formats/bmff/box_matcher.h"
+#include "formats/bmff/hasher.h"
 #include "formats/bmff/offset_adjustment.h"
 #include "formats/byte_range.h"
 #include "proto/bmff_based_hash_assertion.pb.h"
@@ -44,21 +39,14 @@
 #include "riegeli/bytes/writer.h"
 #include "riegeli/endian/endian_writing.h"
 #include "utils/byte_instruction.h"
-#include "utils/byte_writers.h"
 
 namespace credentio {
 
 namespace {
 
-std::string Uint64ToBytes(uint64_t value) {
-  std::vector<uint8_t> bytes;
-  WriteUint64NetworkOrder(value, &bytes);
-  return std::string(bytes.begin(), bytes.end());
-}
-
 constexpr absl::string_view kZeroFlags("\x00\x00\x00", 3);
 constexpr absl::string_view kC2paBoxPurpose = "manifest";
-constexpr uint64_t kMaxChunkBytes = 1024 * 1024;  // 1 MiB
+constexpr uint64_t kCreateFreeBoxThreshold = 30;
 
 BmffBox C2paBmffBoxHeader(uint64_t manifest_store_size) {
   return BmffBox{
@@ -157,12 +145,9 @@ absl::Status ProcessC2paAtom(const BmffBoxHeader& box, riegeli::Reader& source,
 
 absl::Status ProcessBox(const BmffBoxHeader& box, riegeli::Reader& source,
                         bool can_replace_manifest,
-                        absl::Span<const BMFFBoxMatcher> exclusion_matchers,
                         const ByteRange& insertion_point,
                         uint64_t bytes_needed_to_add,
-                        std::vector<ByteInstruction>& byte_instructions,
-                        std::vector<std::string>& excluded_atoms,
-                        InputHasher& hasher) {
+                        std::vector<ByteInstruction>& byte_instructions) {
   if (box.type == "uuid" && box.user_type == kC2paBmffBoxUuid) {
     if (!can_replace_manifest) {
       return absl::AlreadyExistsError(
@@ -177,7 +162,6 @@ absl::Status ProcessBox(const BmffBoxHeader& box, riegeli::Reader& source,
     return absl::OkStatus();
   }
 
-  bool added_byte_instruction = false;
   if (BoxHasOffsets(box.type) && bytes_needed_to_add > 0) {
     // Move the current position to this box.
     if (!source.Seek(box.start) || source.pos() != box.start) {
@@ -194,113 +178,160 @@ absl::Status ProcessBox(const BmffBoxHeader& box, riegeli::Reader& source,
     }
 
     byte_instructions.push_back(std::move(byte_instruction));
-    added_byte_instruction = true;
-  }
-
-  if (absl::c_any_of(excluded_atoms, [&box](absl::string_view excluded_atom) {
-        return absl::StartsWith(box.xpath, excluded_atom);
-      })) {
-    // Parent atom is excluded, so skip this box.
-    return absl::OkStatus();
-  }
-  for (const auto& matcher : exclusion_matchers) {
-    if (matcher.Matches(box)) {
-      excluded_atoms.push_back(box.xpath);
-
-      if (matcher.IsMatchingEntireBox()) {
-        // The entire box is excluded, so we can skip it.
-        return absl::OkStatus();
-      }
-      // Note: Excluding parts of a box is not supported, as best practice would
-      // see no additional exclusions aside from required exclusions.
-      // See:
-      // https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_exclusion_list_requirements
-      return absl::InvalidArgumentError(
-          "partial exclusions of atom are not supported");
-    }
-  }
-
-  if (box.IsRootBox()) {
-    int64_t adjusted_box_start = box.start >= insertion_point.offset
-                                     ? box.start + bytes_needed_to_add
-                                     : box.start;
-
-    hasher.Update(Uint64ToBytes(adjusted_box_start));
-  }
-
-  if (added_byte_instruction) {
-    hasher.Update(byte_instructions.back().bytes);
-    return absl::OkStatus();
-  }
-
-  if (box.IsContainerBox()) {
-    // The box is a container, so we need to hash the header then continue for
-    // the data.
-    source.Seek(box.start);
-    std::string header_data;
-    source.Read(box.header_size + box.version_and_flags_size, header_data);
-    hasher.Update(header_data);
-
-    return absl::OkStatus();
-  }
-
-  // not a container, not excluded, and no offsets, so just hash the whole box
-  source.Seek(box.start);
-  uint64_t remaining_bytes = box.box_size;
-  while (remaining_bytes > 0) {
-    size_t chunk_size = std::min(remaining_bytes, kMaxChunkBytes);
-    std::string chunk_data;
-    if (!source.Read(chunk_size, chunk_data)) {
-      return absl::DataLossError("failed to read box data");
-    }
-    hasher.Update(chunk_data);
-    remaining_bytes -= chunk_size;
   }
 
   return absl::OkStatus();
 }
 
+// Wraps the manifest store in an atom.
+absl::StatusOr<std::string> WrapManifestStoreInAtom(
+    absl::string_view manifest_store) {
+  std::string atom;
+  riegeli::StringWriter writer(&atom);
+  ABSL_RETURN_IF_ERROR(WriteC2paBmff(manifest_store, writer));
+  if (!writer.Close()) {
+    return absl::InternalError("failed to close string writer");
+  }
+  return std::move(atom);
+}
+
 }  // namespace
 
-absl::StatusOr<std::vector<ByteInstruction>> BmffEmbedder::InspectAndHash(
+absl::StatusOr<std::vector<ByteInstruction>> BmffEmbedder::Inspect(
     riegeli::Reader& source, uint64_t manifest_store_size,
-    const ByteRange& insertion_point, bool can_replace_manifest,
-    BmffBasedHashAssertion& assertion) const {
+    const ByteRange& insertion_point, bool can_replace_manifest) const {
+  if (!source.SupportsSize()) {
+    return absl::InvalidArgumentError(
+        "manifest store not embedded: source does not support size");
+  }
+  if (!source.Seek(0) || source.pos() != 0) {
+    return absl::InvalidArgumentError("cannot seek to start of input");
+  }
+
   uint64_t c2pa_atom_size = CalculateC2paSizeBmff(manifest_store_size);
   uint64_t bytes_needed_to_add = insertion_point.length >= c2pa_atom_size
                                      ? 0
                                      : c2pa_atom_size - insertion_point.length;
 
-  std::vector<BMFFBoxMatcher> exclusion_matchers;
-  for (const auto& bmff_range : assertion.exclusions()) {
-    exclusion_matchers.push_back(BMFFBoxMatcher(bmff_range, &source));
-  }
-
-  source.Seek(0);
-
-  ABSL_ASSIGN_OR_RETURN(auto hasher, InputHasher::Create(assertion.alg()));
-  if (!source.SupportsSize()) {
-    return absl::InvalidArgumentError(
-        "manifest store not embedded: source does not support size");
-  }
-
   std::vector<ByteInstruction> byte_instructions;
-  std::vector<std::string> excluded_atoms;
   ABSL_RETURN_IF_ERROR(IterateOverBmffBoxes(
       source,
       [&source, &insertion_point, &can_replace_manifest, &byte_instructions,
-       &exclusion_matchers, &excluded_atoms, &hasher,
        &bytes_needed_to_add](const BmffBoxHeader& box) -> absl::StatusOr<bool> {
         ABSL_RETURN_IF_ERROR(ProcessBox(box, source, can_replace_manifest,
-                                        exclusion_matchers, insertion_point,
-                                        bytes_needed_to_add, byte_instructions,
-                                        excluded_atoms, *hasher));
+                                        insertion_point, bytes_needed_to_add,
+                                        byte_instructions));
         return true;
       }));
 
-  assertion.set_hash(hasher->Digest());
+  return byte_instructions;
+}
+
+absl::StatusOr<std::vector<ByteInstruction>> BmffEmbedder::InspectAndHash(
+    riegeli::Reader& source, uint64_t manifest_store_size,
+    const ByteRange& insertion_point, bool can_replace_manifest,
+    BmffBasedHashAssertion& assertion) const {
+  ABSL_ASSIGN_OR_RETURN(std::vector<ByteInstruction> byte_instructions,
+                        Inspect(source, manifest_store_size, insertion_point,
+                                can_replace_manifest));
+
+  std::vector<ByteInstruction> hash_instructions = byte_instructions;
+  std::string placeholder_manifest(manifest_store_size, '\0');
+  ABSL_RETURN_IF_ERROR(GenerateManifestStoreInstructions(
+      insertion_point, placeholder_manifest, hash_instructions));
+  SortByteInstructions(hash_instructions);
+
+  ByteInstructionReader virtual_reader(&source, hash_instructions);
+  ABSL_RETURN_IF_ERROR(DigestBmff(virtual_reader, assertion));
 
   return byte_instructions;
+}
+
+absl::Status GenerateManifestStoreInstructions(
+    const ByteRange& insertion_point, absl::string_view manifest_store,
+    std::vector<ByteInstruction>& byte_instructions,
+    bool client_supplied_hard_binding) {
+  // Wrap the manifest store in an atom.
+  ABSL_ASSIGN_OR_RETURN(std::string manifest_atom,
+                        WrapManifestStoreInAtom(manifest_store));
+
+  if (client_supplied_hard_binding &&
+      insertion_point.length < manifest_atom.size()) {
+    return absl::ResourceExhaustedError(absl::StrCat(
+        "not enough space to embed C2PA manifest with client-supplied hard "
+        "binding (insertion_point.length=",
+        insertion_point.length, ", manifest_atom.size=", manifest_atom.size(),
+        "); skipping embedding to avoid byte shifting"));
+  }
+
+  if (insertion_point.length == 0) {
+    // No overwritable bytes, only insert.
+    byte_instructions.push_back(
+        {.operation = ByteInstruction::Operation::kInsert,
+         .offset = insertion_point.offset,
+         .bytes = std::move(manifest_atom)});
+    return absl::OkStatus();
+  }
+
+  if (insertion_point.length == manifest_atom.size()) {
+    // The atom fits exactly, just overwrite.
+    byte_instructions.push_back(
+        {.operation = ByteInstruction::Operation::kReplace,
+         .offset = insertion_point.offset,
+         .bytes = std::move(manifest_atom)});
+    return absl::OkStatus();
+  }
+
+  if (insertion_point.length < manifest_atom.size()) {
+    // Not enough space, overwrite the initial data, insert the
+    // remaining.
+    byte_instructions.push_back(
+        {.operation = ByteInstruction::Operation::kReplace,
+         .offset = insertion_point.offset,
+         .bytes = manifest_atom.substr(0, insertion_point.length)});
+    byte_instructions.push_back(
+        {.operation = ByteInstruction::Operation::kInsert,
+         .offset = insertion_point.offset + insertion_point.length,
+         .bytes = manifest_atom.substr(insertion_point.length)});
+    return absl::OkStatus();
+  }
+
+  // More than enough space
+  uint64_t manifest_size = manifest_atom.size();
+  uint64_t padding_size = insertion_point.length - manifest_size;
+
+  if (padding_size < kCreateFreeBoxThreshold) {
+    // Minor amount of remaining space, just pad with \0.
+    ABSL_ASSIGN_OR_RETURN(
+        manifest_atom,
+        WrapManifestStoreInAtom(absl::StrCat(
+            manifest_store,
+            std::string(static_cast<size_t>(padding_size), '\0'))));
+    byte_instructions.push_back(
+        {.operation = ByteInstruction::Operation::kReplace,
+         .offset = insertion_point.offset,
+         .bytes = std::move(manifest_atom)});
+    return absl::OkStatus();
+  }
+
+  // Significant amount of remaining space, create a free box.
+  std::string free_box;
+  riegeli::StringWriter<> free_box_writer(&free_box);
+  ABSL_RETURN_IF_ERROR(CreateFreeBox(padding_size, free_box_writer));
+  if (!free_box_writer.Close()) {
+    return absl::InternalError("failed to close string writer");
+  }
+
+  byte_instructions.push_back(
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = insertion_point.offset,
+       .bytes = std::move(manifest_atom)});
+  byte_instructions.push_back(
+      {.operation = ByteInstruction::Operation::kReplace,
+       .offset = insertion_point.offset + manifest_size,
+       .bytes = std::move(free_box)});
+
+  return absl::OkStatus();
 }
 
 int64_t CalculateC2paSizeBmff(uint64_t manifest_store_size) {
@@ -347,7 +378,7 @@ absl::Status CreateFreeBox(uint64_t size, riegeli::Writer& output) {
   std::string zero_chunk(kChunkSize, '\0');
   while (remaining_padding > 0) {
     size_t write_size = std::min<uint64_t>(remaining_padding, kChunkSize);
-    if (!output.Write(absl::string_view(zero_chunk.data(), write_size))) {
+    if (!output.Write(absl::string_view(zero_chunk).substr(0, write_size))) {
       return absl::InternalError("manifest store not embedded: write failed");
     }
     remaining_padding -= write_size;

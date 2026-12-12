@@ -15,9 +15,13 @@
 
 #include "formats/bmff/box_matcher.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
+#include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "constants/labels.h"
@@ -31,13 +35,16 @@
 namespace credentio {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::credentio_testing::BigBox;
 using ::credentio_testing::Box;
 using ::credentio_testing::BoxFlags;
 using ::credentio_testing::BoxVersion;
+using ::credentio_testing::StreamingTestReader;
 using ::credentio_testing::UuidBoxPayload;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
+using ::testing::Le;
 
 constexpr absl::string_view kFlagsForZero("\x00\x00\x00", 3);
 constexpr absl::string_view kFlagsForOne("\x00\x00\x01", 3);
@@ -489,6 +496,133 @@ TEST(BoxMatcher, MatchedRanges) {
                 ElementsAre(credentio::BMFFBoxMatcher::Range{.offset = 46,
                                                              .length = 2}));
   }
+}
+
+TEST(BoxMatcher, StreamingReaderMatchesHeaderPayloadAndSpanningData) {
+  std::string uuid1 =
+      Box("uuid", UuidBoxPayload(kC2paBmffBoxUuid, BoxVersion(0), BoxFlags(0),
+                                 "merkle_payload"));
+  std::string uuid2 =
+      Box("uuid", UuidBoxPayload(kC2paBmffBoxUuid, BoxVersion(0), BoxFlags(0),
+                                 "other_payload"));
+  std::string contents = absl::StrCat(uuid1, uuid2);
+
+  credentio::BmffRange range;
+  range.set_xpath("/uuid");
+  // Match inside the header (`type` + `user_type`).
+  auto* hdr_data = range.add_data();
+  hdr_data->set_offset(4);
+  hdr_data->set_value(absl::StrCat("uuid", kC2paBmffBoxUuid));
+  // Match spanning across the end of header (`flags`) and start of payload.
+  auto* span_data = range.add_data();
+  span_data->set_offset(25);
+  span_data->set_value(absl::StrCat(BoxFlags(0), "merkle"));
+  // Match inside the payload without consuming bytes from the stream.
+  auto* payload_data = range.add_data();
+  payload_data->set_offset(28);
+  payload_data->set_value("merkle_payload");
+
+  StreamingTestReader input(contents);
+  credentio::BMFFBoxMatcher matcher(range, &input);
+  std::vector<std::string> matched_xpaths;
+
+  EXPECT_THAT(IterateOverBmffBoxes(input,
+                                   [&](const BmffBoxHeader& box) {
+                                     if (matcher.Matches(box)) {
+                                       matched_xpaths.push_back(box.xpath);
+                                     }
+                                     // `Matches` must leave `input.pos()` at
+                                     // `box.start` so streaming callers can
+                                     // still read or hash the box from the
+                                     // start.
+                                     EXPECT_EQ(input.pos(), box.start);
+                                     return true;
+                                   }),
+              IsOk());
+  EXPECT_THAT(matched_xpaths, ElementsAre("/uuid[1]"));
+}
+
+TEST(BoxMatcher, StreamingReaderCapsPullLookahead) {
+  constexpr size_t kLargePayloadSize =
+      BMFFBoxMatcher::kMaxPullLookaheadBytes * 2;
+  std::string mdat = Box(
+      "mdat", absl::StrCat(std::string(kLargePayloadSize, 'A'), "tail_marker"));
+
+  credentio::BmffRange range;
+  range.set_xpath("/mdat");
+  auto* data = range.add_data();
+  data->set_offset(8 + kLargePayloadSize);
+  data->set_value("tail_marker");
+
+  StreamingTestReader input(mdat);
+  credentio::BMFFBoxMatcher matcher(range, &input);
+  std::vector<std::string> matched_xpaths;
+
+  EXPECT_THAT(IterateOverBmffBoxes(input,
+                                   [&](const BmffBoxHeader& box) {
+                                     if (matcher.Matches(box)) {
+                                       matched_xpaths.push_back(box.xpath);
+                                     }
+                                     EXPECT_EQ(input.pos(), box.start);
+                                     return true;
+                                   }),
+              IsOk());
+  EXPECT_THAT(matched_xpaths, IsEmpty());
+  EXPECT_THAT(input.max_pull_requested(),
+              Le(BMFFBoxMatcher::kMaxPullLookaheadBytes));
+}
+
+TEST(BoxMatcher, RandomAccessReaderMatchesDeepDataAndRestoresPosition) {
+  constexpr size_t kLargePayloadSize =
+      BMFFBoxMatcher::kMaxPullLookaheadBytes * 2;
+  std::string mdat1 = Box(
+      "mdat", absl::StrCat(std::string(kLargePayloadSize, 'A'), "tail_marker"));
+  std::string mdat2 = Box(
+      "mdat", absl::StrCat(std::string(kLargePayloadSize, 'A'), "other_tail_"));
+  std::string contents = absl::StrCat(mdat1, mdat2);
+
+  credentio::BmffRange range;
+  range.set_xpath("/mdat");
+  auto* data = range.add_data();
+  data->set_offset(8 + kLargePayloadSize);
+  data->set_value("tail_marker");
+
+  riegeli::StringReader<> input(contents);
+  credentio::BMFFBoxMatcher matcher(range, &input);
+  std::vector<std::string> matched_xpaths;
+
+  EXPECT_THAT(IterateOverBmffBoxes(input,
+                                   [&](const BmffBoxHeader& box) {
+                                     if (matcher.Matches(box)) {
+                                       matched_xpaths.push_back(box.xpath);
+                                     }
+                                     EXPECT_EQ(input.pos(), box.start);
+                                     return true;
+                                   }),
+              IsOk());
+  EXPECT_THAT(matched_xpaths, ElementsAre("/mdat[1]"));
+}
+
+TEST(BoxMatcher, RejectsTargetOffsetOverflow) {
+  // Without an overflow check, `header.start + data.offset()` wraps around to
+  // offset 3 and falsely matches "abcd" in `contents`.
+  std::string contents = "xxxabcd";
+  riegeli::StringReader<> input(contents);
+
+  credentio::BmffRange range;
+  range.set_xpath("/mdat");
+  auto* data = range.add_data();
+  data->set_offset(8);
+  data->set_value("abcd");
+
+  BmffBoxHeader header;
+  header.xpath = "/mdat";
+  header.start = std::numeric_limits<uint64_t>::max() - 4;
+  header.box_size = 16;
+
+  credentio::BMFFBoxMatcher matcher(range, &input);
+  EXPECT_FALSE(matcher.Matches(header));
+  EXPECT_EQ(input.pos(), 0);
 }
 
 }  // namespace

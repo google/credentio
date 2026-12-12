@@ -35,9 +35,9 @@ const uint32_t kJpegEndMarker = 0xffd9;
 // Converts a JPEG marker to a human readable label.
 // Sourced from Table B.1 of ISO/IEC 10918-1:1994
 std::string ConvertMarkerToLabel(uint16_t marker) {
-  if (0xff00 != (marker & 0xff00) || marker == 0xffff) {
-    // Markers are always 0xFFXX
-    // 0xFFFF is not a valid JPEG marker
+  if (0xff00 != (marker & 0xff00) || marker == 0xff00 || marker == 0xffff) {
+    // Markers are always 0xFFXX, and neither 0xFF00 nor 0xFFFF is a valid JPEG
+    // marker (ISO/IEC 10918-1 B.1.1.2).
     return absl::StrFormat("%04x", marker);
   }
   if (0x00c0 == (marker & 0x00f0)) {
@@ -106,8 +106,10 @@ absl::StatusOr<JpegBoxHeader> ConsumeJpegBoxHeader(riegeli::Reader& input) {
     return input.StatusOrAnnotate(absl::DataLossError("Failed to read type"));
   }
 
-  if (0xff00 != (b.type & 0xff00) || b.type == 0xffff) {
-    // Invalid marker.
+  if (0xff00 != (b.type & 0xff00) || b.type == 0xff00 || b.type == 0xffff) {
+    // Invalid marker. A marker is 0xff followed by a byte that is neither 0x00
+    // nor 0xff (ISO/IEC 10918-1 B.1.1.2); 0xff00 only occurs inside
+    // entropy-coded data.
     return absl::InvalidArgumentError(
         absl::StrFormat("Invalid JPEG marker: %d", b.type));
   }

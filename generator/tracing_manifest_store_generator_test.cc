@@ -32,8 +32,10 @@
 #include "testing/nonprod_generator.h"
 #include "testing/proto_test_utils.h"
 #include "tracing/labels.h"
+#include "tracing/scoped_span.h"
 #include "tracing/span.h"
 #include "tracing/test_tracing.h"
+#include "tracing/thread_context.h"
 #include "tracing/tracer_factory.h"
 
 namespace credentio {
@@ -285,6 +287,51 @@ TEST(TracingManifestStoreGeneratorTest, RecordsErrorSpansOnFailure) {
   EXPECT_FALSE(
       finalize_span->GetAttribute(credentio_tracing::kAttrManifestStoreSize)
           .has_value());
+}
+
+TEST(TracingManifestStoreGeneratorTest,
+     InlineCallbacksRestoreThreadContextBeforeRunning) {
+  auto tracer_factory =
+      std::make_shared<credentio_tracing::TestTracerFactory>();
+  AsyncContext context;
+  context.SetExtension<credentio_tracing::TracerFactory>(tracer_factory);
+
+  auto outer_tracer = tracer_factory->GetTracer("outer");
+  credentio_tracing::ScopedSpan outer_scope(
+      outer_tracer->StartSpan("outer_op"));
+  credentio_tracing::Span* outer_span = outer_scope.get();
+  ASSERT_NE(outer_span, nullptr);
+
+  absl::StatusOr<std::unique_ptr<ManifestStoreGenerator>> delegate =
+      CreateNonProdManifestStoreGenerator({});
+  ABSL_ASSERT_OK(delegate);
+  TracingManifestStoreGenerator generator(delegate->get());
+
+  bool success_cb_invoked = false;
+  generator.GenerateManifestStore(
+      CreateTestRequest(), context,
+      [&](absl::StatusOr<GenerateManifestStoreResponse> res) {
+        success_cb_invoked = true;
+        EXPECT_THAT(res, IsOk());
+        EXPECT_EQ(credentio_tracing::ThreadContext::GetCurrentSpan(),
+                  outer_span);
+      });
+  EXPECT_TRUE(success_cb_invoked);
+  EXPECT_EQ(credentio_tracing::ThreadContext::GetCurrentSpan(), outer_span);
+
+  FailingManifestStoreGenerator failing_delegate;
+  TracingManifestStoreGenerator failing_generator(&failing_delegate);
+  bool error_cb_invoked = false;
+  failing_generator.GenerateManifestStore(
+      GenerateManifestStoreRequest{}, context,
+      [&](absl::StatusOr<GenerateManifestStoreResponse> res) {
+        error_cb_invoked = true;
+        EXPECT_THAT(res, StatusIs(absl::StatusCode::kUnavailable));
+        EXPECT_EQ(credentio_tracing::ThreadContext::GetCurrentSpan(),
+                  outer_span);
+      });
+  EXPECT_TRUE(error_cb_invoked);
+  EXPECT_EQ(credentio_tracing::ThreadContext::GetCurrentSpan(), outer_span);
 }
 
 }  // namespace

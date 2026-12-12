@@ -51,18 +51,17 @@ class TracingManifestStoreGenerator : public ManifestStoreGenerator {
           cb) const override {
     auto tracer = credentio_tracing::GetTracer(
         credentio_tracing::kTracerManifestStoreGenerator, context);
-    auto span =
-        tracer->StartSpan(credentio_tracing::kSpanGenerateManifestStore);
-    credentio_tracing::ScopedSpan scoped_span(span.get());
+    credentio_tracing::ScopedSpan scoped_span(
+        tracer->StartSpan(credentio_tracing::kSpanGenerateManifestStore));
     auto wrapped_cb =
-        [span = std::move(span), cb = std::move(cb)](
+        [span = scoped_span.Release(), cb = std::move(cb)](
             absl::StatusOr<GenerateManifestStoreResponse> result) mutable {
           if (result.ok()) {
-            span->SetAttribute(
+            span.SetAttribute(
                 credentio_tracing::kAttrManifestStoreSize,
                 static_cast<uint64_t>(result->manifest_store().size()));
           }
-          span->EndWithStatus(result.status());
+          span.EndWithStatus(result.status());
           std::move(cb)(std::move(result));
         };
     delegate_.GenerateManifestStore(std::move(request), std::move(context),
@@ -75,18 +74,17 @@ class TracingManifestStoreGenerator : public ManifestStoreGenerator {
       const override {
     auto tracer = credentio_tracing::GetTracer(
         credentio_tracing::kTracerManifestStoreGenerator, context);
-    auto span = tracer->StartSpan(
-        credentio_tracing::kSpanGenerateManifestStoreTemplate);
-    credentio_tracing::ScopedSpan scoped_span(span.get());
+    credentio_tracing::ScopedSpan scoped_span(tracer->StartSpan(
+        credentio_tracing::kSpanGenerateManifestStoreTemplate));
     auto wrapped_cb =
-        [span = std::move(span), cb = std::move(cb)](
+        [span = scoped_span.Release(), cb = std::move(cb)](
             absl::StatusOr<ManifestStoreTemplate> result) mutable {
           if (result.ok() && result->manifest_store_size() > 0) {
-            span->SetAttribute(
+            span.SetAttribute(
                 credentio_tracing::kAttrManifestStoreSize,
                 static_cast<uint64_t>(result->manifest_store_size()));
           }
-          span->EndWithStatus(result.status());
+          span.EndWithStatus(result.status());
           std::move(cb)(std::move(result));
         };
     delegate_.GenerateManifestStoreTemplate(
@@ -99,18 +97,17 @@ class TracingManifestStoreGenerator : public ManifestStoreGenerator {
           cb) const override {
     auto tracer = credentio_tracing::GetTracer(
         credentio_tracing::kTracerManifestStoreGenerator, context);
-    auto span =
-        tracer->StartSpan(credentio_tracing::kSpanFinalizeManifestStore);
-    credentio_tracing::ScopedSpan scoped_span(span.get());
+    credentio_tracing::ScopedSpan scoped_span(
+        tracer->StartSpan(credentio_tracing::kSpanFinalizeManifestStore));
     auto wrapped_cb =
-        [span = std::move(span), cb = std::move(cb)](
+        [span = scoped_span.Release(), cb = std::move(cb)](
             absl::StatusOr<FinalizeManifestStoreResponse> result) mutable {
           if (result.ok()) {
-            span->SetAttribute(
+            span.SetAttribute(
                 credentio_tracing::kAttrManifestStoreSize,
                 static_cast<uint64_t>(result->manifest_store().size()));
           }
-          span->EndWithStatus(result.status());
+          span.EndWithStatus(result.status());
           std::move(cb)(std::move(result));
         };
     delegate_.FinalizeManifestStore(std::move(request), std::move(context),

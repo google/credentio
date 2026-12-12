@@ -186,23 +186,20 @@ TEST(ParseToProtoTest, AllDescriptionBoxTogglesSucceeds) {
 
   EXPECT_THAT(ConsumeSuperBox(&serialized_view, /*recursion_limit=*/1),
               IsOkAndHolds(SuperBox{
-                  .description =
-                      DescriptionBox{
-                          .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                          .requestable = true,
-                          .label = "fakelabel",
-                          .id = kFakeId,
-                          .unvalidated_hash = fake_hash,
-                          .private_content{ContentBox{.raw_bytes = private_box,
-                                                      .payload =
-                                                          C2paSaltBox{
-                                                              .salt = kFakeSalt,
-                                                          }}}},
+                  .description = DescriptionBox{
+                      .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                      .requestable = true,
+                      .label = "fakelabel",
+                      .id = kFakeId,
+                      .unvalidated_hash = fake_hash,
+                      .private_content{ContentBox{.raw_bytes = private_box,
+                                                  .payload = C2paSaltBox{
+                                                      .salt = kFakeSalt,
+                                                  }}}},
                   .contents = {ContentBox{.raw_bytes = content_box,
-                                          .payload =
-                                              CborBox{
-                                                  .payload = kFakeCborData,
-                                              }}},
+                                          .payload = CborBox{
+                                              .payload = kFakeCborData,
+                                          }}},
                   .raw_bytes = super_box}));
 
   EXPECT_THAT(serialized_view, IsEmpty());
@@ -256,40 +253,35 @@ TEST(ParseToProtoTest, DescriptionBoxMultiplePrivateContentSucceeds) {
 
   absl::string_view serialized_view = super_box;
 
-  EXPECT_THAT(
-      ConsumeSuperBox(&serialized_view, /*recursion_limit=*/1),
-      IsOkAndHolds(SuperBox{
-          .description =
-              DescriptionBox{
-                  .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                  .requestable = true,
-                  .label = "fakelabel",
-                  .id = kFakeId,
-                  .unvalidated_hash = fake_hash,
-                  .private_content{
-                      ContentBox{
-                          .raw_bytes = WrapBox(kFirstPrivatePayload, 1),
-                          .payload =
-                              UnknownBox{
+  EXPECT_THAT(ConsumeSuperBox(&serialized_view, /*recursion_limit=*/1),
+              IsOkAndHolds(SuperBox{
+                  .description = DescriptionBox{
+                      .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                      .requestable = true,
+                      .label = "fakelabel",
+                      .id = kFakeId,
+                      .unvalidated_hash = fake_hash,
+                      .private_content{
+                          ContentBox{
+                              .raw_bytes = WrapBox(kFirstPrivatePayload, 1),
+                              .payload = UnknownBox{
                                   .type = 1,
                                   .payload = kFirstPrivatePayload,
                               },
-                      },
-                      ContentBox{
-                          .raw_bytes = WrapBox(kSecondPrivatePayload, 2),
-                          .payload =
-                              UnknownBox{
+                          },
+                          ContentBox{
+                              .raw_bytes = WrapBox(kSecondPrivatePayload, 2),
+                              .payload = UnknownBox{
                                   .type = 2,
                                   .payload = kSecondPrivatePayload,
                               },
-                      },
-                  }},
-          .contents = {ContentBox{.raw_bytes = content_box,
-                                  .payload =
-                                      CborBox{
-                                          .payload = kFakeCborData,
-                                      }}},
-          .raw_bytes = super_box}));
+                          },
+                      }},
+                  .contents = {ContentBox{.raw_bytes = content_box,
+                                          .payload = CborBox{
+                                              .payload = kFakeCborData,
+                                          }}},
+                  .raw_bytes = super_box}));
 
   EXPECT_THAT(serialized_view, IsEmpty());
 }
@@ -307,18 +299,16 @@ TEST(ParseTest, SingleCborContentBoxSucceeds) {
   absl::string_view serialized_view = super_box;
 
   EXPECT_THAT(ConsumeSuperBox(&serialized_view, /*recursion_limit=*/1),
-              IsOkAndHolds(SuperBox{
-                  .description =
-                      DescriptionBox{
-                          .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                          .label = "fakelabel",
-                      },
-                  .contents = {ContentBox{.raw_bytes = content_box,
-                                          .payload =
-                                              CborBox{
-                                                  .payload = kFakeCborData,
-                                              }}},
-                  .raw_bytes = super_box}));
+              IsOkAndHolds(
+                  SuperBox{.description = DescriptionBox{
+                               .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                               .label = "fakelabel",
+                           },
+                           .contents = {ContentBox{.raw_bytes = content_box,
+                                                   .payload = CborBox{
+                                                       .payload = kFakeCborData,
+                                                   }}},
+                           .raw_bytes = super_box}));
 
   EXPECT_THAT(serialized_view, IsEmpty());
 }
@@ -338,29 +328,25 @@ TEST(ParseTest, MultipleCborContentBoxSucceeds) {
 
   absl::string_view serialized_view = super_box;
 
-  EXPECT_THAT(ConsumeSuperBox(&serialized_view, /*recursion_limit=*/1),
-              IsOkAndHolds(SuperBox{
-                  .description =
-                      DescriptionBox{
-                          .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                          .label = "fakelabel",
-                      },
-                  .contents =
-                      {
-                          ContentBox{.raw_bytes = WrapBox(kFakeFirstCborData,
-                                                          kCborBoxType),
-                                     .payload =
-                                         CborBox{
-                                             .payload = kFakeFirstCborData,
-                                         }},
-                          ContentBox{.raw_bytes = WrapBox(kFakeSecondCborData,
-                                                          kCborBoxType),
-                                     .payload =
-                                         CborBox{
-                                             .payload = kFakeSecondCborData,
-                                         }},
-                      },
-                  .raw_bytes = super_box}));
+  EXPECT_THAT(
+      ConsumeSuperBox(&serialized_view, /*recursion_limit=*/1),
+      IsOkAndHolds(SuperBox{
+          .description = DescriptionBox{
+              .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+              .label = "fakelabel",
+          },
+          .contents = {
+              ContentBox{.raw_bytes = WrapBox(kFakeFirstCborData, kCborBoxType),
+                         .payload = CborBox{
+                             .payload = kFakeFirstCborData,
+                         }},
+              ContentBox{
+                  .raw_bytes = WrapBox(kFakeSecondCborData, kCborBoxType),
+                  .payload = CborBox{
+                      .payload = kFakeSecondCborData,
+                  }},
+          },
+          .raw_bytes = super_box}));
 
   EXPECT_THAT(serialized_view, IsEmpty());
 }
@@ -387,16 +373,14 @@ TEST(ParseTest, SingleEmbeddedFileDescriptionBoxSucceeds) {
 
   EXPECT_THAT(ConsumeSuperBox(&serialized_view, /*recursion_limit=*/1),
               IsOkAndHolds(SuperBox{
-                  .description =
-                      DescriptionBox{
-                          .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                          .label = "fakelabel",
-                      },
+                  .description = DescriptionBox{
+                      .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                      .label = "fakelabel",
+                  },
                   .contents = {ContentBox{.raw_bytes = content_box,
-                                          .payload =
-                                              EmbeddedFileDescriptionBox{
-                                                  .media_type = kFakeMediatype,
-                                              }}},
+                                          .payload = EmbeddedFileDescriptionBox{
+                                              .media_type = kFakeMediatype,
+                                          }}},
                   .raw_bytes = super_box}));
 
   EXPECT_THAT(serialized_view, IsEmpty());
@@ -414,19 +398,17 @@ TEST(ParseTest, SingleBinaryDataBoxSucceeds) {
 
   absl::string_view serialized_view = super_box;
 
-  EXPECT_THAT(ConsumeSuperBox(&serialized_view, /*recursion_limit=*/1),
-              IsOkAndHolds(SuperBox{
-                  .description =
-                      DescriptionBox{
-                          .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                          .label = "fakelabel",
-                      },
-                  .contents = {ContentBox{.raw_bytes = content_box,
-                                          .payload =
-                                              BinaryDataBox{
-                                                  .payload = kPayload,
-                                              }}},
-                  .raw_bytes = super_box}));
+  EXPECT_THAT(
+      ConsumeSuperBox(&serialized_view, /*recursion_limit=*/1),
+      IsOkAndHolds(SuperBox{.description = DescriptionBox{
+                                .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                                .label = "fakelabel",
+                            },
+                            .contents = {ContentBox{.raw_bytes = content_box,
+                                                    .payload = BinaryDataBox{
+                                                        .payload = kPayload,
+                                                    }}},
+                            .raw_bytes = super_box}));
 
   EXPECT_THAT(serialized_view, IsEmpty());
 }
@@ -449,26 +431,22 @@ TEST(ParseTest, RecursiveSuperBoxUnderRecursionLimitSucceeds) {
   EXPECT_THAT(
       ConsumeSuperBox(&serialized_view, /*recursion_limit=*/1),
       IsOkAndHolds(SuperBox{
-          .description =
-              DescriptionBox{
-                  .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                  .label = "fakelabel",
-              },
+          .description = DescriptionBox{
+              .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+              .label = "fakelabel",
+          },
           .contents = {ContentBox{
               .raw_bytes = inner_super_box,
-              .payload =
-                  SuperBox{
-                      .description =
-                          DescriptionBox{
-                              .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                              .label = "fakelabel",
-                          },
-                      .contents = {ContentBox{.raw_bytes = inner_content_box,
-                                              .payload =
-                                                  CborBox{
-                                                      .payload = kFakeCborData,
-                                                  }}},
-                      .raw_bytes = inner_super_box}}},
+              .payload = SuperBox{
+                  .description = DescriptionBox{
+                      .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                      .label = "fakelabel",
+                  },
+                  .contents = {ContentBox{.raw_bytes = inner_content_box,
+                                          .payload = CborBox{
+                                              .payload = kFakeCborData,
+                                          }}},
+                  .raw_bytes = inner_super_box}}},
           .raw_bytes = outer_super_box}));
 
   EXPECT_THAT(serialized_view, IsEmpty());
@@ -492,26 +470,22 @@ TEST(ParseTest, RecursiveSuperBoxNoRecursionLimitSucceeds) {
   EXPECT_THAT(
       ConsumeSuperBox(&serialized_view, /*recursion_limit=*/-1),
       IsOkAndHolds(SuperBox{
-          .description =
-              DescriptionBox{
-                  .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                  .label = "fakelabel",
-              },
+          .description = DescriptionBox{
+              .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+              .label = "fakelabel",
+          },
           .contents = {ContentBox{
               .raw_bytes = inner_super_box,
-              .payload =
-                  SuperBox{
-                      .description =
-                          DescriptionBox{
-                              .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                              .label = "fakelabel",
-                          },
-                      .contents = {ContentBox{.raw_bytes = inner_content_box,
-                                              .payload =
-                                                  CborBox{
-                                                      .payload = kFakeCborData,
-                                                  }}},
-                      .raw_bytes = inner_super_box}}},
+              .payload = SuperBox{
+                  .description = DescriptionBox{
+                      .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                      .label = "fakelabel",
+                  },
+                  .contents = {ContentBox{.raw_bytes = inner_content_box,
+                                          .payload = CborBox{
+                                              .payload = kFakeCborData,
+                                          }}},
+                  .raw_bytes = inner_super_box}}},
           .raw_bytes = outer_super_box}));
 
   EXPECT_THAT(serialized_view, IsEmpty());
@@ -534,16 +508,14 @@ TEST(ParseTest, RecursiveSuperBoxExceedsZeroRecursionLimitSucceeds) {
 
   EXPECT_THAT(ConsumeSuperBox(&serialized_view, /*recursion_limit=*/0),
               IsOkAndHolds(SuperBox{
-                  .description =
-                      DescriptionBox{
-                          .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                          .label = "fakelabel",
-                      },
+                  .description = DescriptionBox{
+                      .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                      .label = "fakelabel",
+                  },
                   .contents = {ContentBox{.raw_bytes = inner_super_box,
-                                          .payload =
-                                              SerializedSuperbox{
-                                                  .serialized = inner_super_box,
-                                              }}},
+                                          .payload = SerializedSuperbox{
+                                              .serialized = inner_super_box,
+                                          }}},
                   .raw_bytes = outer_super_box}));
 
   EXPECT_THAT(serialized_view, IsEmpty());
@@ -570,26 +542,22 @@ TEST(ParseTest, RecursiveSuperBoxExceedsNonzeroRecursionLimitSucceeds) {
   EXPECT_THAT(
       ConsumeSuperBox(&serialized_view, /*recursion_limit=*/1),
       IsOkAndHolds(SuperBox{
-          .description =
-              DescriptionBox{
-                  .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                  .label = "fakelabel",
-              },
+          .description = DescriptionBox{
+              .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+              .label = "fakelabel",
+          },
           .contents = {ContentBox{
               .raw_bytes = middle_super_box,
-              .payload = SuperBox{.description =
-                                      DescriptionBox{
-                                          .type_uuid =
-                                              Uuid::FromStringOrDie(kFakeUuid),
-                                          .label = "fakelabel",
-                                      },
-                                  .contents = {ContentBox{
-                                      .raw_bytes = inner_super_box,
-                                      .payload =
-                                          SerializedSuperbox{
+              .payload = SuperBox{
+                  .description = DescriptionBox{
+                      .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                      .label = "fakelabel",
+                  },
+                  .contents = {ContentBox{.raw_bytes = inner_super_box,
+                                          .payload = SerializedSuperbox{
                                               .serialized = inner_super_box,
                                           }}},
-                                  .raw_bytes = middle_super_box}}},
+                  .raw_bytes = middle_super_box}}},
           .raw_bytes = outer_super_box}));
 
   EXPECT_THAT(serialized_view, IsEmpty());
@@ -609,17 +577,15 @@ TEST(ParseTest, SingleUnknownContentBoxSucceeds) {
 
   EXPECT_THAT(ConsumeSuperBox(&serialized_view, /*recursion_limit=*/1),
               IsOkAndHolds(SuperBox{
-                  .description =
-                      DescriptionBox{
-                          .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                          .label = "fakelabel",
-                      },
+                  .description = DescriptionBox{
+                      .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                      .label = "fakelabel",
+                  },
                   .contents = {ContentBox{.raw_bytes = content_box,
-                                          .payload =
-                                              UnknownBox{
-                                                  .type = 12345678,
-                                                  .payload = kUnknownContent,
-                                              }}},
+                                          .payload = UnknownBox{
+                                              .type = 12345678,
+                                              .payload = kUnknownContent,
+                                          }}},
                   .raw_bytes = super_box}));
 
   EXPECT_THAT(serialized_view, IsEmpty());
@@ -642,19 +608,17 @@ TEST(ParseTest, ExcessContentSucceeds) {
   absl::string_view serialized_view = super_box;
 
   EXPECT_THAT(ConsumeSuperBox(&serialized_view, /*recursion_limit=*/1),
-              IsOkAndHolds(SuperBox{
-                  .description =
-                      DescriptionBox{
-                          .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                          .label = "fakelabel",
-                      },
-                  .contents = {ContentBox{.raw_bytes = content_box,
-                                          .payload =
-                                              CborBox{
-                                                  .payload = kFakeCborData,
-                                              }}},
-                  .raw_bytes = super_box.substr(
-                      0, super_box.size() - kExtraData.size())}));
+              IsOkAndHolds(
+                  SuperBox{.description = DescriptionBox{
+                               .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                               .label = "fakelabel",
+                           },
+                           .contents = {ContentBox{.raw_bytes = content_box,
+                                                   .payload = CborBox{
+                                                       .payload = kFakeCborData,
+                                                   }}},
+                           .raw_bytes = super_box.substr(
+                               0, super_box.size() - kExtraData.size())}));
 
   EXPECT_THAT(serialized_view, Eq(kExtraData));
 }
@@ -674,16 +638,14 @@ TEST(ParseTest, SingleJsonDataBoxSucceeds) {
   ASSERT_TRUE(superbox_or.ok());
   auto superbox = std::move(*superbox_or);
   EXPECT_THAT(superbox,
-              Eq(SuperBox{.description =
-                              DescriptionBox{
-                                  .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                                  .label = "fakelabel",
-                              },
+              Eq(SuperBox{.description = DescriptionBox{
+                              .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                              .label = "fakelabel",
+                          },
                           .contents = {ContentBox{.raw_bytes = content_box,
-                                                  .payload =
-                                                      JsonBox{
-                                                          .payload = kPayload,
-                                                      }}},
+                                                  .payload = JsonBox{
+                                                      .payload = kPayload,
+                                                  }}},
                           .raw_bytes = super_box}));
   EXPECT_THAT(serialized_view, IsEmpty());
 }
@@ -704,16 +666,14 @@ TEST(ParseTest, UuidBoxSucceeds) {
   ASSERT_TRUE(superbox_or.ok());
   auto superbox = std::move(*superbox_or);
   EXPECT_THAT(superbox,
-              Eq(SuperBox{.description =
-                              DescriptionBox{
-                                  .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
-                                  .label = "fakelabel",
-                              },
+              Eq(SuperBox{.description = DescriptionBox{
+                              .type_uuid = Uuid::FromStringOrDie(kFakeUuid),
+                              .label = "fakelabel",
+                          },
                           .contents = {ContentBox{.raw_bytes = content_box,
-                                                  .payload =
-                                                      UuidBox{
-                                                          .payload = payload,
-                                                      }}},
+                                                  .payload = UuidBox{
+                                                      .payload = payload,
+                                                  }}},
                           .raw_bytes = super_box}));
   EXPECT_THAT(serialized_view, IsEmpty());
 }

@@ -15,16 +15,61 @@
 
 #include "formats/bmff/box_matcher.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
+#include "absl/strings/string_view.h"
 #include "formats/bmff/box_header.h"
 #include "formats/bmff/xpath.h"
 #include "proto/bmff_based_hash_assertion.pb.h"
+#include "riegeli/base/types.h"
+#include "riegeli/bytes/reader.h"
 
 namespace credentio {
 namespace {
+
+class ReaderPositionRestorer {
+ public:
+  explicit ReaderPositionRestorer(riegeli::Reader& reader)
+      : reader_(reader), saved_pos_(reader.pos()) {}
+  ReaderPositionRestorer(const ReaderPositionRestorer&) = delete;
+  ReaderPositionRestorer& operator=(const ReaderPositionRestorer&) = delete;
+  ~ReaderPositionRestorer() { reader_.Seek(saved_pos_); }
+
+ private:
+  riegeli::Reader& reader_;
+  riegeli::Position saved_pos_;
+};
+
+bool MatchesViaRandomAccessSeek(riegeli::Reader& input, uint64_t target_offset,
+                                absl::string_view expected) {
+  if (!input.SupportsRandomAccess()) {
+    return false;
+  }
+  ReaderPositionRestorer restore_pos(input);
+  if (!input.Seek(target_offset) || input.pos() != target_offset) {
+    return false;
+  }
+  absl::string_view remaining = expected;
+  while (!remaining.empty()) {
+    const size_t chunk_len = std::min<size_t>(
+        remaining.size(), BMFFBoxMatcher::kMaxPullLookaheadBytes);
+    if (!input.Pull(chunk_len)) {
+      return false;
+    }
+    if (absl::string_view(input.cursor(), chunk_len) !=
+        remaining.substr(0, chunk_len)) {
+      return false;
+    }
+    input.move_cursor(chunk_len);
+    remaining.remove_prefix(chunk_len);
+  }
+  return true;
+}
 
 uint32_t NetworkUInt24(std::string value) {
   uint32_t result = 0;
@@ -73,16 +118,34 @@ bool BMFFBoxMatcher::Matches(BmffBoxHeader header) const {
     return false;
   }
   for (const auto& data : bmff_range_.data()) {
-    uint64_t offset = header.start + data.offset();
-    input_.Seek(offset);
-    if (input_.pos() != offset) {
+    if (data.offset() < 0) {
       return false;
     }
-    std::string value;
-    if (!input_.Read(data.value().size(), value)) {
+    const uint64_t match_start = static_cast<uint64_t>(data.offset());
+    const uint64_t match_len = data.value().size();
+    if (match_start > header.box_size ||
+        match_len > header.box_size - match_start) {
       return false;
     }
-    if (value != data.value()) {
+    if (header.start > std::numeric_limits<uint64_t>::max() - match_start) {
+      return false;
+    }
+    const uint64_t target_offset = header.start + match_start;
+    if (input_.pos() <= target_offset) {
+      const uint64_t rel_offset = target_offset - input_.pos();
+      if (rel_offset <= kMaxPullLookaheadBytes &&
+          match_len <= kMaxPullLookaheadBytes - rel_offset) {
+        if (!input_.Pull(rel_offset + match_len)) {
+          return false;
+        }
+        if (absl::string_view(input_.cursor() + rel_offset, match_len) !=
+            data.value()) {
+          return false;
+        }
+        continue;
+      }
+    }
+    if (!MatchesViaRandomAccessSeek(input_, target_offset, data.value())) {
       return false;
     }
   }

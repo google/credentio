@@ -269,8 +269,8 @@ INSTANTIATE_TEST_SUITE_P(
         },
         TestInput{
             .name = "NoApp11Segments",
-            .payload = {{.payload = "test",
-                         .app_segment_params = {.marker = 0xffe2}}},
+            .payload = {
+                {.payload = "test", .app_segment_params = {.marker = 0xffe2}}},
             .jpeg_params = {},
             .expected = absl::NotFoundError("No manifest store found"),
         }),
@@ -307,62 +307,55 @@ INSTANTIATE_TEST_SUITE_P(
         },
         TestInput{
             .name = "SegmentsOutOfOrder",
-            .payload =
+            .payload = {
                 {
-                    {
-                        .payload =
-                            "This is a much longer string of test to ensure "
-                            "that there is enough data to expect a C2PA "
-                            "manifest store within the segment payload.",
-                        .app_segment_params = {.max_size = 150},
-                    },
+                    .payload = "This is a much longer string of test to ensure "
+                               "that there is enough data to expect a C2PA "
+                               "manifest store within the segment payload.",
+                    .app_segment_params = {.max_size = 150},
                 },
-            .modify_app_segments =
-                [](JpegParams* params) {
-                  ASSERT_EQ(params->payload.size(), 2);
+            },
+            .modify_app_segments = [](JpegParams* params) {
+              ASSERT_EQ(params->payload.size(), 2);
 
-                  auto temp = params->payload[0];
-                  params->payload[0] = params->payload[1];
-                  params->payload[1] = temp;
-                },
+              auto temp = params->payload[0];
+              params->payload[0] = params->payload[1];
+              params->payload[1] = temp;
+            },
             .expected = absl::NotFoundError("No manifest store found"),
         },
         TestInput{
             .name = "IncompleteSegment",
-            .payload =
+            .payload = {
                 {
-                    {
-                        .payload = "longer test",
-                        .app_segment_params = {.max_size = 50},
-                    },
+                    .payload = "longer test",
+                    .app_segment_params = {.max_size = 50},
                 },
-            .modify_app_segments =
-                [](JpegParams* params) {
-                  ASSERT_EQ(params->payload.size(), 2);
-                  params->payload.pop_back();
-                },
+            },
+            .modify_app_segments = [](JpegParams* params) {
+              ASSERT_EQ(params->payload.size(), 2);
+              params->payload.pop_back();
+            },
             .expected = absl::NotFoundError("No manifest store found"),
         },
         TestInput{
             .name = "SplitSegment",
-            .payload =
+            .payload = {
                 {
-                    {
-                        .payload = "longer test",
-                        .app_segment_params = {.max_size = 50},
-                    },
-                    {
-                        .payload = "test",
-                        .app_segment_params = {.marker = 0xffe6},
-                    },
+                    .payload = "longer test",
+                    .app_segment_params = {.max_size = 50},
                 },
-            .modify_app_segments =
-                [](JpegParams* params) {
-                  ASSERT_EQ(params->payload.size(), 3);
-                  auto temp = params->payload[1];
-                  params->payload[1] = params->payload[2];
-                  params->payload[2] = temp;
+                {
+                    .payload = "test",
+                    .app_segment_params = {.marker = 0xffe6},
                 },
+            },
+            .modify_app_segments = [](JpegParams* params) {
+              ASSERT_EQ(params->payload.size(), 3);
+              auto temp = params->payload[1];
+              params->payload[1] = params->payload[2];
+              params->payload[2] = temp;
+            },
             .expected = absl::NotFoundError("No manifest store found"),
         }),
     [](const testing::TestParamInfo<ExtractorTest::ParamType>& info) {
@@ -375,11 +368,10 @@ INSTANTIATE_TEST_SUITE_P(
         TestInput{
             .name = "TooFewBytesToDetermineIfC2pa",
             .payload = {{.payload = "test"}},
-            .modify_jumbf_boxes =
-                [](std::vector<AppSegmentParams>* params) {
-                  ASSERT_EQ(params->size(), 1);
-                  params->at(0).payload = params->at(0).payload.substr(0, 30);
-                },
+            .modify_jumbf_boxes = [](std::vector<AppSegmentParams>* params) {
+              ASSERT_EQ(params->size(), 1);
+              params->at(0).payload = params->at(0).payload.substr(0, 30);
+            },
             .expected = absl::NotFoundError("No manifest store found"),
         },
         TestInput{
@@ -428,21 +420,19 @@ INSTANTIATE_TEST_SUITE_P(
                 .payload = "test",
                 .jumbf_creator_params = {.force_xlbox = true},
             }},
-            .expected =
-                ExtractorResult{
-                    .manifest_store = CreateJumbf({.payload = "test",
-                                                   .force_xlbox = true}),
-                    .asset_byte_info =
-                        {
-                            .manifest_store_box_location =
-                                ByteRange{.offset = 2, .length = 78},
-                            .boxes = CreateBoxes({
-                                {"SOI", /*size=*/2},
-                                {"C2PA", /*size=*/78},
-                                {"EOI", /*size=*/2},
-                            }),
-                        },
+            .expected = ExtractorResult{
+                .manifest_store = CreateJumbf({.payload = "test",
+                                               .force_xlbox = true}),
+                .asset_byte_info = {
+                    .manifest_store_box_location = ByteRange{.offset = 2,
+                                                             .length = 78},
+                    .boxes = CreateBoxes({
+                        {"SOI", /*size=*/2},
+                        {"C2PA", /*size=*/78},
+                        {"EOI", /*size=*/2},
+                    }),
                 },
+            },
         },
         TestInput{
             .name = "IncorrectLboxSize",
@@ -450,11 +440,10 @@ INSTANTIATE_TEST_SUITE_P(
                 .payload = "longer test",
                 .app_segment_params = {.max_size = 50},
             }},
-            .modify_app_segments =
-                [](JpegParams* params) {
-                  ASSERT_EQ(params->payload.size(), 2);
-                  params->payload.pop_back();
-                },
+            .modify_app_segments = [](JpegParams* params) {
+              ASSERT_EQ(params->payload.size(), 2);
+              params->payload.pop_back();
+            },
             .expected = absl::NotFoundError("No manifest store found"),
         },
         TestInput{
@@ -466,11 +455,10 @@ INSTANTIATE_TEST_SUITE_P(
                 .jumbf_creator_params = {.force_xlbox = true},
                 .app_segment_params = {.max_size = 100},
             }},
-            .modify_app_segments =
-                [](JpegParams* params) {
-                  ASSERT_EQ(params->payload.size(), 3);
-                  params->payload.pop_back();
-                },
+            .modify_app_segments = [](JpegParams* params) {
+              ASSERT_EQ(params->payload.size(), 3);
+              params->payload.pop_back();
+            },
             .expected = absl::NotFoundError("No manifest store found"),
         }),
     [](const testing::TestParamInfo<ExtractorTest::ParamType>& info) {
@@ -483,221 +471,197 @@ INSTANTIATE_TEST_SUITE_P(
         TestInput{
             .name = "OnlyManifestStore",
             .payload = {{.payload = "test"}},
-            .expected =
-                ExtractorResult{
-                    .manifest_store = CreateJumbf({.payload = "test"}),
-                    .asset_byte_info =
-                        {
-                            .manifest_store_box_location =
-                                ByteRange{.offset = 2, .length = 62},
-                            .boxes = CreateBoxes({
-                                {"SOI", /*size=*/2},
-                                {"C2PA", /*size=*/62},
-                                {"EOI", /*size=*/2},
-                            }),
-                        },
+            .expected = ExtractorResult{
+                .manifest_store = CreateJumbf({.payload = "test"}),
+                .asset_byte_info = {
+                    .manifest_store_box_location = ByteRange{.offset = 2,
+                                                             .length = 62},
+                    .boxes = CreateBoxes({
+                        {"SOI", /*size=*/2},
+                        {"C2PA", /*size=*/62},
+                        {"EOI", /*size=*/2},
+                    }),
                 },
+            },
         },
         TestInput{
             .name = "SandwichedManifestStore",
-            .payload =
+            .payload = {
                 {
-                    {
-                        .payload = "app3",
-                        .app_segment_params = {.marker = 0xffe3},
-                    },
-                    {.payload = "test"},
-                    {
-                        .payload = "app6",
-                        .app_segment_params = {.marker = 0xffe6},
-                    },
+                    .payload = "app3",
+                    .app_segment_params = {.marker = 0xffe3},
                 },
-            .expected =
-                ExtractorResult{
-                    .manifest_store = CreateJumbf({.payload = "test"}),
-                    .asset_byte_info =
-                        {
-                            .manifest_store_box_location =
-                                ByteRange{.offset = 64, .length = 62},
-                            .boxes = CreateBoxes({
-                                {"SOI", /*size=*/2},
-                                {"APP3", /*size=*/62},
-                                {"C2PA", /*size=*/62},
-                                {"APP6", /*size=*/62},
-                                {"EOI", /*size=*/2},
-                            }),
-                        },
+                {.payload = "test"},
+                {
+                    .payload = "app6",
+                    .app_segment_params = {.marker = 0xffe6},
                 },
+            },
+            .expected = ExtractorResult{
+                .manifest_store = CreateJumbf({.payload = "test"}),
+                .asset_byte_info = {
+                    .manifest_store_box_location = ByteRange{.offset = 64,
+                                                             .length = 62},
+                    .boxes = CreateBoxes({
+                        {"SOI", /*size=*/2},
+                        {"APP3", /*size=*/62},
+                        {"C2PA", /*size=*/62},
+                        {"APP6", /*size=*/62},
+                        {"EOI", /*size=*/2},
+                    }),
+                },
+            },
         },
         TestInput{
             .name = "ManifestStoreAcrossTwoSegments",
-            .payload =
+            .payload = {
                 {
-                    {
-                        .payload = "longer test",
-                        .app_segment_params = {.max_size = 50},
-                    },
+                    .payload = "longer test",
+                    .app_segment_params = {.max_size = 50},
                 },
-            .expected =
-                ExtractorResult{
-                    .manifest_store = CreateJumbf({.payload = "longer test"}),
-                    .asset_byte_info =
-                        {
-                            .manifest_store_box_location =
-                                ByteRange{.offset = 2, .length = 89},
-                            .boxes = CreateBoxes({
-                                {"SOI", /*size=*/2},
-                                {"C2PA", /*size=*/89},
-                                {"EOI", /*size=*/2},
-                            }),
-                        },
+            },
+            .expected = ExtractorResult{
+                .manifest_store = CreateJumbf({.payload = "longer test"}),
+                .asset_byte_info = {
+                    .manifest_store_box_location = ByteRange{.offset = 2,
+                                                             .length = 89},
+                    .boxes = CreateBoxes({
+                        {"SOI", /*size=*/2},
+                        {"C2PA", /*size=*/89},
+                        {"EOI", /*size=*/2},
+                    }),
                 },
+            },
         },
         TestInput{
             .name = "ManifestStoreAcrossTwoSegmentsDifferentTbox",
-            .payload =
+            .payload = {
                 {
-                    {
-                        .payload = "longer test",
-                        .app_segment_params = {.max_size = 50},
-                    },
+                    .payload = "longer test",
+                    .app_segment_params = {.max_size = 50},
                 },
-            .modify_app_segments =
-                [](JpegParams* params) {
-                  ASSERT_EQ(params->payload.size(), 2);
-                  // lowest byte of tbox is at 19, normally 0x62, change it
-                  params->payload[1][19] = 0x69;
-                },
+            },
+            .modify_app_segments = [](JpegParams* params) {
+              ASSERT_EQ(params->payload.size(), 2);
+              // lowest byte of tbox is at 19, normally 0x62, change it
+              params->payload[1][19] = 0x69;
+            },
             .expected = absl::NotFoundError("No manifest store found"),
         },
         TestInput{
             .name = "ManifestStoreAcrossTwoSegmentsDifferentLbox",
-            .payload =
+            .payload = {
                 {
-                    {
-                        .payload = "longer test",
-                        .app_segment_params = {.max_size = 50},
-                    },
+                    .payload = "longer test",
+                    .app_segment_params = {.max_size = 50},
                 },
-            .modify_app_segments =
-                [](JpegParams* params) {
-                  ASSERT_EQ(params->payload.size(), 2);
-                  // lowest byte of lbox is at 15, normally 0x39, change it
-                  params->payload[1][15] = 0x47;
-                },
+            },
+            .modify_app_segments = [](JpegParams* params) {
+              ASSERT_EQ(params->payload.size(), 2);
+              // lowest byte of lbox is at 15, normally 0x39, change it
+              params->payload[1][15] = 0x47;
+            },
             .expected = absl::NotFoundError("No manifest store found"),
         },
         TestInput{
             .name = "ManifestStoreAcrossTwoSegmentsDifferentXlbox",
-            .payload =
+            .payload = {
                 {
-                    {
-                        .payload = "longer test",
-                        .jumbf_creator_params = {.force_xlbox = true},
-                        .app_segment_params = {.max_size = 60},
-                    },
+                    .payload = "longer test",
+                    .jumbf_creator_params = {.force_xlbox = true},
+                    .app_segment_params = {.max_size = 60},
                 },
-            .modify_app_segments =
-                [](JpegParams* params) {
-                  ASSERT_EQ(params->payload.size(), 2);
-                  // lowest byte of xlbox is at 27, normally 0x49, change it
-                  params->payload[1][27] = 0x57;
-                },
+            },
+            .modify_app_segments = [](JpegParams* params) {
+              ASSERT_EQ(params->payload.size(), 2);
+              // lowest byte of xlbox is at 27, normally 0x49, change it
+              params->payload[1][27] = 0x57;
+            },
             .expected = absl::NotFoundError("No manifest store found"),
         },
         TestInput{
             .name = "TwoManifestStores",
-            .payload =
-                {
-                    {.payload = "store 1"},
-                    {.payload = "store 2"},
-                },
+            .payload = {
+                {.payload = "store 1"},
+                {.payload = "store 2"},
+            },
             .expected = absl::NotFoundError("Multiple manifest stores found"),
         },
         TestInput{
             .name = "TwoManifestStoresThenOthers",
-            .payload =
-                {{.payload = "store 1"},
-                 {.payload = "store 2"},
-                 {.payload = "app8", .app_segment_params = {.marker = 0xffe8}},
-                 {.payload = "app9", .app_segment_params = {.marker = 0xffe9}}},
+            .payload = {
+                {.payload = "store 1"},
+                {.payload = "store 2"},
+                {.payload = "app8", .app_segment_params = {.marker = 0xffe8}},
+                {.payload = "app9", .app_segment_params = {.marker = 0xffe9}}},
             .expected = absl::NotFoundError("Multiple manifest stores found"),
         },
         // If there are multiple manifest stores, but one of them is invalid
         // JUMBF we should still return the valid one.
         TestInput{
             .name = "TwoManifestStoresOneInvalid",
-            .payload =
+            .payload = {
+                {.payload = "store 1"},
                 {
-                    {.payload = "store 1"},
-                    {
-                        .payload = "store 2",
-                        .app_segment_params = {.max_size = 50},
-                    },
+                    .payload = "store 2",
+                    .app_segment_params = {.max_size = 50},
                 },
-            .modify_app_segments =
-                [](JpegParams* params) {
-                  // Remove the last segment of the second manifest store to
-                  // invalidate it
-                  ASSERT_EQ(params->payload.size(), 3);
-                  params->payload.pop_back();
+            },
+            .modify_app_segments = [](JpegParams* params) {
+              // Remove the last segment of the second manifest store to
+              // invalidate it
+              ASSERT_EQ(params->payload.size(), 3);
+              params->payload.pop_back();
+            },
+            .expected = ExtractorResult{
+                .manifest_store = CreateJumbf({.payload = "store 1"}),
+                .asset_byte_info = {
+                    .manifest_store_box_location = ByteRange{.offset = 2,
+                                                             .length = 65},
+                    .boxes = CreateBoxes({
+                        {"SOI", /*size=*/2},
+                        {"C2PA", /*size=*/65},
+                        {"APP11", /*size=*/52},
+                        {"EOI", /*size=*/2},
+                    }),
                 },
-            .expected =
-                ExtractorResult{
-                    .manifest_store = CreateJumbf({.payload = "store 1"}),
-                    .asset_byte_info =
-                        {
-                            .manifest_store_box_location =
-                                ByteRange{.offset = 2, .length = 65},
-                            .boxes = CreateBoxes({
-                                {"SOI", /*size=*/2},
-                                {"C2PA", /*size=*/65},
-                                {"APP11", /*size=*/52},
-                                {"EOI", /*size=*/2},
-                            }),
-                        },
-                },
+            },
         },
         TestInput{
             .name = "MultiSegmentC2paAndMultiSegmentMiscApp11",
-            .payload =
+            .payload = {
                 {
-                    {
-                        .payload =
-                            "This is a much longer string of test to ensure "
-                            "that there is enough data to expect a C2PA "
-                            "manifest store within the segment payload.",
-                        .app_segment_params = {.max_size = 100},
-                    },
-                    {
-                        .payload =
-                            "This is a much longer string of test to ensure "
-                            "that there is enough data to expect a C2PA "
-                            "manifest store within the segment payload.",
-                        .app_segment_params = {.cl = 0x1111, .max_size = 100},
-                    },
+                    .payload = "This is a much longer string of test to ensure "
+                               "that there is enough data to expect a C2PA "
+                               "manifest store within the segment payload.",
+                    .app_segment_params = {.max_size = 100},
                 },
-            .expected =
-                ExtractorResult{
-                    .manifest_store = CreateJumbf(
-                        {.payload =
-                             "This is a much longer string of test to ensure "
-                             "that there is enough data to expect a C2PA "
-                             "manifest store within the segment payload."}),
-                    .asset_byte_info =
-                        {
-                            .manifest_store_box_location =
-                                ByteRange{.offset = 2, .length = 230},
-                            .boxes = CreateBoxes({
-                                {"SOI", /*size=*/2},
-                                {"C2PA", /*size=*/230},
-                                {"APP11", /*size=*/102},
-                                {"APP11", /*size=*/102},
-                                {"APP11", /*size=*/26},
-                                {"EOI", /*size=*/2},
-                            }),
-                        },
+                {
+                    .payload = "This is a much longer string of test to ensure "
+                               "that there is enough data to expect a C2PA "
+                               "manifest store within the segment payload.",
+                    .app_segment_params = {.cl = 0x1111, .max_size = 100},
                 },
+            },
+            .expected = ExtractorResult{
+                .manifest_store = CreateJumbf(
+                    {.payload =
+                         "This is a much longer string of test to ensure "
+                         "that there is enough data to expect a C2PA "
+                         "manifest store within the segment payload."}),
+                .asset_byte_info = {
+                    .manifest_store_box_location = ByteRange{.offset = 2,
+                                                             .length = 230},
+                    .boxes = CreateBoxes({
+                        {"SOI", /*size=*/2},
+                        {"C2PA", /*size=*/230},
+                        {"APP11", /*size=*/102},
+                        {"APP11", /*size=*/102},
+                        {"APP11", /*size=*/26},
+                        {"EOI", /*size=*/2},
+                    }),
+                },
+            },
         }),
     [](const testing::TestParamInfo<ExtractorTest::ParamType>& info) {
       return info.param.name;

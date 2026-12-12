@@ -1943,10 +1943,9 @@ TEST_F(AssertionValidatorTest, IngredientV1Unsupported) {
       CreateAssertionBoxFromCbor("c2pa.hash.data", data_hash_assertion_cbor_),
   });
   jumbf::SuperBox thumbnail_box = {
-      .description =
-          {
-              .label = "c2pa.thumbnail.ingredient_1.jpg",
-          },
+      .description = {
+          .label = "c2pa.thumbnail.ingredient_1.jpg",
+      },
       .raw_bytes = "b64'Zm9v'",
   };
   jumbf::SuperBox manifest_store = CreateManifestStore(
@@ -2007,10 +2006,9 @@ TEST_F(AssertionValidatorTest, IngredientV2Unsupported) {
       CreateAssertionBoxFromCbor("c2pa.hash.data", data_hash_assertion_cbor_),
   });
   jumbf::SuperBox thumbnail_box = {
-      .description =
-          {
-              .label = "c2pa.thumbnail.ingredient_1.jpg",
-          },
+      .description = {
+          .label = "c2pa.thumbnail.ingredient_1.jpg",
+      },
       .raw_bytes = "b64'Zm9v'",
   };
   jumbf::SuperBox manifest_store = CreateManifestStore(
@@ -2083,17 +2081,15 @@ TEST_F(AssertionValidatorTest, ValidateIngredientV3) {
       CreateAssertionBoxFromCbor("c2pa.hash.data", data_hash_assertion_cbor_),
   });
   jumbf::SuperBox thumbnail_box = {
-      .description =
-          {
-              .label = "c2pa.thumbnail.ingredient_1.jpg",
-          },
+      .description = {
+          .label = "c2pa.thumbnail.ingredient_1.jpg",
+      },
       .raw_bytes = "b64'Zm9v'",
   };
   jumbf::SuperBox claim_signature_box = {
-      .description =
-          {
-              .label = "c2pa.signature",
-          },
+      .description = {
+          .label = "c2pa.signature",
+      },
       .raw_bytes = "b64'Zm9v'",
   };
   jumbf::SuperBox manifest_store = CreateManifestStore(
@@ -2168,10 +2164,9 @@ TEST_F(AssertionValidatorTest, ValidateIngredientV3Failed) {
       CreateAssertionBoxFromCbor("c2pa.hash.data", data_hash_assertion_cbor_),
   });
   jumbf::SuperBox thumbnail_box = {
-      .description =
-          {
-              .label = "c2pa.thumbnail.ingredient_1.jpg",
-          },
+      .description = {
+          .label = "c2pa.thumbnail.ingredient_1.jpg",
+      },
       .raw_bytes = "b64'Zm9v'",
   };
   jumbf::SuperBox manifest_store = CreateManifestStore(

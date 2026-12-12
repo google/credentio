@@ -117,463 +117,436 @@ INSTANTIATE_TEST_SUITE_P(
          },
          TestCase{
              .name = "SingleIfdNoEntries",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   WriteTiffHeader(8, data);
-                   WriteIfd({}, 0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               WriteTiffHeader(8, data);
+               WriteIfd({}, 0, data);
+               return std::string(data.begin(), data.end());
+             }(),
              .result = absl::NotFoundError("No manifest store found"),
          },
          TestCase{
              .name = "SingleIfdNoC2paEntry",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   WriteTiffHeader(8, data);
-                   WriteIfd({{.tag = 0x1234,
-                              .type = 4,
-                              .count = 1,
-                              .value = 0x12345678}},
-                            0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               WriteTiffHeader(8, data);
+               WriteIfd({{.tag = 0x1234,
+                          .type = 4,
+                          .count = 1,
+                          .value = 0x12345678}},
+                        0, data);
+               return std::string(data.begin(), data.end());
+             }(),
              .result = absl::NotFoundError("No manifest store found"),
          },
          TestCase{
              .name = "ValidThreeValueOffsetTag",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(45, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 33) Offset Data
-                   WriteUint16({0x1234, 0x5678, 0x9abc}, data);
-                   // [33, 39) Offset Val
-                   WriteUint16({27, 29, 31}, data);
-                   // [39, 45) Counts Val
-                   WriteUint16({2, 2, 2}, data);
-                   // [45, 75) IFD
-                   WriteIfd(
-                       {{.tag = 0x0111, .type = 3, .count = 3, .value = 33},
-                        {.tag = 0x0117, .type = 3, .count = 3, .value = 39}},
-                       75, data);
-                   // [75, 93) IFD
-                   WriteIfd({{.tag = kTiffTagC2pa,
-                              .type = kTiffTypeUndefined,
-                              .count = 19,
-                              .value = 8}},
-                            0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
-             .result = ExtractorResult{.manifest_store = "test_manifest_store",
-                                       .asset_byte_info =
-                                           {.manifest_store_box_location =
-                                                {.offset = 8, .length = 19}}},
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(45, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 33) Offset Data
+               WriteUint16({0x1234, 0x5678, 0x9abc}, data);
+               // [33, 39) Offset Val
+               WriteUint16({27, 29, 31}, data);
+               // [39, 45) Counts Val
+               WriteUint16({2, 2, 2}, data);
+               // [45, 75) IFD
+               WriteIfd({{.tag = 0x0111, .type = 3, .count = 3, .value = 33},
+                         {.tag = 0x0117, .type = 3, .count = 3, .value = 39}},
+                        75, data);
+               // [75, 93) IFD
+               WriteIfd({{.tag = kTiffTagC2pa,
+                          .type = kTiffTypeUndefined,
+                          .count = 19,
+                          .value = 8}},
+                        0, data);
+               return std::string(data.begin(), data.end());
+             }(),
+             .result = ExtractorResult{
+                 .manifest_store = "test_manifest_store",
+                 .asset_byte_info = {.manifest_store_box_location = {
+                                         .offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "EntryWithMultipleUint8Values",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(27, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 45) First IFD
-                   WriteIfd({Ifde{.tag = 0x1234,
-                                  .type = 1,
-                                  .count = 3,
-                                  .value = 0x01020300}},
-                            45, data);
-                   // [45, 61) Second IFD
-                   WriteIfd({Ifde{.tag = kTiffTagC2pa,
-                                  .type = 0x0007,
-                                  .count = 19,
-                                  .value = 8}},
-                            0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
-             .result = ExtractorResult{.manifest_store = "test_manifest_store",
-                                       .asset_byte_info =
-                                           {.manifest_store_box_location =
-                                                {.offset = 8, .length = 19}}},
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(27, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 45) First IFD
+               WriteIfd({Ifde{.tag = 0x1234,
+                              .type = 1,
+                              .count = 3,
+                              .value = 0x01020300}},
+                        45, data);
+               // [45, 61) Second IFD
+               WriteIfd({Ifde{.tag = kTiffTagC2pa,
+                              .type = 0x0007,
+                              .count = 19,
+                              .value = 8}},
+                        0, data);
+               return std::string(data.begin(), data.end());
+             }(),
+             .result = ExtractorResult{
+                 .manifest_store = "test_manifest_store",
+                 .asset_byte_info = {.manifest_store_box_location = {
+                                         .offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "EntryWithMultipleUint16Values",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(27, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 45) First IFD
-                   WriteIfd({Ifde{.tag = 0x1234,
-                                  .type = 3,
-                                  .count = 2,
-                                  .value = 0x01020304}},
-                            45, data);
-                   // [45, 61) Second IFD
-                   WriteIfd({Ifde{.tag = kTiffTagC2pa,
-                                  .type = 0x0007,
-                                  .count = 19,
-                                  .value = 8}},
-                            0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
-             .result = ExtractorResult{.manifest_store = "test_manifest_store",
-                                       .asset_byte_info =
-                                           {.manifest_store_box_location =
-                                                {.offset = 8, .length = 19}}},
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(27, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 45) First IFD
+               WriteIfd({Ifde{.tag = 0x1234,
+                              .type = 3,
+                              .count = 2,
+                              .value = 0x01020304}},
+                        45, data);
+               // [45, 61) Second IFD
+               WriteIfd({Ifde{.tag = kTiffTagC2pa,
+                              .type = 0x0007,
+                              .count = 19,
+                              .value = 8}},
+                        0, data);
+               return std::string(data.begin(), data.end());
+             }(),
+             .result = ExtractorResult{
+                 .manifest_store = "test_manifest_store",
+                 .asset_byte_info = {.manifest_store_box_location = {
+                                         .offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "ValidSingleValueOffset",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(31, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 31) Offset Data
-                   WriteUint32({0x12345678}, data);
-                   // [31, 73) IFD
-                   WriteIfd(
-                       {
-                           {.tag = 0x0111, .type = 4, .count = 1, .value = 27},
-                           {.tag = 0x0115, .type = 4, .count = 1, .value = 4},
-                           {.tag = 0x0117, .type = 4, .count = 1, .value = 4},
-                       },
-                       73, data);
-                   // [73, 91) IFD
-                   WriteIfd({{.tag = kTiffTagC2pa,
-                              .type = kTiffTypeUndefined,
-                              .count = 19,
-                              .value = 8}},
-                            0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
-             .result = ExtractorResult{.manifest_store = "test_manifest_store",
-                                       .asset_byte_info =
-                                           {.manifest_store_box_location =
-                                                {.offset = 8, .length = 19}}},
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(31, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 31) Offset Data
+               WriteUint32({0x12345678}, data);
+               // [31, 73) IFD
+               WriteIfd(
+                   {
+                       {.tag = 0x0111, .type = 4, .count = 1, .value = 27},
+                       {.tag = 0x0115, .type = 4, .count = 1, .value = 4},
+                       {.tag = 0x0117, .type = 4, .count = 1, .value = 4},
+                   },
+                   73, data);
+               // [73, 91) IFD
+               WriteIfd({{.tag = kTiffTagC2pa,
+                          .type = kTiffTypeUndefined,
+                          .count = 19,
+                          .value = 8}},
+                        0, data);
+               return std::string(data.begin(), data.end());
+             }(),
+             .result = ExtractorResult{
+                 .manifest_store = "test_manifest_store",
+                 .asset_byte_info = {.manifest_store_box_location = {
+                                         .offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "ValidSingleValueOffsetWithExtraData",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(31, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 31) Offset Data
-                   WriteUint32({0x12345678}, data);
-                   // [31, 73) IFD
-                   WriteIfd(
-                       {
-                           {.tag = 0x0111, .type = 4, .count = 1, .value = 27},
-                           {.tag = 0x0115, .type = 4, .count = 1, .value = 4},
-                           {.tag = 0x0117, .type = 4, .count = 1, .value = 4},
-                       },
-                       73, data);
-                   // [73, 91) IFD
-                   WriteIfd({{.tag = kTiffTagC2pa,
-                              .type = kTiffTypeUndefined,
-                              .count = 19,
-                              .value = 8}},
-                            0, data);
-                   // [91, 101) Extra Data (not part of the IFD)
-                   return std::string(data.begin(), data.end()) + "extra_data";
-                 }(),
-             .result = ExtractorResult{.manifest_store = "test_manifest_store",
-                                       .asset_byte_info =
-                                           {.manifest_store_box_location =
-                                                {.offset = 8, .length = 19}}},
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(31, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 31) Offset Data
+               WriteUint32({0x12345678}, data);
+               // [31, 73) IFD
+               WriteIfd(
+                   {
+                       {.tag = 0x0111, .type = 4, .count = 1, .value = 27},
+                       {.tag = 0x0115, .type = 4, .count = 1, .value = 4},
+                       {.tag = 0x0117, .type = 4, .count = 1, .value = 4},
+                   },
+                   73, data);
+               // [73, 91) IFD
+               WriteIfd({{.tag = kTiffTagC2pa,
+                          .type = kTiffTypeUndefined,
+                          .count = 19,
+                          .value = 8}},
+                        0, data);
+               // [91, 101) Extra Data (not part of the IFD)
+               return std::string(data.begin(), data.end()) + "extra_data";
+             }(),
+             .result = ExtractorResult{
+                 .manifest_store = "test_manifest_store",
+                 .asset_byte_info = {.manifest_store_box_location = {
+                                         .offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "ValidSingleSubIfd",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(45, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 45) Sub IFD
-                   WriteIfd({{.tag = 0x1234,
-                              .type = 4,
-                              .count = 1,
-                              .value = 0x12345678}},
-                            0, data);
-                   // [45, 63) IFD
-                   WriteIfd(
-                       {{.tag = 0x014a, .type = 4, .count = 1, .value = 27}},
-                       63, data);
-                   // [63, 81) IFD
-                   WriteIfd({{.tag = kTiffTagC2pa,
-                              .type = kTiffTypeUndefined,
-                              .count = 19,
-                              .value = 8}},
-                            0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
-             .result = ExtractorResult{.manifest_store = "test_manifest_store",
-                                       .asset_byte_info =
-                                           {.manifest_store_box_location =
-                                                {.offset = 8, .length = 19}}},
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(45, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 45) Sub IFD
+               WriteIfd({{.tag = 0x1234,
+                          .type = 4,
+                          .count = 1,
+                          .value = 0x12345678}},
+                        0, data);
+               // [45, 63) IFD
+               WriteIfd({{.tag = 0x014a, .type = 4, .count = 1, .value = 27}},
+                        63, data);
+               // [63, 81) IFD
+               WriteIfd({{.tag = kTiffTagC2pa,
+                          .type = kTiffTypeUndefined,
+                          .count = 19,
+                          .value = 8}},
+                        0, data);
+               return std::string(data.begin(), data.end());
+             }(),
+             .result = ExtractorResult{
+                 .manifest_store = "test_manifest_store",
+                 .asset_byte_info = {.manifest_store_box_location = {
+                                         .offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "ValidTwoLayerSubIfd",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(63, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 45) Child Sub IFD
-                   WriteIfd({{.tag = 0x1234,
-                              .type = 4,
-                              .count = 1,
-                              .value = 0x12345678}},
-                            0, data);
-                   // [45, 63) Parent Sub IFD
-                   WriteIfd(
-                       {{.tag = 0x014a, .type = 4, .count = 1, .value = 27}}, 0,
-                       data);
-                   // [63, 81) First Base IFD
-                   WriteIfd(
-                       {{.tag = 0x014a, .type = 4, .count = 1, .value = 45}},
-                       81, data);
-                   // [81, 99) Second Base IFD
-                   WriteIfd({{.tag = kTiffTagC2pa,
-                              .type = kTiffTypeUndefined,
-                              .count = 19,
-                              .value = 8}},
-                            0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
-             .result = ExtractorResult{.manifest_store = "test_manifest_store",
-                                       .asset_byte_info =
-                                           {.manifest_store_box_location =
-                                                {.offset = 8, .length = 19}}},
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(63, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 45) Child Sub IFD
+               WriteIfd({{.tag = 0x1234,
+                          .type = 4,
+                          .count = 1,
+                          .value = 0x12345678}},
+                        0, data);
+               // [45, 63) Parent Sub IFD
+               WriteIfd({{.tag = 0x014a, .type = 4, .count = 1, .value = 27}},
+                        0, data);
+               // [63, 81) First Base IFD
+               WriteIfd({{.tag = 0x014a, .type = 4, .count = 1, .value = 45}},
+                        81, data);
+               // [81, 99) Second Base IFD
+               WriteIfd({{.tag = kTiffTagC2pa,
+                          .type = kTiffTypeUndefined,
+                          .count = 19,
+                          .value = 8}},
+                        0, data);
+               return std::string(data.begin(), data.end());
+             }(),
+             .result = ExtractorResult{
+                 .manifest_store = "test_manifest_store",
+                 .asset_byte_info = {.manifest_store_box_location = {
+                                         .offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "ValidSubWithChainedIfd",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(63, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 45) Second Sub IFD
-                   WriteIfd({{.tag = 0x1234,
-                              .type = 4,
-                              .count = 1,
-                              .value = 0x12345678}},
-                            0, data);
-                   // [45, 63) First Sub IFD
-                   WriteIfd({{.tag = 0x1234,
-                              .type = 4,
-                              .count = 1,
-                              .value = 0x12345678}},
-                            27, data);
-                   // [63, 81) First Base IFD
-                   WriteIfd(
-                       {{.tag = 0x014a, .type = 4, .count = 1, .value = 45}},
-                       81, data);
-                   // [81, 99) Second Base IFD
-                   WriteIfd({{.tag = kTiffTagC2pa,
-                              .type = kTiffTypeUndefined,
-                              .count = 19,
-                              .value = 8}},
-                            0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
-             .result = ExtractorResult{.manifest_store = "test_manifest_store",
-                                       .asset_byte_info =
-                                           {.manifest_store_box_location =
-                                                {.offset = 8, .length = 19}}},
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(63, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 45) Second Sub IFD
+               WriteIfd({{.tag = 0x1234,
+                          .type = 4,
+                          .count = 1,
+                          .value = 0x12345678}},
+                        0, data);
+               // [45, 63) First Sub IFD
+               WriteIfd({{.tag = 0x1234,
+                          .type = 4,
+                          .count = 1,
+                          .value = 0x12345678}},
+                        27, data);
+               // [63, 81) First Base IFD
+               WriteIfd({{.tag = 0x014a, .type = 4, .count = 1, .value = 45}},
+                        81, data);
+               // [81, 99) Second Base IFD
+               WriteIfd({{.tag = kTiffTagC2pa,
+                          .type = kTiffTypeUndefined,
+                          .count = 19,
+                          .value = 8}},
+                        0, data);
+               return std::string(data.begin(), data.end());
+             }(),
+             .result = ExtractorResult{
+                 .manifest_store = "test_manifest_store",
+                 .asset_byte_info = {.manifest_store_box_location = {
+                                         .offset = 8, .length = 19}}},
          },
          TestCase{
              // This is technically not a valid TIFF file, as there is no other
              // data, but it abides by the C2PA spec.
              .name = "SingleIfdOnlyC2paEntry",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(27, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 45) IFD
-                   WriteIfd({{.tag = kTiffTagC2pa,
-                              .type = kTiffTypeUndefined,
-                              .count = 19,
-                              .value = 8}},
-                            0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
-             .result = ExtractorResult{.manifest_store = "test_manifest_store",
-                                       .asset_byte_info =
-                                           {.manifest_store_box_location =
-                                                {.offset = 8, .length = 19}}},
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(27, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 45) IFD
+               WriteIfd({{.tag = kTiffTagC2pa,
+                          .type = kTiffTypeUndefined,
+                          .count = 19,
+                          .value = 8}},
+                        0, data);
+               return std::string(data.begin(), data.end());
+             }(),
+             .result = ExtractorResult{
+                 .manifest_store = "test_manifest_store",
+                 .asset_byte_info = {.manifest_store_box_location = {
+                                         .offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "SingleIfdC2paEntryBeforeOtherEntry",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(27, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 45) IFD
-                   WriteIfd(
-                       {{.tag = kTiffTagC2pa,
-                         .type = kTiffTypeUndefined,
-                         .count = 19,
-                         .value = 8},
-                        {.tag = 0x1234, .type = 1, .count = 1, .value = 8}},
-                       0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
-             .result = ExtractorResult{.manifest_store = "test_manifest_store",
-                                       .asset_byte_info =
-                                           {.manifest_store_box_location =
-                                                {.offset = 8, .length = 19}}},
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(27, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 45) IFD
+               WriteIfd({{.tag = kTiffTagC2pa,
+                          .type = kTiffTypeUndefined,
+                          .count = 19,
+                          .value = 8},
+                         {.tag = 0x1234, .type = 1, .count = 1, .value = 8}},
+                        0, data);
+               return std::string(data.begin(), data.end());
+             }(),
+             .result = ExtractorResult{
+                 .manifest_store = "test_manifest_store",
+                 .asset_byte_info = {.manifest_store_box_location = {
+                                         .offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "SingleIfdC2paEntryAfterOtherEntry",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(27, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 45) IFD
-                   WriteIfd({{.tag = 0x1234, .type = 1, .count = 1, .value = 8},
-                             {.tag = kTiffTagC2pa,
-                              .type = kTiffTypeUndefined,
-                              .count = 19,
-                              .value = 8}},
-                            0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
-             .result = ExtractorResult{.manifest_store = "test_manifest_store",
-                                       .asset_byte_info =
-                                           {.manifest_store_box_location =
-                                                {.offset = 8, .length = 19}}},
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(27, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 45) IFD
+               WriteIfd({{.tag = 0x1234, .type = 1, .count = 1, .value = 8},
+                         {.tag = kTiffTagC2pa,
+                          .type = kTiffTypeUndefined,
+                          .count = 19,
+                          .value = 8}},
+                        0, data);
+               return std::string(data.begin(), data.end());
+             }(),
+             .result = ExtractorResult{
+                 .manifest_store = "test_manifest_store",
+                 .asset_byte_info = {.manifest_store_box_location = {
+                                         .offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "MultipleIfdC2paInFirstIfd",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(27, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 45) IFD
-                   WriteIfd({{.tag = kTiffTagC2pa,
-                              .type = kTiffTypeUndefined,
-                              .count = 19,
-                              .value = 8}},
-                            45, data);
-                   // [45, 81) Second IFD
-                   WriteIfd(
-                       {{.tag = 0x1234, .type = 1, .count = 1, .value = 8}}, 0,
-                       data);
-                   return std::string(data.begin(), data.end());
-                 }(),
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(27, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 45) IFD
+               WriteIfd({{.tag = kTiffTagC2pa,
+                          .type = kTiffTypeUndefined,
+                          .count = 19,
+                          .value = 8}},
+                        45, data);
+               // [45, 81) Second IFD
+               WriteIfd({{.tag = 0x1234, .type = 1, .count = 1, .value = 8}}, 0,
+                        data);
+               return std::string(data.begin(), data.end());
+             }(),
              .result =
                  absl::NotFoundError("Manifest Store must be in the last IFD"),
          },
          TestCase{
              .name = "MultipleIfdC2paInSecondIfd",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(27, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 45) IFD
-                   WriteIfd(
-                       {{.tag = 0x1234, .type = 1, .count = 1, .value = 8}}, 45,
-                       data);
-                   // [45, 81) Second IFD
-                   WriteIfd({{.tag = 0x1234, .type = 1, .count = 1, .value = 8},
-                             {.tag = kTiffTagC2pa,
-                              .type = kTiffTypeUndefined,
-                              .count = 19,
-                              .value = 8}},
-                            0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(27, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 45) IFD
+               WriteIfd({{.tag = 0x1234, .type = 1, .count = 1, .value = 8}},
+                        45, data);
+               // [45, 81) Second IFD
+               WriteIfd({{.tag = 0x1234, .type = 1, .count = 1, .value = 8},
+                         {.tag = kTiffTagC2pa,
+                          .type = kTiffTypeUndefined,
+                          .count = 19,
+                          .value = 8}},
+                        0, data);
+               return std::string(data.begin(), data.end());
+             }(),
              .result = absl::NotFoundError(
                  "Manifest Store must be the only entry in the IFD"),
          },
          TestCase{
              .name = "UnknownIfdEntryType",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(27, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 45) IFD
-                   WriteIfd({{.tag = 0x1234,
-                              .type = 0x1234,
-                              .count = 1,
-                              .value = 8}},
-                            45, data);
-                   // [45, 81) IFD
-                   WriteIfd({{.tag = kTiffTagC2pa,
-                              .type = kTiffTypeUndefined,
-                              .count = 19,
-                              .value = 8}},
-                            0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
-             .result = ExtractorResult{.manifest_store = "test_manifest_store",
-                                       .asset_byte_info =
-                                           {.manifest_store_box_location =
-                                                {.offset = 8, .length = 19}}},
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(27, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 45) IFD
+               WriteIfd(
+                   {{.tag = 0x1234, .type = 0x1234, .count = 1, .value = 8}},
+                   45, data);
+               // [45, 81) IFD
+               WriteIfd({{.tag = kTiffTagC2pa,
+                          .type = kTiffTypeUndefined,
+                          .count = 19,
+                          .value = 8}},
+                        0, data);
+               return std::string(data.begin(), data.end());
+             }(),
+             .result = ExtractorResult{
+                 .manifest_store = "test_manifest_store",
+                 .asset_byte_info = {.manifest_store_box_location = {
+                                         .offset = 8, .length = 19}}},
          },
          TestCase{
              .name = "MultipleIfdC2paInBoth",
-             .contents =
-                 []() {
-                   std::vector<uint8_t> data = {};
-                   // [0, 8) Tiff Header
-                   WriteTiffHeader(49, data);
-                   // [8, 27) Manifest Store
-                   WriteString("test_manifest_store", data);
-                   // [27, 49) Manifest Store
-                   WriteString("another_manifest_store", data);
-                   // [49, 67) IFD
-                   WriteIfd({{.tag = kTiffTagC2pa,
-                              .type = kTiffTypeUndefined,
-                              .count = 19,
-                              .value = 8}},
-                            67, data);
-                   // [67, 85) IFD
-                   WriteIfd({{.tag = kTiffTagC2pa,
-                              .type = kTiffTypeUndefined,
-                              .count = 19,
-                              .value = 8}},
-                            0, data);
-                   return std::string(data.begin(), data.end());
-                 }(),
+             .contents = []() {
+               std::vector<uint8_t> data = {};
+               // [0, 8) Tiff Header
+               WriteTiffHeader(49, data);
+               // [8, 27) Manifest Store
+               WriteString("test_manifest_store", data);
+               // [27, 49) Manifest Store
+               WriteString("another_manifest_store", data);
+               // [49, 67) IFD
+               WriteIfd({{.tag = kTiffTagC2pa,
+                          .type = kTiffTypeUndefined,
+                          .count = 19,
+                          .value = 8}},
+                        67, data);
+               // [67, 85) IFD
+               WriteIfd({{.tag = kTiffTagC2pa,
+                          .type = kTiffTypeUndefined,
+                          .count = 19,
+                          .value = 8}},
+                        0, data);
+               return std::string(data.begin(), data.end());
+             }(),
              .result =
                  absl::NotFoundError("Manifest Store must be in the last IFD"),
          },
@@ -633,11 +606,10 @@ INSTANTIATE_TEST_SUITE_P(
                  "\374\000\230\300\300\300\300\300\300\300\300\300\300\300\300"
                  "\300\300\300\2304\000\000\000",
                  487),
-             .result =
-                 ExtractorResult{
-                     .manifest_store = std::string("\xF2\x01\x00\x00", 4),
-                     .asset_byte_info = {.manifest_store_box_location =
-                                             {.offset = 111, .length = 4}}},
+             .result = ExtractorResult{
+                 .manifest_store = std::string("\xF2\x01\x00\x00", 4),
+                 .asset_byte_info = {.manifest_store_box_location = {
+                                         .offset = 111, .length = 4}}},
          }}),
     [](const testing::TestParamInfo<ExtractorTest::ParamType>& info) {
       return info.param.name;

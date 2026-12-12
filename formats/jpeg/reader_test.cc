@@ -43,7 +43,7 @@ using ::testing::SizeIs;
 class MarkerTest : public testing::TestWithParam<uint16_t> {};
 
 INSTANTIATE_TEST_SUITE_P(MarkerBasedTests, MarkerTest,
-                         ::testing::Range(uint16_t{0xff00}, uint16_t{0xffff}),
+                         ::testing::Range(uint16_t{0xff01}, uint16_t{0xffff}),
                          [](const testing::TestParamInfo<uint16_t>& marker) {
                            return absl::StrFormat("%04x", marker.param);
                          });
@@ -320,6 +320,24 @@ TEST(ReaderTest, MalformedSegmentSize) {
                                       }),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("Invalid JPEG segment size: 0")));
+}
+
+TEST(ReaderTest, RejectsZeroSecondByteAtMarkerPosition) {
+  // SOI, then 0xff00 where a marker is expected, followed by bytes that would
+  // read as a 4-byte segment length and payload, then EOI.
+  std::string data("\xff\xd8\xff\x00\x00\x04\x01\x02\xff\xd9", 10);
+  riegeli::StringReader<> input(data);
+  std::vector<JpegSegment> segments;
+  EXPECT_THAT(IterateOverJpegSegments(input,
+                                      [&segments](const JpegSegment& chunk) {
+                                        segments.push_back(chunk);
+                                        return true;
+                                      }),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Invalid JPEG marker: 65280")));
+  // Only SOI is reported before the error.
+  ASSERT_THAT(segments, SizeIs(1));
+  EXPECT_EQ(segments[0].marker_label, "SOI");
 }
 
 TEST(ReaderTest, App11SegmentShortLengthDesynchronization) {

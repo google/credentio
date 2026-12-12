@@ -1130,8 +1130,7 @@ TEST_F(ManifestGraphTest, RedactedAssertionsProvidedToAssertionValidator) {
                 redacted_assertion_paths,
                 // Note that the assertion redacted by claim3 does not appear
                 // here, because we haven't reached claim3 yet in the DFS
-                // when we process claim1. See discussion in
-                // https://github.com/c2pa-org/specs-core/issues/1540.
+                // when we process claim1.
                 UnorderedElementsAre(
                     "/c2pa/urn:c2pa:1/claim1_assertion_redacted_by_claim4",
                     "/c2pa/urn:c2pa:1/claim1_assertion_redacted_by_claim2"));

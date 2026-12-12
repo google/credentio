@@ -97,19 +97,17 @@ absl::StatusOr<ContentBox> ParseContentBox(const IntermediateBox& unwrapped_box,
     case kCborBoxType:
       return ContentBox{
           .raw_bytes = unwrapped_box.serialized,
-          .payload =
-              CborBox{
-                  .payload = unwrapped_box.payload,
-              },
+          .payload = CborBox{
+              .payload = unwrapped_box.payload,
+          },
       };
     case kSuperBoxType: {
       if (recursion_limit == 0) {
         return ContentBox{
             .raw_bytes = unwrapped_box.serialized,
-            .payload =
-                SerializedSuperbox{
-                    .serialized = unwrapped_box.serialized,
-                },
+            .payload = SerializedSuperbox{
+                .serialized = unwrapped_box.serialized,
+            },
         };
       } else {
         ABSL_ASSIGN_OR_RETURN(
@@ -153,11 +151,10 @@ absl::StatusOr<ContentBox> ParseContentBox(const IntermediateBox& unwrapped_box,
     default:
       return ContentBox{
           .raw_bytes = unwrapped_box.serialized,
-          .payload =
-              UnknownBox{
-                  .type = unwrapped_box.type,
-                  .payload = unwrapped_box.payload,
-              },
+          .payload = UnknownBox{
+              .type = unwrapped_box.type,
+              .payload = unwrapped_box.payload,
+          },
       };
   }
 }

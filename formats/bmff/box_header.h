@@ -24,6 +24,7 @@
 #include "absl/base/no_destructor.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/string_view.h"
@@ -98,6 +99,11 @@ inline bool IsBmffFullBox(absl::string_view type);
 using BmffBoxProcessor =
     absl::FunctionRef<absl::StatusOr<bool>(const BmffBoxHeader&)>;
 
+// The function signature for finalizing a BMFF container box after all of its
+// sub-boxes have been processed.
+using BmffBoxPostProcessor =
+    absl::FunctionRef<absl::Status(const BmffBoxHeader&)>;
+
 // Iterates over all BMFF boxes in the given reader starting from its current
 // position, including sub-boxes in a depth-first traversal, calling the given
 // `processor` function for each box. Supports streaming readers that do not
@@ -123,6 +129,18 @@ using BmffBoxProcessor =
 //   current box before proceeding to the next sibling box.
 absl::Status IterateOverBmffBoxes(riegeli::Reader& reader,
                                   BmffBoxProcessor processor);
+
+// Same as above, but also invokes `post_container_processor` for each
+// container box after its sub-boxes have been processed and before the reader
+// is advanced to the end of the container box (`box.start + box.box_size`).
+//
+// `post_container_processor` is not invoked if `processor` (for the container
+// or any descendant) returns `false` or an error, if the container is
+// truncated before its sub-boxes finish, or if `processor` skips sub-box
+// iteration by seeking `reader` to `box.start + box.box_size`.
+absl::Status IterateOverBmffBoxes(
+    riegeli::Reader& reader, BmffBoxProcessor processor,
+    BmffBoxPostProcessor post_container_processor);
 
 // Reads all BMFF box headers from the given input, including sub-boxes.
 absl::StatusOr<std::vector<BmffBoxHeader>> ReadBmffBoxHeaders(

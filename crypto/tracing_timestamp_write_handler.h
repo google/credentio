@@ -46,11 +46,11 @@ class TracingTimestampWriteHandler : public TimestampWriteHandler {
                            cb) const override {
     auto tracer = credentio_tracing::GetTracer(
         credentio_tracing::kTracerTimestampWriteHandler, options.async_context);
-    auto span = tracer->StartSpan(credentio_tracing::kSpanCreateTimestamp);
-    credentio_tracing::ScopedSpan scoped_span(span.get());
-    auto wrapped_cb = [span = std::move(span), cb = std::move(cb)](
+    credentio_tracing::ScopedSpan scoped_span(
+        tracer->StartSpan(credentio_tracing::kSpanCreateTimestamp));
+    auto wrapped_cb = [span = scoped_span.Release(), cb = std::move(cb)](
                           absl::StatusOr<std::string> result) mutable {
-      span->EndWithStatus(result.status());
+      span.EndWithStatus(result.status());
       std::move(cb)(std::move(result));
     };
     delegate_.CreateTimestamp(hash_algorithm, std::move(hashed_message),

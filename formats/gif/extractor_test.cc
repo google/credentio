@@ -75,62 +75,54 @@ INSTANTIATE_TEST_SUITE_P(
     testing::ValuesIn({
         TestCase{
             .name = "Valid",
-            .contents =
-                []() {
-                  TestGifBuilder builder;
-                  builder.AddGifHeader();
-                  builder.AddLogicalDescriptor(/*has_color_table=*/false);
-                  builder.AddBlock(kGifExtensionIntroducer,
-                                   kGifExtensionApplication,
-                                   std::string(kGifC2paIdentifier) + "___",
-                                   "manifest_store");
-                  return builder.GetAsset();
-                }(),
-            .result =
-                ExtractorResult{
-                    .manifest_store = "manifest_store",
-                    .asset_byte_info =
-                        {
-                            .manifest_store_box_location =
-                                ByteRange{.offset = 13, .length = 30},
-                            .boxes = {AssetBox{.identifier = "GIF89a",
-                                               .byte_range = {.offset = 0,
-                                                              .length = 6}},
-                                      AssetBox{.identifier = "LSD",
-                                               .byte_range = {.offset = 6,
-                                                              .length = 7}},
-                                      AssetBox{.identifier = "C2PA",
-                                               .byte_range = {.offset = 13,
-                                                              .length = 30}}},
-                        },
+            .contents = []() {
+              TestGifBuilder builder;
+              builder.AddGifHeader();
+              builder.AddLogicalDescriptor(/*has_color_table=*/false);
+              builder.AddBlock(
+                  kGifExtensionIntroducer, kGifExtensionApplication,
+                  std::string(kGifC2paIdentifier) + "___", "manifest_store");
+              return builder.GetAsset();
+            }(),
+            .result = ExtractorResult{
+                .manifest_store = "manifest_store",
+                .asset_byte_info = {
+                    .manifest_store_box_location = ByteRange{.offset = 13,
+                                                             .length = 30},
+                    .boxes = {
+                        AssetBox{.identifier = "GIF89a",
+                                 .byte_range = {.offset = 0, .length = 6}},
+                        AssetBox{.identifier = "LSD",
+                                 .byte_range = {.offset = 6, .length = 7}},
+                        AssetBox{.identifier = "C2PA",
+                                 .byte_range = {.offset = 13, .length = 30}}},
                 },
+            },
         },
         TestCase{
             .name = "NoC2pa",
-            .contents =
-                []() {
-                  TestGifBuilder builder;
-                  builder.AddGifHeader();
-                  builder.AddLogicalDescriptor(/*has_color_table=*/false);
-                  return builder.GetAsset();
-                }(),
+            .contents = []() {
+              TestGifBuilder builder;
+              builder.AddGifHeader();
+              builder.AddLogicalDescriptor(/*has_color_table=*/false);
+              return builder.GetAsset();
+            }(),
             .result = absl::NotFoundError("No manifest store found"),
         },
         TestCase{
             .name = "MultipleC2pa",
-            .contents =
-                []() {
-                  TestGifBuilder builder;
-                  builder.AddGifHeader();
-                  builder.AddLogicalDescriptor(/*has_color_table=*/false);
-                  builder.AddBlock(
-                      kGifExtensionIntroducer, kGifExtensionApplication,
-                      std::string(kGifC2paIdentifier) + "___", "first_store");
-                  builder.AddBlock(
-                      kGifExtensionIntroducer, kGifExtensionApplication,
-                      std::string(kGifC2paIdentifier) + "___", "second_store");
-                  return builder.GetAsset();
-                }(),
+            .contents = []() {
+              TestGifBuilder builder;
+              builder.AddGifHeader();
+              builder.AddLogicalDescriptor(/*has_color_table=*/false);
+              builder.AddBlock(
+                  kGifExtensionIntroducer, kGifExtensionApplication,
+                  std::string(kGifC2paIdentifier) + "___", "first_store");
+              builder.AddBlock(
+                  kGifExtensionIntroducer, kGifExtensionApplication,
+                  std::string(kGifC2paIdentifier) + "___", "second_store");
+              return builder.GetAsset();
+            }(),
             .result = absl::NotFoundError("Multiple manifest stores found"),
         },
     }),
