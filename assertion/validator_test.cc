@@ -1447,7 +1447,7 @@ TEST_F(AssertionValidatorTest, InvalidStandardManifestMultipleHardBindings) {
       hash: "\x12\x58\x83\xc3\x35\x15\x4d\x90\xba\x35\x7c\x82\x32\x77\x54\xf3\x6e\x0d\xe0\x52\xb0\x90\x7c\x64\xc7\xaf\x27\x9e\xc5\x56\x61\xf8"
     }
     created_assertions {
-      url: "self#jumbf=c2pa.assertions/c2pa.hash.data"
+      url: "self#jumbf=c2pa.assertions/c2pa.hash.data__1"
       algorithm: "sha256"
       hash: "\x12\x58\x83\xc3\x35\x15\x4d\x90\xba\x35\x7c\x82\x32\x77\x54\xf3\x6e\x0d\xe0\x52\xb0\x90\x7c\x64\xc7\xaf\x27\x9e\xc5\x56\x61\xf8"
     }
@@ -1456,7 +1456,8 @@ TEST_F(AssertionValidatorTest, InvalidStandardManifestMultipleHardBindings) {
   jumbf::SuperBox assertion_store = CreateAssertionStoreBox({
       CreateAssertionBoxFromCbor("c2pa.actions.v2", actions_cbor),
       CreateAssertionBoxFromCbor("c2pa.hash.data", data_hash_assertion_cbor_),
-      CreateAssertionBoxFromCbor("c2pa.hash.data", data_hash_assertion_cbor_),
+      CreateAssertionBoxFromCbor("c2pa.hash.data__1",
+                                 data_hash_assertion_cbor_),
   });
   jumbf::SuperBox manifest_store = CreateManifestStore(
       {CreateStandardManifest(kManifestLabel1, {assertion_store})});
@@ -1482,7 +1483,7 @@ TEST_F(AssertionValidatorTest, InvalidStandardManifestMultipleHardBindings) {
                   PartiallyEqualsProto(ParseTextProtoOrDie<Assertion>(
                       R"pb(label: "c2pa.hash.data")pb")),
                   PartiallyEqualsProto(ParseTextProtoOrDie<Assertion>(
-                      R"pb(label: "c2pa.hash.data")pb"))));
+                      R"pb(label: "c2pa.hash.data__1")pb"))));
 }
 
 TEST_F(AssertionValidatorTest,
@@ -2905,6 +2906,96 @@ TEST_F(AssertionValidatorTest,
   EXPECT_THAT(t.GetFailures(),
               ContainsFailure(FailureStatusCode::kAssertionNotRedacted));
   EXPECT_THAT(manifest.assertions(), SizeIs(1));
+}
+
+TEST_F(AssertionValidatorTest, RedactedAssertionWithAmbiguousLabelFails) {
+  auto claim = ParseTextProtoOrDie<Claim>(R"pb(
+    created_assertions {
+      url: "self#jumbf=c2pa.assertions/c2pa.hash.data"
+      algorithm: "sha256"
+      hash: "\x12\x58\x83\xc3\x35\x15\x4d\x90\xba\x35\x7c\x82\x32\x77\x54\xf3\x6e\x0d\xe0\x52\xb0\x90\x7c\x64\xc7\xaf\x27\x9e\xc5\x56\x61\xf8"
+    }
+    created_assertions {
+      url: "self#jumbf=c2pa.assertions/c2pa.metadata"
+      algorithm: "sha256"
+      hash: "\x12\x58\x83\xc3\x35\x15\x4d\x90\xba\x35\x7c\x82\x32\x77\x54\xf3\x6e\x0d\xe0\x52\xb0\x90\x7c\x64\xc7\xaf\x27\x9e\xc5\x56\x61\xf8"
+    }
+  )pb");
+  // Two boxes share the label of the redacted assertion. Only the first one
+  // contains zero bytes.
+  jumbf::SuperBox assertion_store = CreateAssertionStoreBox({
+      CreateAssertionBoxFromCbor("c2pa.hash.data", data_hash_assertion_cbor_),
+      CreateAssertionBoxFromJson("c2pa.metadata", "\0\0\0"),
+      CreateAssertionBoxFromJson("c2pa.metadata", metadata_json_),
+  });
+  jumbf::SuperBox manifest_store = CreateManifestStore(
+      {CreateStandardManifest(kManifestLabel1, {assertion_store})});
+  jumbf::UriResolver uri_resolver =
+      jumbf::UriResolver::WithSingleRootChild(&manifest_store);
+  AssertionValidator validator;
+  TestValidationTracker t;
+  std::string redacted_assertion_path = absl::Substitute(
+      "/c2pa/$0/c2pa.assertions/c2pa.metadata", kManifestLabel1);
+
+  Manifest manifest;
+  manifest.set_label(kManifestLabel1);
+  *manifest.mutable_claim() = claim;
+  validator.ValidateClaimAssertions(
+      uri_resolver, /*redacted_assertion_paths=*/{redacted_assertion_path},
+      manifest, t.tracker());
+
+  EXPECT_THAT(t.GetFailures(),
+              ContainsFailure(FailureStatusCode::kAssertionNotRedacted));
+  EXPECT_THAT(manifest.assertions(), SizeIs(1));
+}
+
+TEST_F(AssertionValidatorTest, AssertionWithAmbiguousLabelIsMissing) {
+  jumbf::SuperBox data_hash =
+      CreateAssertionBoxFromCbor("c2pa.hash.data", data_hash_assertion_cbor_);
+  Claim claim;
+  AddCreatedAssertion(&claim, data_hash);
+  jumbf::SuperBox assertion_store =
+      CreateAssertionStoreBox({data_hash, data_hash});
+  jumbf::SuperBox manifest_store = CreateManifestStore(
+      {CreateStandardManifest(kManifestLabel1, {assertion_store})});
+  jumbf::UriResolver uri_resolver =
+      jumbf::UriResolver::WithSingleRootChild(&manifest_store);
+  AssertionValidator validator;
+  TestValidationTracker t;
+
+  Manifest manifest;
+  manifest.set_label(kManifestLabel1);
+  *manifest.mutable_claim() = claim;
+  validator.ValidateClaimAssertions(uri_resolver, {}, manifest, t.tracker());
+
+  EXPECT_THAT(t.GetFailures(),
+              ContainsFailure(FailureStatusCode::kAssertionMissing));
+  EXPECT_THAT(manifest.assertions(), IsEmpty());
+}
+
+TEST_F(AssertionValidatorTest, AssertionInManifestWithAmbiguousLabelIsMissing) {
+  jumbf::SuperBox data_hash =
+      CreateAssertionBoxFromCbor("c2pa.hash.data", data_hash_assertion_cbor_);
+  Claim claim;
+  AddCreatedAssertion(&claim, data_hash);
+  jumbf::SuperBox assertion_store = CreateAssertionStoreBox({data_hash});
+  // Two manifests in the manifest store share a label.
+  jumbf::SuperBox manifest_store = CreateManifestStore(
+      {CreateStandardManifest(kManifestLabel1, {assertion_store}),
+       CreateStandardManifest(kManifestLabel1, {assertion_store})});
+  jumbf::UriResolver uri_resolver =
+      jumbf::UriResolver::WithSingleRootChild(&manifest_store);
+  AssertionValidator validator;
+  TestValidationTracker t;
+
+  Manifest manifest;
+  manifest.set_label(kManifestLabel1);
+  *manifest.mutable_claim() = claim;
+  validator.ValidateClaimAssertions(uri_resolver, {}, manifest, t.tracker());
+
+  EXPECT_THAT(t.GetFailures(),
+              ContainsFailure(FailureStatusCode::kAssertionMissing));
+  EXPECT_THAT(manifest.assertions(), IsEmpty());
 }
 
 TEST_F(AssertionValidatorTest, MissingIconUriFails) {

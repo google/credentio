@@ -160,11 +160,11 @@ cc_library(
         "@abseil-cpp//absl/strings:string_view",
         "@abseil-cpp//absl/types:span",
         "@riegeli//riegeli/base:chain",
-        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:chain_reader",
         "@riegeli//riegeli/bytes:copy_all",
         "@riegeli//riegeli/bytes:pullable_reader",
         "@riegeli//riegeli/bytes:reader",
+        "@riegeli//riegeli/bytes:types",
         "@riegeli//riegeli/bytes:writer",
     ],
 )
@@ -184,11 +184,11 @@ cc_test(
         "@abseil-cpp//absl/strings:string_view",
         "@abseil-cpp//absl/types:span",
         "@googletest//:gtest_main",
-        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:copy_all",
         "@riegeli//riegeli/bytes:reader",
         "@riegeli//riegeli/bytes:string_reader",
         "@riegeli//riegeli/bytes:string_writer",
+        "@riegeli//riegeli/bytes:types",
     ],
 )
 

@@ -25,8 +25,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "constants/labels.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 #include "testing/test_string_utils.h"
 
 namespace credentio_testing {

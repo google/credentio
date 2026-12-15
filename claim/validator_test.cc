@@ -228,6 +228,49 @@ TEST(ValidateClaimTest, MultipleClaims) {
   EXPECT_THAT(result, Eq(std::nullopt));
 }
 
+TEST(ValidateClaimTest, MultipleClaimSignatureBoxes) {
+  auto manifest = CreateManifestBuilder();
+  MockCoseVerifier mock_cose_verifier;
+  EXPECT_CALL(mock_cose_verifier, Verify).Times(0);
+  ABSL_ASSERT_OK(manifest.AddChild(
+      CreateClaimBox({.signature = "self#jumbf=c2pa.signature"})));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimSignatureBox("some cbor")));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimSignatureBox("some other cbor")));
+  TestValidationTracker t;
+  ClaimValidatorImpl validator(&mock_cose_verifier);
+  auto result =
+      ValidateWithBuilder(validator, std::move(manifest), t.tracker());
+  EXPECT_THAT(t.GetFailures(),
+              ContainsFailure(FailureStatusCode::kClaimSignatureMissing));
+  EXPECT_THAT(t.GetFailures(), SizeIs(1));
+  EXPECT_THAT(t.GetSuccesses(), IsEmpty());
+  EXPECT_THAT(result, Eq(std::nullopt));
+}
+
+TEST(ValidateClaimTest, ClaimSignatureLabelSharedWithOtherBox) {
+  auto manifest = CreateManifestBuilder();
+  MockCoseVerifier mock_cose_verifier;
+  EXPECT_CALL(mock_cose_verifier, Verify).Times(0);
+  ABSL_ASSERT_OK(manifest.AddChild(
+      CreateClaimBox({.signature = "self#jumbf=c2pa.signature"})));
+  // Not a claim signature box, but it has the claim signature label.
+  SuperBoxBuilder other_box(
+      kAssertionStoreUuid,
+      jumbf::DescriptionBoxOptions{.label = absl::Cord(kClaimSignatureLabel)});
+  ABSL_ASSERT_OK(other_box.AddContent(jumbf::kCborBoxType, absl::Cord("foo")));
+  ABSL_ASSERT_OK(manifest.AddChild(std::move(other_box)));
+  ABSL_ASSERT_OK(manifest.AddChild(CreateClaimSignatureBox("some cbor")));
+  TestValidationTracker t;
+  ClaimValidatorImpl validator(&mock_cose_verifier);
+  auto result =
+      ValidateWithBuilder(validator, std::move(manifest), t.tracker());
+  EXPECT_THAT(t.GetFailures(),
+              ContainsFailure(FailureStatusCode::kClaimSignatureMissing));
+  EXPECT_THAT(t.GetFailures(), SizeIs(1));
+  EXPECT_THAT(t.GetSuccesses(), IsEmpty());
+  EXPECT_THAT(result, Eq(std::nullopt));
+}
+
 TEST(ValidateClaimTest, ClaimHasMultipleContents) {
   auto manifest = CreateManifestBuilder();
   auto claim_box =

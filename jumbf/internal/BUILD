@@ -31,8 +31,8 @@ cc_library(
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/strings:cord",
-        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:backward_writer",
+        "@riegeli//riegeli/bytes:types",
     ],
 )
 
@@ -108,8 +108,8 @@ cc_library(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/strings:string_view",
-        "@riegeli//riegeli/base:byte_fill",
         "@riegeli//riegeli/bytes:backward_writer",
+        "@riegeli//riegeli/bytes:byte_fill",
         "@riegeli//riegeli/endian:endian_reading",
         "@riegeli//riegeli/endian:endian_writing",
     ],

@@ -27,8 +27,8 @@
 #include "jumbf/constants.h"
 #include "jumbf/encode_params.h"
 #include "jumbf/internal/serialization_utils.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/backward_writer.h"
+#include "riegeli/bytes/types.h"
 #include "uuid/uuid.h"
 
 namespace jumbf {

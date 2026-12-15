@@ -41,22 +41,30 @@ absl::string_view GetLabel(const SuperBox& box) {
   return "";
 }
 
-// Returns the first child superbox with the given label, or error if not
-// found.
+// Returns the child superbox with the given label. Returns a not-found error if
+// there is no such child, and an invalid-argument error if the label is
+// ambiguous because more than one child superbox has it.
 absl::StatusOr<const SuperBox*> GetChild(const SuperBox* box,
                                          absl::string_view label) {
   if (label == "." || label == "..") {
     return absl::InvalidArgumentError("Unsupported path component");
   }
+  const SuperBox* match = nullptr;
   for (const ContentBox& content : box->contents) {
     if (std::holds_alternative<SuperBox>(content.payload)) {
       const SuperBox& child = std::get<SuperBox>(content.payload);
       if (GetLabel(child) == label) {
-        return &child;
+        if (match != nullptr) {
+          return absl::InvalidArgumentError("Ambiguous path component");
+        }
+        match = &child;
       }
     }
   }
-  return absl::NotFoundError("");
+  if (match == nullptr) {
+    return absl::NotFoundError("");
+  }
+  return match;
 }
 
 }  // namespace

@@ -22,11 +22,14 @@
 #include <type_traits>
 #include <utility>
 
+#include "absl/log/absl_check.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/escaping.h"
 #include "absl/strings/string_view.h"
+#include "bindings/input_hasher.h"
+#include "crypto/algorithms.h"
 #include "formats/asset_byte_info.h"
 #include "gmock/gmock.h"
 #include "google/protobuf/util/message_differencer.h"
@@ -40,9 +43,9 @@
 #include "proto/validation_result.pb.h"
 #include "proto/validation_status.pb.h"
 #include "riegeli/base/object.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/string_reader.h"
+#include "riegeli/bytes/types.h"
 #include "testing/proto_test_utils.h"
 #include "utils/dual_status_tracker.h"
 #include "utils/status_tracker.h"
@@ -95,10 +98,20 @@ class FailingReader : public riegeli::Reader {
   std::optional<riegeli::Position> SizeImpl() override { return 10; }
 };
 
+// Returns the SHA-256 digest of `data` in base64, the form of
+// `DataHashValidatorTestCase::hash`.
+std::string Base64Sha256(absl::string_view data) {
+  auto hasher = InputHasher::Create(HashAlgorithm::kSha256);
+  ABSL_CHECK_OK(hasher);
+  (*hasher)->Update(data);
+  return absl::Base64Escape((*hasher)->Digest());
+}
+
 struct DataHashValidatorTestCase {
   std::string test_name;
   std::string contents;
   DataHashAssertion data_hash_assertion;
+  // The hash to put in the assertion, in base64.
   std::optional<std::string> hash;
   AssetByteInfo asset_byte_info;
   ValidationStatusSet expected_validation_result;
@@ -152,7 +165,7 @@ TEST(DataHashHardBindingValidatorTest, NotDataHashAssertion) {
 }
 
 TEST(DataHashHardBindingValidatorTest, InvalidAlgorithm) {
-  auto input = riegeli::StringReader<std::string>("");
+  auto input = riegeli::StringReader<std::string>("a___bcd");
 
   auto partial_validation_result = std::make_unique<
       PartialValidationResultProto>(ParseTextProtoOrDie(R"pb(
@@ -160,14 +173,21 @@ TEST(DataHashHardBindingValidatorTest, InvalidAlgorithm) {
       label: "manifest_label"
       assertions {
         label: "data_hash_assertion"
-        data_hash { hash: "\x11\x22\x33" alg: "some algo" }
+        data_hash {
+          hash: "\x11\x22\x33"
+          alg: "some algo"
+          exclusions: { start: 1, length: 3 }
+        }
       }
     }
     hard_binding_uri: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
   )pb"));
   EXPECT_THAT(
       DataHashHardBindingValidator().Validate(
-          input, AssetByteInfo(), std::move(partial_validation_result)),
+          input,
+          AssetByteInfo{
+              .manifest_store_box_location = {.offset = 1, .length = 3}},
+          std::move(partial_validation_result)),
       IsOkAndHolds(Pointee(EqualsProtoIgnoringAssertions(R"pb(
         active_manifest {
           label: "manifest_label"
@@ -222,14 +242,21 @@ TEST(DataHashHardBindingValidatorTest, FailingReaderRecordsGeneralError) {
       label: "manifest_label"
       assertions {
         label: "data_hash_assertion"
-        data_hash { hash: "123" alg: "sha256" }
+        data_hash {
+          hash: "123"
+          alg: "sha256"
+          exclusions: { start: 1, length: 3 }
+        }
       }
     }
     hard_binding_uri: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
   )pb"));
   EXPECT_THAT(
       DataHashHardBindingValidator().Validate(
-          input, AssetByteInfo(), std::move(partial_validation_result)),
+          input,
+          AssetByteInfo{
+              .manifest_store_box_location = {.offset = 1, .length = 3}},
+          std::move(partial_validation_result)),
       IsOkAndHolds(Pointee(EqualsProtoIgnoringAssertions(R"pb(
         active_manifest {
           label: "manifest_label"
@@ -278,6 +305,49 @@ TEST(DataHashHardBindingValidatorTest, NoManifestStoreLocation) {
       EqualsProto(R"pb(
         failures {
           code: "assertion.dataHash.mismatch"
+          url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+        }
+        informationals {
+          code: "assertion.dataHash.additionalExclusionsPresent"
+          url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+        }
+      )pb"));
+}
+
+TEST(DataHashHardBindingValidatorTest, NoManifestStoreLocationAndNoExclusions) {
+  auto input = riegeli::StringReader<std::string>("abcd");
+
+  auto partial_validation_result = std::make_unique<
+      PartialValidationResultProto>(ParseTextProtoOrDie(R"pb(
+    active_manifest {
+      label: "manifest_label"
+      assertions {
+        label: "data_hash_assertion"
+        data_hash { alg: "sha256" }
+      }
+    }
+    hard_binding_uri: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+  )pb"));
+  absl::Base64Unescape(Base64Sha256("abcd"),
+                       partial_validation_result->mutable_active_manifest()
+                           ->mutable_assertions(0)
+                           ->mutable_data_hash()
+                           ->mutable_hash());
+  absl::StatusOr<std::unique_ptr<StatusTracker>> tracker =
+      DualStatusTracker::FromPartialValidationResult(
+          partial_validation_result.get());
+  ABSL_ASSERT_OK(tracker);
+  DataHashHardBindingValidator().Validate(
+      input, std::nullopt,
+      partial_validation_result->active_manifest().assertions(0).data_hash(),
+      partial_validation_result->hard_binding_uri(), **tracker,
+      /*assertion_in_ingredient_manifest=*/false);
+
+  EXPECT_THAT(
+      partial_validation_result->active_manifest().validation(),
+      EqualsProto(R"pb(
+        successes {
+          code: "assertion.dataHash.match"
           url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
         }
       )pb"));
@@ -331,6 +401,10 @@ TEST(DataHashHardBindingValidatorTest, TestTruncatedWindow) {
           code: "assertion.dataHash.match"
           url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
         }
+        informationals {
+          code: "assertion.dataHash.additionalExclusionsPresent"
+          url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+        }
       )pb"));
 }
 
@@ -372,6 +446,62 @@ TEST(DataHashHardBindingValidatorTest, NegativeOffsetAdjustment) {
       EqualsProto(R"pb(
         failures {
           code: "assertion.dataHash.malformed"
+          url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+        }
+      )pb"));
+}
+
+TEST(DataHashHardBindingValidatorTest,
+     IngredientManifestExclusionInsideManifestStoreBoxAdjustsOffset) {
+  // Asset has "-" + "a______" (manifest store box at [1, 8)) + "-bcd".
+  // The ingredient manifest excluded [0, 1) ('-'), [2, 5) ("___") inside the
+  // box, and [5, 6) ('-') when the asset was "-a___-bcd". Extending the
+  // manifest store exclusion to the end of the current box [2, 8) ("______")
+  // adjusts the third exclusion offset by +3 (from 5 to 8, '-'), leaving
+  // "abcd".
+  auto input = riegeli::StringReader<std::string>("-a______-bcd");
+  auto partial_validation_result = std::make_unique<
+      PartialValidationResultProto>(ParseTextProtoOrDie(R"pb(
+    active_manifest {
+      label: "manifest_label"
+      assertions {
+        label: "data_hash_assertion"
+        data_hash {
+          hash: "\x11\x22\x33"
+          alg: "sha256"
+          exclusions: { start: 0, length: 1 }
+          exclusions: { start: 2, length: 3 }
+          exclusions: { start: 5, length: 1 }
+        }
+      }
+    }
+    hard_binding_uri: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+  )pb"));
+  absl::Base64Unescape("iNQmb9TmM40TuEX88olXnSCciXgjuSF9o+Fhk28DFYk=",
+                       partial_validation_result->mutable_active_manifest()
+                           ->mutable_assertions(0)
+                           ->mutable_data_hash()
+                           ->mutable_hash());
+
+  absl::StatusOr<std::unique_ptr<StatusTracker>> tracker =
+      DualStatusTracker::FromPartialValidationResult(
+          partial_validation_result.get());
+  ABSL_ASSERT_OK(tracker);
+  DataHashHardBindingValidator().Validate(
+      input, /*manifest_store_box_location=*/{{.offset = 1, .length = 7}},
+      partial_validation_result->active_manifest().assertions(0).data_hash(),
+      partial_validation_result->hard_binding_uri(), **tracker,
+      /*assertion_in_ingredient_manifest=*/true);
+
+  EXPECT_THAT(
+      partial_validation_result->active_manifest().validation(),
+      EqualsProto(R"pb(
+        successes {
+          code: "assertion.dataHash.match"
+          url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+        }
+        informationals {
+          code: "assertion.dataHash.additionalExclusionsPresent"
           url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
         }
       )pb"));
@@ -425,13 +555,15 @@ INSTANTIATE_TEST_SUITE_P(
     testing::ValuesIn<DataHashValidatorTestCase>({
         {
             .test_name = "Sha256",
-            .contents = "abcd",
+            .contents = "a___bcd",
             .data_hash_assertion = ParseTextProtoOrDie(R"pb(
               hash: "\x11\x22\x33"
               alg: "sha256"
+              exclusions: { start: 1, length: 3 }
             )pb"),
             .hash = "iNQmb9TmM40TuEX88olXnSCciXgjuSF9o+Fhk28DFYk=",
-            .asset_byte_info = AssetByteInfo(),
+            .asset_byte_info = {
+                .manifest_store_box_location = {.offset = 1, .length = 3}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
               successes {
                 code: "assertion.dataHash.match"
@@ -441,14 +573,16 @@ INSTANTIATE_TEST_SUITE_P(
         },
         {
             .test_name = "Sha384",
-            .contents = "abcd",
+            .contents = "a___bcd",
             .data_hash_assertion = ParseTextProtoOrDie(R"pb(
               hash: "\x11\x22\x33"
               alg: "sha384"
+              exclusions: { start: 1, length: 3 }
             )pb"),
             .hash = "EWWzQG/"
                     "wtSo9JHIfeFRiyiJ2yfRUoRbCsrogFxp5BepaAmaC62WcTV8RXDY6o8eb",
-            .asset_byte_info = AssetByteInfo(),
+            .asset_byte_info = {
+                .manifest_store_box_location = {.offset = 1, .length = 3}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
               successes {
                 code: "assertion.dataHash.match"
@@ -458,14 +592,16 @@ INSTANTIATE_TEST_SUITE_P(
         },
         {
             .test_name = "Sha512",
-            .contents = "abcd",
+            .contents = "a___bcd",
             .data_hash_assertion = ParseTextProtoOrDie(R"pb(
               hash: "\x11\x22\x33"
               alg: "sha512"
+              exclusions: { start: 1, length: 3 }
             )pb"),
             .hash = "2AIvIGCtbv0perc9zFNVybIUBUsNF3ahNqZp0mp9OxT3OqDQ6/"
                     "8Z7jMzaPAWS2QZqW2knj5IF1Pn6Wtxa9zLbw==",
-            .asset_byte_info = AssetByteInfo(),
+            .asset_byte_info = {
+                .manifest_store_box_location = {.offset = 1, .length = 3}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
               successes {
                 code: "assertion.dataHash.match"
@@ -475,14 +611,15 @@ INSTANTIATE_TEST_SUITE_P(
         },
         {
             .test_name = "NoExclusionRange",
-            .contents = "",
+            .contents = "abcd",
             .data_hash_assertion = ParseTextProtoOrDie(R"pb(
               hash: "\x11\x22\x33"
               alg: "sha256"
               pad: "\x00\x00"
             )pb"),
-            .hash = std::nullopt,
-            .asset_byte_info = AssetByteInfo(),
+            .hash = Base64Sha256("abcd"),
+            .asset_byte_info = {
+                .manifest_store_box_location = {.offset = 1, .length = 2}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
               failures {
                 code: "assertion.dataHash.mismatch"
@@ -498,12 +635,134 @@ INSTANTIATE_TEST_SUITE_P(
               alg: "sha256",
               exclusions: { start: 1, length: 3 },
             )pb"),
-            .hash = "iNQmb9TmM40TuEX88olXnSCciXgjuSF9o+Fhk28DFYk=",
+            .hash = Base64Sha256("abcd"),
             .asset_byte_info = {
                 .manifest_store_box_location = {.offset = 1, .length = 3}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
               successes {
                 code: "assertion.dataHash.match"
+                url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+              }
+            )pb"),
+        },
+        {
+            .test_name = "ExcludesManifestStoreWithinBox",
+            .contents = "a___bcd",
+            .data_hash_assertion = ParseTextProtoOrDie(R"pb(
+              hash: "\x11\x22\x33",
+              alg: "sha256",
+              exclusions: { start: 1, length: 3 },
+            )pb"),
+            .hash = Base64Sha256("abcd"),
+            .asset_byte_info = {
+                .manifest_store_box_location = {.offset = 0, .length = 5}},
+            .expected_validation_result = ParseTextProtoOrDie(R"pb(
+              successes {
+                code: "assertion.dataHash.match"
+                url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+              }
+            )pb"),
+        },
+        {
+            .test_name = "ExclusionStartsBeforeManifestStoreBox",
+            .contents = "a___bcd",
+            .data_hash_assertion = ParseTextProtoOrDie(R"pb(
+              hash: "\x11\x22\x33",
+              alg: "sha256",
+              exclusions: { start: 1, length: 3 },
+            )pb"),
+            .hash = Base64Sha256("abcd"),
+            .asset_byte_info = {
+                .manifest_store_box_location = {.offset = 2, .length = 2}},
+            .expected_validation_result = ParseTextProtoOrDie(R"pb(
+              failures {
+                code: "assertion.dataHash.mismatch"
+                url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+              }
+            )pb"),
+        },
+        {
+            .test_name = "ExclusionEndsAfterManifestStoreBox",
+            .contents = "a___bcd",
+            .data_hash_assertion = ParseTextProtoOrDie(R"pb(
+              hash: "\x11\x22\x33",
+              alg: "sha256",
+              exclusions: { start: 1, length: 3 },
+            )pb"),
+            .hash = Base64Sha256("abcd"),
+            .asset_byte_info = {
+                .manifest_store_box_location = {.offset = 1, .length = 2}},
+            .expected_validation_result = ParseTextProtoOrDie(R"pb(
+              failures {
+                code: "assertion.dataHash.mismatch"
+                url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+              }
+            )pb"),
+        },
+        {
+            .test_name = "ExclusionOutsideManifestStoreBoxOnly",
+            .contents = "a___bcd",
+            .data_hash_assertion = ParseTextProtoOrDie(R"pb(
+              hash: "\x11\x22\x33",
+              alg: "sha256",
+              exclusions: { start: 1, length: 3 },
+            )pb"),
+            .hash = Base64Sha256("abcd"),
+            .asset_byte_info = {
+                .manifest_store_box_location = {.offset = 5, .length = 2}},
+            .expected_validation_result = ParseTextProtoOrDie(R"pb(
+              failures {
+                code: "assertion.dataHash.mismatch"
+                url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+              }
+            )pb"),
+        },
+        {
+            // The second exclusion covers the rest of the box and 'b' after it,
+            // leaving "acd".
+            .test_name = "AdditionalExclusionEndsAfterManifestStoreBox",
+            .contents = "a___bcd",
+            .data_hash_assertion = ParseTextProtoOrDie(R"pb(
+              hash: "\x11\x22\x33",
+              alg: "sha256",
+              exclusions: { start: 1, length: 1 },
+              exclusions: { start: 2, length: 3 },
+            )pb"),
+            .hash = Base64Sha256("acd"),
+            .asset_byte_info = {
+                .manifest_store_box_location = {.offset = 1, .length = 3}},
+            .expected_validation_result = ParseTextProtoOrDie(R"pb(
+              failures {
+                code: "assertion.dataHash.mismatch"
+                url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+              }
+              informationals {
+                code: "assertion.dataHash.additionalExclusionsPresent"
+                url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+              }
+            )pb"),
+        },
+        {
+            // The first exclusion covers '_' before the box and the start of
+            // the box, leaving "abcd".
+            .test_name = "AdditionalExclusionStartsBeforeManifestStoreBox",
+            .contents = "a___bcd",
+            .data_hash_assertion = ParseTextProtoOrDie(R"pb(
+              hash: "\x11\x22\x33",
+              alg: "sha256",
+              exclusions: { start: 1, length: 2 },
+              exclusions: { start: 3, length: 1 },
+            )pb"),
+            .hash = Base64Sha256("abcd"),
+            .asset_byte_info = {
+                .manifest_store_box_location = {.offset = 2, .length = 2}},
+            .expected_validation_result = ParseTextProtoOrDie(R"pb(
+              failures {
+                code: "assertion.dataHash.mismatch"
+                url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+              }
+              informationals {
+                code: "assertion.dataHash.additionalExclusionsPresent"
                 url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
               }
             )pb"),
@@ -519,7 +778,7 @@ INSTANTIATE_TEST_SUITE_P(
               exclusions: { start: 3, length: 6 }
               exclusions: { start: 10, length: 1 }
             )pb"),
-            .hash = "iNQmb9TmM40TuEX88olXnSCciXgjuSF9o+Fhk28DFYk=",
+            .hash = Base64Sha256("abcd"),
             .asset_byte_info = {
                 .manifest_store_box_location = {.offset = 3, .length = 6}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
@@ -578,8 +837,7 @@ INSTANTIATE_TEST_SUITE_P(
               hash: "\x11\x22\x33",
               alg: "sha256",
               pad: "\x00\x00",
-              exclusions: { start: 2, length: 6 }
-              exclusions: { start: 9, length: 5 }
+              exclusions: { start: 2, length: 10 }
             )pb"),
             .hash = std::nullopt,
             .asset_byte_info = {
@@ -622,9 +880,57 @@ INSTANTIATE_TEST_SUITE_P(
               exclusions: { start: 3, length: 1 }
               exclusions: { start: 4, length: 6 }
             )pb"),
-            .hash = "iNQmb9TmM40TuEX88olXnSCciXgjuSF9o+Fhk28DFYk=",
+            .hash = Base64Sha256("abcd"),
             .asset_byte_info = {
                 .manifest_store_box_location = {.offset = 4, .length = 6}},
+            .expected_validation_result = ParseTextProtoOrDie(R"pb(
+              successes {
+                code: "assertion.dataHash.match"
+                url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+              }
+              informationals {
+                code: "assertion.dataHash.additionalExclusionsPresent"
+                url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+              }
+            )pb"),
+        },
+        {
+            // The empty exclusion excludes nothing, leaving "abcd".
+            .test_name = "ZeroLengthExclusionAfterManifestStoreExclusion",
+            .contents = "a___bcd",
+            .data_hash_assertion = ParseTextProtoOrDie(R"pb(
+              hash: "\x11\x22\x33",
+              alg: "sha256",
+              exclusions: { start: 1, length: 3 },
+              exclusions: { start: 5, length: 0 },
+            )pb"),
+            .hash = Base64Sha256("abcd"),
+            .asset_byte_info = {
+                .manifest_store_box_location = {.offset = 1, .length = 3}},
+            .expected_validation_result = ParseTextProtoOrDie(R"pb(
+              successes {
+                code: "assertion.dataHash.match"
+                url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+              }
+              informationals {
+                code: "assertion.dataHash.additionalExclusionsPresent"
+                url: "self#jumbf=/c2pa/manifest_label/c2pa.assertions/data_hash_assertion"
+              }
+            )pb"),
+        },
+        {
+            // The exclusion after the empty one still applies, leaving "abcd".
+            .test_name = "ZeroLengthExclusionBeforeManifestStoreExclusion",
+            .contents = "a___bcd",
+            .data_hash_assertion = ParseTextProtoOrDie(R"pb(
+              hash: "\x11\x22\x33",
+              alg: "sha256",
+              exclusions: { start: 0, length: 0 },
+              exclusions: { start: 1, length: 3 },
+            )pb"),
+            .hash = Base64Sha256("abcd"),
+            .asset_byte_info = {
+                .manifest_store_box_location = {.offset = 1, .length = 3}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(
               successes {
                 code: "assertion.dataHash.match"
@@ -647,7 +953,7 @@ INSTANTIATE_TEST_SUITE_P(
               exclusions: { start: 2, length: 1 }
               exclusions: { start: 4, length: 6 }
             )pb"),
-            .hash = "iNQmb9TmM40TuEX88olXnSCciXgjuSF9o+Fhk28DFYk=",
+            .hash = Base64Sha256("abcd"),
             .asset_byte_info = {
                 .manifest_store_box_location = {.offset = 4, .length = 6}},
             .expected_validation_result = ParseTextProtoOrDie(R"pb(

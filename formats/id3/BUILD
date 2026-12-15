@@ -131,8 +131,8 @@ cc_library(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:string_view",
         "@abseil-cpp//absl/types:span",
-        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:reader",
+        "@riegeli//riegeli/bytes:types",
     ],
 )
 

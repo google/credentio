@@ -285,6 +285,30 @@ TEST(ResolvePathTest, DotPathComponentsNotSupported) {
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
+TEST(ResolvePathTest, AmbiguousLabelNotResolved) {
+  SuperBox root_box = MakeSuperBox(TestSuperBox{
+      .label = "label1",
+      .children = {
+          TestSuperBox{.label = "label2",
+                       .children = {TestSuperBox{.label = "label3"},
+                                    TestSuperBox{.label = "label3"},
+                                    TestSuperBox{.label = "label4"}}},
+          TestSuperBox{.label = "label5",
+                       .children = {TestSuperBox{.label = "label6"}}},
+          TestSuperBox{.label = "label5",
+                       .children = {TestSuperBox{.label = "label6"}}}}});
+
+  UriResolver resolver = UriResolver::WithSingleRootChild(&root_box);
+  EXPECT_THAT(resolver.ResolvePath("/label1/label2/label4"),
+              IsOkAndHolds(HasCborPayload("label4-payload")));
+  // The last path component matches two boxes.
+  EXPECT_THAT(resolver.ResolvePath("/label1/label2/label3"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  // An intermediate path component matches two boxes.
+  EXPECT_THAT(resolver.ResolvePath("/label1/label5/label6"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
 TEST(GetAbsolutePath, RelativePaths) {
   EXPECT_THAT(UriResolver::GetAbsolutePath("label3", "/label1/label2"),
               Eq("/label1/label2/label3"));

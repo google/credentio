@@ -33,11 +33,11 @@
 #include "absl/types/span.h"
 #include "async/async_context.h"
 #include "riegeli/base/chain.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/chain_reader.h"
 #include "riegeli/bytes/copy_all.h"
 #include "riegeli/bytes/pullable_reader.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 #include "tracing/labels.h"
 #include "tracing/scoped_span.h"
@@ -351,15 +351,7 @@ ByteInstructionReader::ByteInstructionReader(
     Fail(absl::InvalidArgumentError("Source does not have a size."));
     return;
   }
-  // Supports both newer Riegeli (`HintReadAll()`) and older Riegeli
-  // (`SetReadAllHint(true)`) pinned in MODULE.bazel.
-  [](auto& r) {
-    if constexpr (requires { r.HintReadAll(); }) {
-      r.HintReadAll();
-    } else {
-      r.SetReadAllHint(true);
-    }
-  }(*source_);
+  source_->HintReadAll();
 
   const uint64_t file_size = source_->Size().value_or(0);
   uint64_t source_pos = 0;

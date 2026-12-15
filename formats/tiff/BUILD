@@ -151,8 +151,8 @@ cc_library(
         "//utils:media_type_assessor",
         "@abseil-cpp//absl/strings:string_view",
         "@abseil-cpp//absl/types:span",
-        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:reader",
+        "@riegeli//riegeli/bytes:types",
         "@riegeli//riegeli/endian:endian_reading",
     ],
 )

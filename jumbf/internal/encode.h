@@ -41,8 +41,8 @@
 #include "absl/status/status.h"
 #include "absl/strings/cord.h"
 #include "jumbf/encode_params.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/backward_writer.h"
+#include "riegeli/bytes/types.h"
 #include "uuid/uuid.h"
 
 namespace jumbf {

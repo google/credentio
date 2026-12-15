@@ -223,6 +223,7 @@ std::optional<Claim> ClaimValidatorImpl::Validate(
   std::optional<const jumbf::SuperBox*> claim_box;
   std::string claim_box_label = "";
   std::optional<const jumbf::SuperBox*> claim_signature_box;
+  int claim_signature_label_count = 0;
 
   // Parse manifest boxes to find the claim and claim signature boxes.
   for (const auto& box : manifest.contents) {
@@ -233,6 +234,9 @@ std::optional<Claim> ClaimValidatorImpl::Validate(
     const auto& description = super_box.description;
     absl::string_view label = description.label.value_or("");
     Uuid uid = description.type_uuid;
+    if (label == kClaimSignatureLabel) {
+      ++claim_signature_label_count;
+    }
     if (IsLegacyClaimBox(label, uid)) {
       validation_tracker.RecordFailure(
           FailureStatusCode::kGoogleUnsupportedSpecVersion,
@@ -250,6 +254,18 @@ std::optional<Claim> ClaimValidatorImpl::Validate(
     } else if (label == kClaimSignatureLabel && uid == kClaimSignatureUuid) {
       claim_signature_box = &super_box;
     }
+  }
+
+  // The claim refers to its signature box by label. A label shared by more
+  // than one child box is ambiguous, and the reference is not resolved
+  // (https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_standard_uris),
+  // so no signature box is validated.
+  if (claim_signature_label_count > 1) {
+    validation_tracker.RecordFailure(
+        FailureStatusCode::kClaimSignatureMissing,
+        {.url = kClaimSignatureLabel,
+         .explanation = "Manifest has more than one claim signature box"});
+    return std::nullopt;
   }
 
   // Claim box should be present and it shall consist of a single CBOR content

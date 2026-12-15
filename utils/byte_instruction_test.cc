@@ -31,11 +31,11 @@
 #include "async/async_context.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/copy_all.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/string_reader.h"
 #include "riegeli/bytes/string_writer.h"
+#include "riegeli/bytes/types.h"
 #include "tracing/labels.h"
 #include "tracing/scoped_span.h"
 #include "tracing/test_tracing.h"
@@ -938,46 +938,20 @@ class UnsizableReader : public riegeli::StringReader<> {
   std::optional<riegeli::Position> SizeImpl() override { return std::nullopt; }
 };
 
-// Supports both newer Riegeli (`HintReadAllImpl()`) and older Riegeli
-// (`SetReadAllHintImpl(bool)`) pinned in MODULE.bazel.
-template <typename Base,
-          bool kHasHintReadAll = requires(Base& r) { r.HintReadAll(); }>
-class HintTrackingReaderImpl;
-
-template <typename Base>
-class HintTrackingReaderImpl<Base, true> : public Base {
+class HintTrackingReader : public riegeli::StringReader<std::string> {
  public:
-  using Base::Base;
+  using riegeli::StringReader<std::string>::StringReader;
   bool hinted_read_all() const { return hinted_read_all_; }
 
  protected:
   void HintReadAllImpl() override {
     hinted_read_all_ = true;
-    Base::HintReadAllImpl();
+    riegeli::StringReader<std::string>::HintReadAllImpl();
   }
 
  private:
   bool hinted_read_all_ = false;
 };
-
-template <typename Base>
-class HintTrackingReaderImpl<Base, false> : public Base {
- public:
-  using Base::Base;
-  bool hinted_read_all() const { return hinted_read_all_; }
-
- protected:
-  void SetReadAllHintImpl(bool read_all_hint) override {
-    hinted_read_all_ = read_all_hint;
-    Base::SetReadAllHintImpl(read_all_hint);
-  }
-
- private:
-  bool hinted_read_all_ = false;
-};
-
-using HintTrackingReader =
-    HintTrackingReaderImpl<riegeli::StringReader<std::string>>;
 
 TEST(ByteInstructionReaderTest, HintsReadAllOnSource) {
   HintTrackingReader source("hello world");

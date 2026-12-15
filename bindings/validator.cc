@@ -151,7 +151,8 @@ absl::Status ValidateParts(const MultiAssetHashAssertion& assertion,
       return absl::OkStatus();
     }
     OffsetLocator location = std::get<OffsetLocator>(*locator);
-    if (location.offset != next_expected_offset) {
+    if (location.offset < 0 || location.length < 0 ||
+        location.offset != next_expected_offset) {
       tracker.RecordFailure(
           FailureStatusCode::kAssertionMultiAssetHashMalformed,
           {.url = assertion_uri});
@@ -494,9 +495,10 @@ absl::Status ContentBindingValidator::ValidateMultiAssetHash(
     bool requires_c2pa, AssertionFetcherRef assertion_fetcher,
     TwoStageStatusTracker& tracker,
     bool assertion_in_ingredient_manifest) const {
-  // True once an assertion-level `assertion.multiAssetHash.*` failure has been
-  // written to `tracker` (rather than held in stage 2), preventing an extra
-  // mismatch or malformed failure after the loop.
+  // True once an assertion-level failure that should suppress the post-loop
+  // `assertion.multiAssetHash.mismatch`/`.malformed` fallback has been written
+  // to `tracker` (failures held in stage 2 and missing-data `missingPart` leave
+  // this false).
   bool recorded_multi_asset_failure = false;
   // True if a located optional part failed validation.
   bool optional_part_failed = false;
@@ -558,8 +560,9 @@ absl::Status ContentBindingValidator::ValidateMultiAssetHash(
             }
             return true;  // Continue
           }));
-      if (!offset.has_value()) {
-        // Did not find the location
+      if (!offset.has_value() && !part.is_optional()) {
+        // TODO(b/596050520): Stop recording malformed once the spec is updated
+        // to report only missingPart for an absent required bmffBox.
         multi_asset_tracker.RecordFailure(
             FailureStatusCode::kAssertionMultiAssetHashMalformed,
             {.url = assertion_uri});
@@ -567,17 +570,13 @@ absl::Status ContentBindingValidator::ValidateMultiAssetHash(
     }
 
     if (!offset.has_value() || !length.has_value()) {
-      multi_asset_tracker.RecordFailure(
-          FailureStatusCode::kAssertionMultiAssetHashMissingPart,
-          {.url = assertion_uri,
-           .explanation =
-               absl::Substitute("missing location for part $0 of $1",
-                                part_index + 1, assertion.parts_size())});
-      if (part.is_optional()) {
-        // Held in stage 2, so no multi-asset failure has been written yet and
-        // the checks after the loop still apply.
-        multi_asset_tracker.MoveStage1ToStage2();
-      } else {
+      if (!part.is_optional()) {
+        multi_asset_tracker.RecordFailure(
+            FailureStatusCode::kAssertionMultiAssetHashMissingPart,
+            {.url = assertion_uri,
+             .explanation =
+                 absl::Substitute("missing location for part $0 of $1",
+                                  part_index + 1, assertion.parts_size())});
         multi_asset_tracker.WriteStage1();
         recorded_multi_asset_failure = true;
       }
@@ -585,8 +584,26 @@ absl::Status ContentBindingValidator::ValidateMultiAssetHash(
       continue;
     }
 
-    if (!contents.Seek(*offset) || contents.pos() != *offset ||
-        (*offset + *length) > asset_size) {
+    if (*offset < 0 || *length < 0) {
+      multi_asset_tracker.RecordFailure(
+          FailureStatusCode::kAssertionMultiAssetHashMalformed,
+          {.url = assertion_uri});
+      multi_asset_tracker.WriteStage1();
+      recorded_multi_asset_failure = true;
+      requires_c2pa = false;
+      continue;
+    }
+
+    if (static_cast<uint64_t>(*offset) > asset_size ||
+        static_cast<uint64_t>(*length) >
+            asset_size - static_cast<uint64_t>(*offset) ||
+        !contents.Seek(*offset) || contents.pos() != *offset) {
+      if (part.is_optional() && static_cast<uint64_t>(*offset) >= asset_size) {
+        // An optional part starting at or beyond the end of the asset is
+        // completely absent; skip it without recording a failure.
+        requires_c2pa = false;
+        continue;
+      }
       multi_asset_tracker.RecordFailure(
           FailureStatusCode::kAssertionMultiAssetHashMissingPart,
           {.url = assertion_uri,

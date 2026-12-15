@@ -154,8 +154,8 @@ TEST(Id3ExtractorTest, ExtractManifestStoreLocation) {
   Id3Extractor extractor;
   EXPECT_THAT(
       extractor.ExtractManifestStoreLocation(input, {.requires_c2pa = true}),
-      IsOkAndHolds(Optional(AllOf(Field(&ByteRange::offset, Eq(58)),
-                                  Field(&ByteRange::length, Eq(14))))));
+      IsOkAndHolds(Optional(AllOf(Field(&ByteRange::offset, Eq(10)),
+                                  Field(&ByteRange::length, Eq(62))))));
 }
 
 TEST(Id3ExtractorTest, ExtractBoxesUnimplemented) {

@@ -26,8 +26,8 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
-#include "riegeli/base/byte_fill.h"
 #include "riegeli/bytes/backward_writer.h"
+#include "riegeli/bytes/byte_fill.h"
 #include "riegeli/endian/endian_writing.h"
 
 #define WRITER_CALL_OR_RETURN(writer, call) \

@@ -48,7 +48,9 @@ class UriResolver {
 
   // Resolves the given absolute path (produced by GetAbsolutePathFromUri() or
   // GetAbsolutePath()) to a SuperBox. No "." or ".." path components are
-  // allowed.
+  // allowed. A path component that matches more than one child box is
+  // ambiguous, and the path is not resolved
+  // (https://spec.c2pa.org/specifications/specifications/2.4/specs/C2PA_Specification.html#_standard_uris).
   absl::StatusOr<const SuperBox*> ResolvePath(
       absl::string_view absolute_path) const;
 

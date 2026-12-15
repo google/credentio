@@ -87,8 +87,8 @@ cc_library(
         "@abseil-cpp//absl/log:check",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:string_view",
-        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:reader",
+        "@riegeli//riegeli/bytes:types",
     ],
 )
 
@@ -112,8 +112,8 @@ cc_library(
         "@abseil-cpp//absl/base:nullability",
         "@abseil-cpp//absl/log:die_if_null",
         "@abseil-cpp//absl/strings:string_view",
-        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:reader",
+        "@riegeli//riegeli/bytes:types",
     ],
 )
 
@@ -194,8 +194,8 @@ cc_library(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:string_view",
         "@abseil-cpp//absl/types:span",
-        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:reader",
+        "@riegeli//riegeli/bytes:types",
         "@riegeli//riegeli/endian:endian_reading",
     ],
 )
@@ -242,8 +242,8 @@ cc_library(
         "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
-        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:reader",
+        "@riegeli//riegeli/bytes:types",
         "@riegeli//riegeli/bytes:writer",
         "@riegeli//riegeli/endian:endian_reading",
         "@riegeli//riegeli/endian:endian_writing",
@@ -261,9 +261,9 @@ cc_test(
         "@abseil-cpp//absl/status:status_matchers",
         "@abseil-cpp//absl/strings",
         "@googletest//:gtest_main",
-        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:string_reader",
         "@riegeli//riegeli/bytes:string_writer",
+        "@riegeli//riegeli/bytes:types",
     ],
 )
 
@@ -385,9 +385,9 @@ cc_test(
         "@abseil-cpp//absl/strings:string_view",
         "@abseil-cpp//absl/synchronization",
         "@googletest//:gtest_main",
-        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:reader",
         "@riegeli//riegeli/bytes:string_reader",
         "@riegeli//riegeli/bytes:string_writer",
+        "@riegeli//riegeli/bytes:types",
     ],
 )

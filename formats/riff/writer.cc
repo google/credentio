@@ -35,7 +35,7 @@
 #include "formats/riff/reader.h"
 #include "generator/generator.h"
 #include "proto/generator.pb.h"
-#include "riegeli/base/byte_fill.h"
+#include "riegeli/bytes/byte_fill.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/string_writer.h"
 #include "riegeli/bytes/writer.h"

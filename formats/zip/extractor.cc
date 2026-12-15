@@ -29,8 +29,8 @@
 #include "formats/zip/constants.h"
 #include "formats/zip/reader.h"
 #include "jumbf/utils.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 
 namespace credentio {
 namespace {

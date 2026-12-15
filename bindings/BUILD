@@ -462,6 +462,8 @@ cc_test(
     srcs = ["data_hash_hard_binding_validator_test.cc"],
     deps = [
         ":data_hash_hard_binding_validator",
+        ":input_hasher",
+        "//crypto:algorithms",
         "//formats:asset_byte_info",
         "//proto:assertion_cc_proto",
         "//proto:bmff_based_hash_assertion_cc_proto",
@@ -474,6 +476,7 @@ cc_test(
         "//testing:proto_test_utils",
         "//utils:dual_status_tracker",
         "//utils:status_tracker",
+        "@abseil-cpp//absl/log:absl_check",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:status_matchers",
         "@abseil-cpp//absl/status:statusor",
@@ -482,8 +485,8 @@ cc_test(
         "@googletest//:gtest_main",
         "@protobuf//:differencer",
         "@riegeli//riegeli/base:object",
-        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:reader",
         "@riegeli//riegeli/bytes:string_reader",
+        "@riegeli//riegeli/bytes:types",
     ],
 )

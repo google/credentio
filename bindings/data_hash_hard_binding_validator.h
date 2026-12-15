@@ -48,7 +48,24 @@ class DataHashHardBindingValidator : public HardBindingValidator {
   // within the assertion's exclusions are offsets based upon the start of the
   // portion of the asset corresponding to the binding. The offset to exclude
   // that is sent to the hasher is the assertion's exclusion offset PLUS the
-  // start_offset.
+  // start_offset. If manifest_store_box_location is set, records
+  // assertion.dataHash.mismatch unless a non-empty exclusion lies within it,
+  // and also if an exclusion overlaps it and extends outside it.
+  //
+  // manifest_store_box_location is std::nullopt when no manifest store was
+  // located in the data to validate: the manifest store is not embedded in the
+  // asset, it is in another part of a multi-part asset, or the format's
+  // extractor could not locate it. That mismatch is then not recorded, and
+  // every exclusion counts as an additional exclusion, so
+  // assertion.dataHash.additionalExclusionsPresent is recorded if there is
+  // any.
+  //
+  // assertion_in_ingredient_manifest is whether the assertion belongs to a
+  // manifest other than the active manifest, which is the case when the active
+  // manifest is an update manifest. The manifest store has then grown since
+  // the hash was computed, so the exclusion that starts within
+  // manifest_store_box_location is extended to the end of that box and the
+  // exclusions after it are shifted by the difference.
   void Validate(riegeli::Reader& contents,
                 std::optional<ByteRange> manifest_store_box_location,
                 const DataHashAssertion& assertion,

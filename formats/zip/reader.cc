@@ -32,8 +32,8 @@
 #include "absl/strings/substitute.h"
 #include "absl/types/span.h"
 #include "formats/zip/constants.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/endian/endian_reading.h"
 
 namespace credentio {

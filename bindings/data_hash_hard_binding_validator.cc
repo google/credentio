@@ -118,15 +118,20 @@ void DataHashHardBindingValidator::Validate(
     return;
   }
 
-  const int64_t c2pa_start = manifest_store_box_location.has_value()
-                                 ? manifest_store_box_location->offset
-                                 : -1;
+  const uint64_t c2pa_start = manifest_store_box_location.has_value()
+                                  ? manifest_store_box_location->offset
+                                  : 0;
+  const uint64_t c2pa_end = manifest_store_box_location.has_value()
+                                ? manifest_store_box_location->offset +
+                                      manifest_store_box_location->length
+                                : 0;
   const uint64_t asset_end_offset =
       end_offset == -1 ? *contents.Size() : end_offset;
 
   uint64_t valid_next_exclusion_start = start_offset;
   int64_t offset_adjustment = 0;
-  bool has_additional_exclusions = assertion.exclusions_size() > 1;
+  bool has_manifest_store_exclusion = false;
+  bool has_exclusion_exceeding_manifest_store_box = false;
   for (const auto& exclusion : assertion.exclusions()) {
     if (exclusion.start() < 0 || exclusion.length() < 0) {
       tracker.RecordFailure(FailureStatusCode::kAssertionDataHashMalformed,
@@ -136,12 +141,10 @@ void DataHashHardBindingValidator::Validate(
     const uint64_t ex_start =
         start_offset + exclusion.start() + offset_adjustment;
     int64_t ex_length = exclusion.length();
-    if (assertion_in_ingredient_manifest && ex_start == c2pa_start) {
-      // Note: fluffy_puppy.webp manifest exclusion range is 1 byte shorter than
-      // the box and if this case is triggered, it would fail validation.
-      ex_length = manifest_store_box_location->length;
-      offset_adjustment =
-          manifest_store_box_location->length - exclusion.length();
+    if (assertion_in_ingredient_manifest && ex_start >= c2pa_start &&
+        ex_start < c2pa_end) {
+      ex_length = c2pa_end - ex_start;
+      offset_adjustment = ex_length - exclusion.length();
     }
 
     // ex_start is now with respect to the start of the file
@@ -157,24 +160,42 @@ void DataHashHardBindingValidator::Validate(
                             {.url = hard_binding_uri});
       return;
     }
-    valid_next_exclusion_start = ex_start + ex_length;
+    // ex_length is not negative: exclusion.length() was checked above, and
+    // ex_start < c2pa_end where ex_length was replaced.
+    const uint64_t ex_end = ex_start + static_cast<uint64_t>(ex_length);
+    valid_next_exclusion_start = ex_end;
 
-    if (ex_start + ex_length > asset_end_offset) {
+    if (ex_end > asset_end_offset) {
       // Ends past the end of the asset.
       tracker.RecordFailure(FailureStatusCode::kAssertionDataHashMismatch,
                             {.url = hard_binding_uri});
       return;
     }
 
+    if (ex_length == 0) {
+      // An empty range excludes nothing. It is not given to the hasher, which
+      // takes a zero length to mean the rest of the content.
+      continue;
+    }
+
+    if (manifest_store_box_location.has_value()) {
+      if (ex_start >= c2pa_start && ex_end <= c2pa_end) {
+        has_manifest_store_exclusion = true;
+      } else if (ex_start < c2pa_end && ex_end > c2pa_start) {
+        has_exclusion_exceeding_manifest_store_box = true;
+      }
+    }
+
     exclusions.push_back({.op = BindingHasher::Chunk::Op::kExclusion,
                           .offset = ex_start,
                           .length = ex_length});
-
-    if (ex_start < c2pa_start) {
-      has_additional_exclusions = true;
-    }
   }
-  if (manifest_store_box_location.has_value() && has_additional_exclusions) {
+  // Every exclusion other than the one for the manifest store is an additional
+  // exclusion. Without manifest_store_box_location there is no manifest store
+  // to exclude, so every exclusion is an additional one.
+  const int manifest_store_exclusion_count =
+      manifest_store_box_location.has_value() ? 1 : 0;
+  if (assertion.exclusions_size() > manifest_store_exclusion_count) {
     tracker.RecordInformational(
         InformationalStatusCode::kAssertionDataHashAdditionalExclusionsPresent,
         {.url = hard_binding_uri});
@@ -193,7 +214,10 @@ void DataHashHardBindingValidator::Validate(
     return;
   }
 
-  if (*digest != assertion.hash()) {
+  if (*digest != assertion.hash() ||
+      (manifest_store_box_location.has_value() &&
+       (!has_manifest_store_exclusion ||
+        has_exclusion_exceeding_manifest_store_box))) {
     tracker.RecordFailure(FailureStatusCode::kAssertionDataHashMismatch,
                           {.url = hard_binding_uri});
     return;

@@ -31,10 +31,10 @@
 #include "formats/byte_range.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/cfile_reader.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/string_reader.h"
+#include "riegeli/bytes/types.h"
 
 namespace credentio {
 namespace {

@@ -26,6 +26,7 @@
 #include "absl/base/no_destructor.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -463,10 +464,12 @@ bool ValidateRedactedAssertion(absl::string_view path,
   // TODO: b/378483189 - Also verify JUMBF padding boxes are all zero bytes.
 
   auto box = uri_resolver.ResolvePath(path);
-  if (!box.ok()) {
+  if (absl::IsNotFound(box.status())) {
     return true;
   }
-  if (!ContainsAllZeroBytes(**box)) {
+  // A reference that is present but cannot be resolved (e.g. an ambiguous
+  // label) is not known to be redacted.
+  if (!box.ok() || !ContainsAllZeroBytes(**box)) {
     validation_tracker.RecordFailure(FailureStatusCode::kAssertionNotRedacted,
                                      {.url = path});
     return false;

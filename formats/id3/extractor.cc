@@ -59,9 +59,8 @@ absl::StatusOr<C2paManifestStore> ExtractManifestStoreInternal(
               return absl::NotFoundError("Multiple manifest stores found");
             }
             manifest_store.location = {
-                .offset = frame.data_offset() + frame.data_length() -
-                          geob.encapsulated_object.size(),
-                .length = geob.encapsulated_object.size(),
+                .offset = frame.offset,
+                .length = frame.length,
             };
             manifest_store.content = std::move(geob.encapsulated_object);
           }

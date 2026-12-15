@@ -26,8 +26,8 @@
 #include "formats/bmff/box_header.h"
 #include "formats/bmff/xpath.h"
 #include "proto/bmff_based_hash_assertion.pb.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 
 namespace credentio {
 namespace {

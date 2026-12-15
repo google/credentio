@@ -37,9 +37,9 @@ cc_library(
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/strings:string_view",
         "@riegeli//riegeli/base:chain",
-        "@riegeli//riegeli/base:types",
         "@riegeli//riegeli/bytes:chain_reader",
         "@riegeli//riegeli/bytes:reader",
+        "@riegeli//riegeli/bytes:types",
     ],
 )
 

@@ -240,7 +240,7 @@ cc_library(
         "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
-        "@riegeli//riegeli/base:byte_fill",
+        "@riegeli//riegeli/bytes:byte_fill",
         "@riegeli//riegeli/bytes:reader",
         "@riegeli//riegeli/bytes:string_writer",
         "@riegeli//riegeli/bytes:writer",

@@ -30,9 +30,9 @@
 #include "formats/zip/content_type_stream_util.h"
 #include "formats/zip/crc.h"
 #include "formats/zip/reader.h"
-#include "riegeli/base/byte_fill.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/byte_fill.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 #include "riegeli/endian/endian_writing.h"
 
