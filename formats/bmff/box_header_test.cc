@@ -57,6 +57,7 @@ using ::testing::ElementsAre;
 using ::testing::Eq;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Optional;
 
 constexpr absl::string_view kZeroFlags("\x00\x00\x00", 3);
 
@@ -837,7 +838,19 @@ TEST(BoxHeader, IsRootBox) {
     EXPECT_FALSE(header.IsRootBox());
   }
   {
-    BmffBoxHeader header = {.xpath = "/trak[1]/moov"};
+    BmffBoxHeader header = {.type = "moov", .xpath = "/moov[1]/moov[1]"};
+    EXPECT_FALSE(header.IsRootBox());
+  }
+  {
+    BmffBoxHeader header = {.type = "a/bc", .xpath = "/a/bc[1]"};
+    EXPECT_TRUE(header.IsRootBox());
+  }
+  {
+    BmffBoxHeader header = {.type = "////", .xpath = "/////[1]"};
+    EXPECT_TRUE(header.IsRootBox());
+  }
+  {
+    BmffBoxHeader header = {.type = "a/bc", .xpath = "/moov[1]/a/bc[1]"};
     EXPECT_FALSE(header.IsRootBox());
   }
 }
@@ -1102,6 +1115,13 @@ INSTANTIATE_TEST_SUITE_P(
                                      Box("mdat", "00")),
             .expected = ByteRange{.offset = 60, .length = 0},
         },
+        {
+            .test_name = "TwoSeparateFreeBoxesSeparatedByBoxWithSlashInType",
+            .contents = absl::StrCat(
+                Box("ftyp", "00"), Box("free", "00"), Box("a/bc", "00"),
+                Box("free", "000000000000"), Box("mdat", "00")),
+            .expected = ByteRange{.offset = 30, .length = 20},
+        },
     }),
     [](const testing::TestParamInfo<LocateInsertionPointTest::ParamType>&
            info) { return info.param.test_name; });
@@ -1117,6 +1137,49 @@ TEST_P(LocateInsertionPointTest, FindsInsertionPoint) {
                 StatusIs(GetParam().expected.status().code(),
                          HasSubstr(GetParam().expected.status().message())));
   }
+}
+
+TEST(BmffManifestInsertionTrackerTest,
+     IgnoresSubBoxesAndBoxesAfterFirstMdatOrMoov) {
+  std::string contents =
+      absl::StrCat(Box("ftyp", "00"), Box("free", "00"),
+                   Box("moov", Box("free", "000000000000")),
+                   Box("free", "0000000000000000"), Box("mdat", "00"));
+  riegeli::StringReader reader(contents);
+  BmffManifestInsertionTracker tracker;
+
+  EXPECT_THAT(IterateOverBmffBoxes(
+                  reader,
+                  [&tracker](const BmffBoxHeader& box) -> absl::StatusOr<bool> {
+                    ABSL_RETURN_IF_ERROR(tracker.ObserveBox(box));
+                    return true;
+                  }),
+              IsOk());
+
+  EXPECT_TRUE(tracker.found_mdat_or_moov());
+  EXPECT_THAT(tracker.insertion_point(),
+              Optional(Eq(ByteRange{.offset = 10, .length = 10})));
+}
+
+TEST(BmffManifestInsertionTrackerTest,
+     DoesNotMergeFreeBoxesAcrossRootBoxContainingSlash) {
+  std::string contents =
+      absl::StrCat(Box("ftyp", "00"), Box("free", "00"), Box("a/bc", "00"),
+                   Box("free", "000000000000"), Box("mdat", "00"));
+  riegeli::StringReader reader(contents);
+  BmffManifestInsertionTracker tracker;
+
+  EXPECT_THAT(IterateOverBmffBoxes(
+                  reader,
+                  [&tracker](const BmffBoxHeader& box) -> absl::StatusOr<bool> {
+                    ABSL_RETURN_IF_ERROR(tracker.ObserveBox(box));
+                    return true;
+                  }),
+              IsOk());
+
+  EXPECT_TRUE(tracker.found_mdat_or_moov());
+  EXPECT_THAT(tracker.insertion_point(),
+              Optional(Eq(ByteRange{.offset = 30, .length = 20})));
 }
 
 TEST(IsBmffFullBoxTest, True) {

@@ -295,26 +295,25 @@ void BmffWriter::WriteInternal(
     return;
   }
 
-  if (request.has_hard_binding() &&
-      !request.hard_binding().has_bmff_based_hash()) {
-    absl::Status status = absl::InvalidArgumentError(
-        "request `hard_binding` must be a `bmff_based_hash` assertion");
-    scoped_span.EndWithStatus(status);
-    resolver.Return(std::move(status));
-    return;
-  }
-
-  auto insertion_point = LocateManifestInsertionPoint(*source);
-  if (!insertion_point.ok()) {
-    absl::Status status(insertion_point.status().code(),
-                        absl::StrCat(insertion_point.status().message(),
-                                     "; locating manifest insertion point"));
-    scoped_span.EndWithStatus(status);
-    resolver.Return(std::move(status));
-    return;
-  }
-
   if (request.has_hard_binding()) {
+    if (!request.hard_binding().has_bmff_based_hash()) {
+      absl::Status status = absl::InvalidArgumentError(
+          "request `hard_binding` must be a `bmff_based_hash` assertion");
+      scoped_span.EndWithStatus(status);
+      resolver.Return(std::move(status));
+      return;
+    }
+
+    auto insertion_point = LocateManifestInsertionPoint(*source);
+    if (!insertion_point.ok()) {
+      absl::Status status(insertion_point.status().code(),
+                          absl::StrCat(insertion_point.status().message(),
+                                       "; locating manifest insertion point"));
+      scoped_span.EndWithStatus(status);
+      resolver.Return(std::move(status));
+      return;
+    }
+
     generator_.GenerateManifestStore(
         std::move(request), context,
         [output_metadata, byte_instructions, insertion_point = *insertion_point,
@@ -361,7 +360,8 @@ void BmffWriter::WriteInternal(
     return;
   }
 
-  // Step 1: Estimate the manifest size
+  // Step 1: Inspect the BMFF box tree once to locate the manifest insertion
+  // point and record C2PA/offset boxes.
   *request.mutable_hard_binding()->mutable_bmff_based_hash() =
       GetBmffHashTemplate(HashAlgorithm::kSha256);
 
@@ -374,10 +374,26 @@ void BmffWriter::WriteInternal(
     }
   }
 
+  auto inspection_result =
+      BmffEmbedder().InspectMetadata(*source, *can_replace_manifest);
+  if (!inspection_result.ok()) {
+    scoped_span.EndWithStatus(inspection_result.status());
+    resolver.Return(inspection_result.status());
+    return;
+  }
+  if (!inspection_result->insertion_point.has_value()) {
+    absl::Status status = absl::InvalidArgumentError(
+        "no mdat/moov box found; locating manifest insertion point");
+    scoped_span.EndWithStatus(status);
+    resolver.Return(std::move(status));
+    return;
+  }
+  ByteRange insertion_point = *inspection_result->insertion_point;
+
   generator_.GenerateManifestStoreTemplate(
       request, context,
-      [this, source, request, can_replace_manifest = *can_replace_manifest,
-       output_metadata, byte_instructions, insertion_point = *insertion_point,
+      [this, source, request, output_metadata, byte_instructions,
+       inspection_result = std::move(*inspection_result), insertion_point,
        context, resolver = std::move(resolver), span = scoped_span.Release(),
        tracer](
           absl::StatusOr<ManifestStoreTemplate> template_response) mutable {
@@ -412,19 +428,19 @@ void BmffWriter::WriteInternal(
         // `WriteInternal` even if this continuation ran on an executor thread.
         credentio_tracing::ScopedSpan scoped_span(std::move(span));
 
-        // Step 3: Determine where the manifest should be inserted, where atoms
-        // which need adjustment are located, and compute the hash of the
-        // applicable bytes.
+        // Step 3: Build offset-adjustment byte instructions from the recorded
+        // box headers and compute the hash of the post-embedding asset in a
+        // single streaming pass.
         absl::StatusOr<std::vector<ByteInstruction>> inspect_res;
         {
           credentio_tracing::ScopedSpan inspect_span(
               tracer->StartSpan(credentio_tracing::kSpanInspectAndHash));
           inspect_span->SetAttribute(credentio_tracing::kAttrInputAssetSize,
                                      source->Size().value_or(0));
-          inspect_res = BmffEmbedder().InspectAndHash(
-              *source,
+          inspect_res = BmffEmbedder().GenerateByteInstructionsAndHash(
+              *source, inspection_result,
               finalize_request.manifest_store_template().manifest_store_size(),
-              insertion_point, can_replace_manifest,
+              insertion_point,
               *finalize_request.mutable_hard_binding()
                    ->mutable_bmff_based_hash());
           inspect_span.SetStatus(inspect_res.status());

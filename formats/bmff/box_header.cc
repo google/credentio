@@ -406,51 +406,55 @@ absl::Status IterateOverBmffBoxes(
 
 absl::StatusOr<ByteRange> LocateManifestInsertionPoint(
     riegeli::Reader& reader) {
-  std::optional<ByteRange> result = std::nullopt;
-  std::optional<ByteRange> range = std::nullopt;
-
-  int64_t c2pa_offset = -1;
-  std::string last_atom_type_processed = "";
-  auto iterate_status = IterateOverBmffBoxes(
+  BmffManifestInsertionTracker tracker;
+  ABSL_RETURN_IF_ERROR(IterateOverBmffBoxes(
       reader,
-      [&reader, &range, &c2pa_offset, &last_atom_type_processed,
-       &result](const BmffBoxHeader& box) -> absl::StatusOr<bool> {
-        ABSL_ASSIGN_OR_RETURN(bool overwritable, CanOverwrite(box));
-
+      [&reader, &tracker](const BmffBoxHeader& box) -> absl::StatusOr<bool> {
+        ABSL_RETURN_IF_ERROR(tracker.ObserveBox(box));
         // We only care about the top level boxes, so skip all sub-boxes.
         reader.Seek(box.start + box.box_size);
-        last_atom_type_processed = box.type;
-
-        if (!overwritable) {
-          SetInsertionPoint(range, c2pa_offset, result);
-          range = std::nullopt;
-
-          if (box.type == "mdat" || box.type == "moov") {
-            SetInsertionPoint(ByteRange{.offset = box.start, .length = 0},
-                              c2pa_offset, result);
-            return false;  // Terminate loop
-          }
-          return true;  // Continue
-        }
-
-        if (box.type == "uuid") {
-          c2pa_offset = box.start;
-        }
-
-        if (!range.has_value()) {
-          range = ByteRange{.offset = box.start, .length = 0};
-        }
-        range->length += box.box_size;
-
-        return true;  // Continue
-      });
-  ABSL_RETURN_IF_ERROR(iterate_status);
-  if (last_atom_type_processed != "mdat" &&
-      last_atom_type_processed != "moov") {
+        return !tracker.found_mdat_or_moov();
+      }));
+  std::optional<ByteRange> insertion_point = tracker.insertion_point();
+  if (!insertion_point.has_value()) {
     return absl::InvalidArgumentError("no mdat/moov box found");
   }
-  SetInsertionPoint(range, c2pa_offset, result);
-  return result.value_or(ByteRange{.offset = 0, .length = 0});
+  return *insertion_point;
+}
+
+absl::Status BmffManifestInsertionTracker::ObserveBox(
+    const BmffBoxHeader& box) {
+  if (!box.IsRootBox() || found_mdat_or_moov_) {
+    return absl::OkStatus();
+  }
+
+  ABSL_ASSIGN_OR_RETURN(bool overwritable, CanOverwrite(box));
+  if (!overwritable) {
+    SetInsertionPoint(range_, c2pa_offset_, insertion_point_);
+    range_ = std::nullopt;
+    if (box.type == "mdat" || box.type == "moov") {
+      SetInsertionPoint(ByteRange{.offset = box.start, .length = 0},
+                        c2pa_offset_, insertion_point_);
+      found_mdat_or_moov_ = true;
+    }
+    return absl::OkStatus();
+  }
+
+  if (box.type == "uuid") {
+    c2pa_offset_ = box.start;
+  }
+  if (!range_.has_value()) {
+    range_ = ByteRange{.offset = box.start, .length = 0};
+  }
+  range_->length += box.box_size;
+  return absl::OkStatus();
+}
+
+std::optional<ByteRange> BmffManifestInsertionTracker::insertion_point() const {
+  if (!found_mdat_or_moov_) {
+    return std::nullopt;
+  }
+  return insertion_point_.value_or(ByteRange{.offset = 0, .length = 0});
 }
 
 }  // namespace credentio

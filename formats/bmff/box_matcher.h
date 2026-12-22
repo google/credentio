@@ -17,11 +17,11 @@
 #define THIRD_PARTY_CREDENTIO_FORMATS_BMFF_BOX_MATCHER_H_
 
 #include <cstdint>
-#include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
-#include "absl/log/die_if_null.h"
+#include "absl/types/span.h"
 #include "formats/bmff/box_header.h"
 #include "proto/bmff_based_hash_assertion.pb.h"
 #include "riegeli/bytes/reader.h"
@@ -42,11 +42,22 @@ class BMFFBoxMatcher {
 
     bool operator==(const Range& other) const = default;
   };
-  BMFFBoxMatcher(BmffRange bmff_range, riegeli::Reader* absl_nonnull input)
-      : bmff_range_(std::move(bmff_range)), input_(*ABSL_DIE_IF_NULL(input)) {}
+  BMFFBoxMatcher(BmffRange bmff_range, riegeli::Reader* absl_nonnull input);
+  // Returns true if `header` matches the box header criteria (`xpath`,
+  // `length`, `version`, `flags`) and all `data` entries fit within
+  // `header.box_size`.
+  bool MatchesHeader(const BmffBoxHeader& header) const;
   // Returns true if the given Box matches the exclusion BmffRange in a
   // BmffBasedHashAssertion.
   bool Matches(BmffBoxHeader header) const;
+  // Returns the unfiltered `BmffData` entries sorted by non-decreasing
+  // `offset`. Entries may have negative `offset()` values, which
+  // `MatchesHeader()` rejects. The returned span and any views into its
+  // elements (such as `entry.value()`) remain valid only while this matcher is
+  // alive.
+  absl::Span<const BmffData> data() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return sorted_data_;
+  }
   // Returns a list of data ranges that should be excluded in the hash, which is
   // empty if the box does not match the BmffRange. The caller is responsible
   // for checking any out order or any overlap of the returned ranges.
@@ -58,6 +69,7 @@ class BMFFBoxMatcher {
 
  private:
   BmffRange bmff_range_;
+  std::vector<BmffData> sorted_data_;
   riegeli::Reader& input_;
 };
 }  // namespace credentio

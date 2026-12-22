@@ -17,11 +17,13 @@
 #define THIRD_PARTY_CREDENTIO_FORMATS_BMFF_EMBEDDER_H_
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
+#include "formats/bmff/box_header.h"
 #include "formats/byte_range.h"
 #include "proto/bmff_based_hash_assertion.pb.h"
 #include "riegeli/bytes/reader.h"
@@ -30,9 +32,37 @@
 
 namespace credentio {
 
+// Metadata collected from a single pre-template BMFF box-tree inspection pass.
+struct BmffInspectionResult {
+  std::optional<ByteRange> insertion_point;
+  std::vector<BmffBoxHeader> c2pa_boxes;
+  std::vector<BmffBoxHeader> offset_boxes;
+};
+
 // Embedder for inserting a C2PA manifest store into a BMFF file.
 class BmffEmbedder {
  public:
+  // Traverses the BMFF box tree once to locate the manifest insertion point and
+  // record C2PA UUID boxes and offset-bearing boxes (`stco`, `co64`, `saio`,
+  // `iloc`).
+  absl::StatusOr<BmffInspectionResult> InspectMetadata(
+      riegeli::Reader& source, bool can_replace_manifest) const;
+
+  // Generates the offset-adjustment and stale-C2PA-replacement byte
+  // instructions from a prior `InspectMetadata` result without re-traversing
+  // the BMFF box tree.
+  absl::StatusOr<std::vector<ByteInstruction>> GenerateByteInstructions(
+      riegeli::Reader& source, const BmffInspectionResult& inspection_result,
+      uint64_t manifest_store_size, const ByteRange& insertion_point) const;
+
+  // Generates the offset-adjustment byte instructions from `inspection_result`
+  // and computes the hard binding hash of the post-embedding asset in a single
+  // streaming pass.
+  absl::StatusOr<std::vector<ByteInstruction>> GenerateByteInstructionsAndHash(
+      riegeli::Reader& source, const BmffInspectionResult& inspection_result,
+      uint64_t manifest_store_size, const ByteRange& insertion_point,
+      BmffBasedHashAssertion& assertion) const;
+
   // Reads through the source, locating where any atoms needing offset
   // adjustment or replacement are located and returning the corresponding byte
   // instructions.

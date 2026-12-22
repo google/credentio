@@ -625,5 +625,61 @@ TEST(BoxMatcher, RejectsTargetOffsetOverflow) {
   EXPECT_EQ(input.pos(), 0);
 }
 
+TEST(BoxMatcher, MatchesHeaderAndSortsDataEntriesByOffset) {
+  std::string uuid = Box("uuid", UuidBoxPayload(kC2paBmffBoxUuid, BoxVersion(0),
+                                                BoxFlags(0), "abcd"));
+  StreamingTestReader input(uuid);
+  credentio::BmffRange range;
+  range.set_xpath("/uuid");
+  auto* data_late = range.add_data();
+  data_late->set_offset(28);
+  data_late->set_value("abcd");
+  auto* data_early = range.add_data();
+  data_early->set_offset(4);
+  data_early->set_value("uuid");
+
+  credentio::BMFFBoxMatcher matcher(range, &input);
+  ASSERT_EQ(matcher.data().size(), 2);
+  EXPECT_EQ(matcher.data()[0].offset(), 4);
+  EXPECT_EQ(matcher.data()[1].offset(), 28);
+
+  std::vector<std::string> header_matched_xpaths;
+  EXPECT_THAT(
+      IterateOverBmffBoxes(input,
+                           [&](const BmffBoxHeader& box) {
+                             if (matcher.MatchesHeader(box)) {
+                               header_matched_xpaths.push_back(box.xpath);
+                             }
+                             EXPECT_TRUE(matcher.Matches(box));
+                             return true;
+                           }),
+      IsOk());
+  EXPECT_THAT(header_matched_xpaths, ElementsAre("/uuid[1]"));
+}
+
+TEST(BoxMatcher, MatchesHeaderSkipsPayloadInspection) {
+  std::string uuid = Box("uuid", UuidBoxPayload(kC2paBmffBoxUuid, BoxVersion(0),
+                                                BoxFlags(0), "wxyz"));
+  StreamingTestReader input(uuid);
+  credentio::BmffRange range;
+  range.set_xpath("/uuid");
+  auto* data = range.add_data();
+  data->set_offset(28);
+  data->set_value("abcd");
+
+  credentio::BMFFBoxMatcher matcher(range, &input);
+  std::vector<std::string> header_matched_xpaths;
+  EXPECT_THAT(
+      IterateOverBmffBoxes(input,
+                           [&](const BmffBoxHeader& box) {
+                             if (matcher.MatchesHeader(box)) {
+                               header_matched_xpaths.push_back(box.xpath);
+                             }
+                             EXPECT_FALSE(matcher.Matches(box));
+                             return true;
+                           }),
+      IsOk());
+  EXPECT_THAT(header_matched_xpaths, ElementsAre("/uuid[1]"));
+}
 }  // namespace
 }  // namespace credentio

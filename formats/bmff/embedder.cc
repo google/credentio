@@ -115,7 +115,7 @@ absl::Status FixOffsets(const BmffBoxHeader& box_header,
       absl::StrCat("Unexpected box type for offset fixing: ", box_header.type));
 }
 
-absl::Status ProcessC2paAtom(const BmffBoxHeader& box, riegeli::Reader& source,
+absl::Status ProcessC2paAtom(const BmffBoxHeader& box,
                              const ByteRange& insertion_point,
                              std::vector<ByteInstruction>& byte_instructions) {
   if (box.start >= insertion_point.offset &&
@@ -143,46 +143,6 @@ absl::Status ProcessC2paAtom(const BmffBoxHeader& box, riegeli::Reader& source,
   return absl::OkStatus();
 }
 
-absl::Status ProcessBox(const BmffBoxHeader& box, riegeli::Reader& source,
-                        bool can_replace_manifest,
-                        const ByteRange& insertion_point,
-                        uint64_t bytes_needed_to_add,
-                        std::vector<ByteInstruction>& byte_instructions) {
-  if (box.type == "uuid" && box.user_type == kC2paBmffBoxUuid) {
-    if (!can_replace_manifest) {
-      return absl::AlreadyExistsError(
-          "C2PA chunk already exists, but no `opened` action was provided");
-    }
-
-    ABSL_RETURN_IF_ERROR(
-        ProcessC2paAtom(box, source, insertion_point, byte_instructions));
-
-    // Skip this box
-    source.Seek(box.start + box.box_size);
-    return absl::OkStatus();
-  }
-
-  if (BoxHasOffsets(box.type) && bytes_needed_to_add > 0) {
-    // Move the current position to this box.
-    if (!source.Seek(box.start) || source.pos() != box.start) {
-      return absl::InternalError("failed to seek to box start");
-    }
-
-    auto byte_instruction = ByteInstruction{
-        .operation = ByteInstruction::Operation::kReplace, .offset = box.start};
-
-    riegeli::StringWriter<> writer(&byte_instruction.bytes);
-    ABSL_RETURN_IF_ERROR(FixOffsets(box, source, bytes_needed_to_add, writer));
-    if (!writer.Close()) {
-      return absl::InternalError("failed to close string writer");
-    }
-
-    byte_instructions.push_back(std::move(byte_instruction));
-  }
-
-  return absl::OkStatus();
-}
-
 // Wraps the manifest store in an atom.
 absl::StatusOr<std::string> WrapManifestStoreInAtom(
     absl::string_view manifest_store) {
@@ -197,9 +157,8 @@ absl::StatusOr<std::string> WrapManifestStoreInAtom(
 
 }  // namespace
 
-absl::StatusOr<std::vector<ByteInstruction>> BmffEmbedder::Inspect(
-    riegeli::Reader& source, uint64_t manifest_store_size,
-    const ByteRange& insertion_point, bool can_replace_manifest) const {
+absl::StatusOr<BmffInspectionResult> BmffEmbedder::InspectMetadata(
+    riegeli::Reader& source, bool can_replace_manifest) const {
   if (!source.SupportsSize()) {
     return absl::InvalidArgumentError(
         "manifest store not embedded: source does not support size");
@@ -208,32 +167,102 @@ absl::StatusOr<std::vector<ByteInstruction>> BmffEmbedder::Inspect(
     return absl::InvalidArgumentError("cannot seek to start of input");
   }
 
+  BmffInspectionResult result;
+  BmffManifestInsertionTracker insertion_tracker;
+  int container_depth = 0;
+
+  absl::Status iterate_status = IterateOverBmffBoxes(
+      source,
+      [&](const BmffBoxHeader& box) -> absl::StatusOr<bool> {
+        ABSL_RETURN_IF_ERROR(insertion_tracker.ObserveBox(box));
+
+        if (box.type == "uuid" && box.user_type == kC2paBmffBoxUuid) {
+          result.c2pa_boxes.push_back(box);
+          source.Seek(box.start + box.box_size);
+          return true;
+        }
+
+        if (BoxHasOffsets(box.type)) {
+          result.offset_boxes.push_back(box);
+        }
+
+        if (box.IsContainerBox() && source.pos() < box.start + box.box_size) {
+          ++container_depth;
+        }
+        return true;
+      },
+      [&](const BmffBoxHeader&) -> absl::Status {
+        --container_depth;
+        return absl::OkStatus();
+      });
+  if (!iterate_status.ok()) {
+    if (container_depth == 0 && !insertion_tracker.found_mdat_or_moov()) {
+      return absl::Status(iterate_status.code(),
+                          absl::StrCat(iterate_status.message(),
+                                       "; locating manifest insertion point"));
+    }
+    return iterate_status;
+  }
+
+  result.insertion_point = insertion_tracker.insertion_point();
+
+  if (!can_replace_manifest && !result.c2pa_boxes.empty()) {
+    return absl::AlreadyExistsError(
+        "C2PA chunk already exists, but no `opened` action was provided");
+  }
+
+  return result;
+}
+
+absl::StatusOr<std::vector<ByteInstruction>>
+BmffEmbedder::GenerateByteInstructions(
+    riegeli::Reader& source, const BmffInspectionResult& inspection_result,
+    uint64_t manifest_store_size, const ByteRange& insertion_point) const {
   uint64_t c2pa_atom_size = CalculateC2paSizeBmff(manifest_store_size);
   uint64_t bytes_needed_to_add = insertion_point.length >= c2pa_atom_size
                                      ? 0
                                      : c2pa_atom_size - insertion_point.length;
 
   std::vector<ByteInstruction> byte_instructions;
-  ABSL_RETURN_IF_ERROR(IterateOverBmffBoxes(
-      source,
-      [&source, &insertion_point, &can_replace_manifest, &byte_instructions,
-       &bytes_needed_to_add](const BmffBoxHeader& box) -> absl::StatusOr<bool> {
-        ABSL_RETURN_IF_ERROR(ProcessBox(box, source, can_replace_manifest,
-                                        insertion_point, bytes_needed_to_add,
-                                        byte_instructions));
-        return true;
-      }));
+  for (const BmffBoxHeader& box : inspection_result.c2pa_boxes) {
+    ABSL_RETURN_IF_ERROR(
+        ProcessC2paAtom(box, insertion_point, byte_instructions));
+  }
 
+  if (bytes_needed_to_add > 0) {
+    for (const BmffBoxHeader& box : inspection_result.offset_boxes) {
+      if (!source.Seek(box.start) || source.pos() != box.start) {
+        return absl::InternalError("failed to seek to box start");
+      }
+
+      ByteInstruction byte_instruction{
+          .operation = ByteInstruction::Operation::kReplace,
+          .offset = box.start};
+
+      riegeli::StringWriter<> writer(&byte_instruction.bytes);
+      ABSL_RETURN_IF_ERROR(
+          FixOffsets(box, source, bytes_needed_to_add, writer));
+      if (!writer.Close()) {
+        return absl::InternalError("failed to close string writer");
+      }
+
+      byte_instructions.push_back(std::move(byte_instruction));
+    }
+  }
+
+  SortByteInstructions(byte_instructions);
   return byte_instructions;
 }
 
-absl::StatusOr<std::vector<ByteInstruction>> BmffEmbedder::InspectAndHash(
-    riegeli::Reader& source, uint64_t manifest_store_size,
-    const ByteRange& insertion_point, bool can_replace_manifest,
+absl::StatusOr<std::vector<ByteInstruction>>
+BmffEmbedder::GenerateByteInstructionsAndHash(
+    riegeli::Reader& source, const BmffInspectionResult& inspection_result,
+    uint64_t manifest_store_size, const ByteRange& insertion_point,
     BmffBasedHashAssertion& assertion) const {
-  ABSL_ASSIGN_OR_RETURN(std::vector<ByteInstruction> byte_instructions,
-                        Inspect(source, manifest_store_size, insertion_point,
-                                can_replace_manifest));
+  ABSL_ASSIGN_OR_RETURN(
+      std::vector<ByteInstruction> byte_instructions,
+      GenerateByteInstructions(source, inspection_result, manifest_store_size,
+                               insertion_point));
 
   std::vector<ByteInstruction> hash_instructions = byte_instructions;
   std::string placeholder_manifest(manifest_store_size, '\0');
@@ -245,6 +274,26 @@ absl::StatusOr<std::vector<ByteInstruction>> BmffEmbedder::InspectAndHash(
   ABSL_RETURN_IF_ERROR(DigestBmff(virtual_reader, assertion));
 
   return byte_instructions;
+}
+
+absl::StatusOr<std::vector<ByteInstruction>> BmffEmbedder::Inspect(
+    riegeli::Reader& source, uint64_t manifest_store_size,
+    const ByteRange& insertion_point, bool can_replace_manifest) const {
+  ABSL_ASSIGN_OR_RETURN(BmffInspectionResult inspection_result,
+                        InspectMetadata(source, can_replace_manifest));
+  return GenerateByteInstructions(source, inspection_result,
+                                  manifest_store_size, insertion_point);
+}
+
+absl::StatusOr<std::vector<ByteInstruction>> BmffEmbedder::InspectAndHash(
+    riegeli::Reader& source, uint64_t manifest_store_size,
+    const ByteRange& insertion_point, bool can_replace_manifest,
+    BmffBasedHashAssertion& assertion) const {
+  ABSL_ASSIGN_OR_RETURN(BmffInspectionResult inspection_result,
+                        InspectMetadata(source, can_replace_manifest));
+  return GenerateByteInstructionsAndHash(source, inspection_result,
+                                         manifest_store_size, insertion_point,
+                                         assertion);
 }
 
 absl::Status GenerateManifestStoreInstructions(

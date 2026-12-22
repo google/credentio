@@ -57,12 +57,16 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
+using ::credentio_testing::BadBox;
 using ::credentio_testing::Box;
 using ::credentio_testing::BoxFlags;
 using ::credentio_testing::BoxVersion;
+using ::credentio_testing::C2paUuidBox;
 using ::credentio_testing::ParseTextProtoOrDie;
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
+using ::testing::Not;
 using ::testing::UnorderedElementsAre;
 
 class NonRandomAccessReader : public riegeli::StringReader<> {
@@ -1291,6 +1295,64 @@ TEST_F(BmffWriterTest,
   EXPECT_TRUE(VerifyWriteInternalErrorSpans(
       *tracer_factory, absl::StatusCode::kInvalidArgument,
       "no mdat/moov box found; locating manifest insertion point"));
+}
+
+TEST_F(BmffWriterTest,
+       WritePreservesAlreadyExistsErrorWithoutInsertionPointSuffix) {
+  std::string input = absl::StrCat(
+      Box("ftyp", "mp420000"), C2paUuidBox("manifest"), Box("mdat", "payload"));
+  riegeli::StringReader source(input);
+  std::string output;
+  riegeli::StringWriter destination(&output);
+
+  EXPECT_THAT(
+      writer_->Write(
+          ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+            actions { created { action_metadata { description: "test" } } }
+          )pb"),
+          &source, &destination),
+      StatusIs(absl::StatusCode::kAlreadyExists,
+               AllOf(HasSubstr("C2PA chunk already exists"),
+                     Not(HasSubstr("locating manifest insertion point")))));
+}
+
+TEST_F(BmffWriterTest,
+       WritePreservesMoovSubBoxErrorWithoutInsertionPointSuffix) {
+  std::string input =
+      absl::StrCat(Box("ftyp", "mp420000"),
+                   Box("moov", BadBox("trak", "ijkl", /*data_size=*/100)),
+                   Box("mdat", "payload"));
+  riegeli::StringReader source(input);
+  std::string output;
+  riegeli::StringWriter destination(&output);
+
+  EXPECT_THAT(
+      writer_->Write(
+          ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+            actions { created { action_metadata { description: "test" } } }
+          )pb"),
+          &source, &destination),
+      StatusIs(absl::StatusCode::kDataLoss,
+               AllOf(HasSubstr("sub-box extends beyond the parent"),
+                     Not(HasSubstr("locating manifest insertion point")))));
+}
+
+TEST_F(BmffWriterTest,
+       WriteAnnotatesTopLevelErrorBeforeMdatOrMoovAsLocatingInsertionPoint) {
+  std::string input = "1234ftyp_test_data";
+  riegeli::StringReader source(input);
+  std::string output;
+  riegeli::StringWriter destination(&output);
+
+  EXPECT_THAT(
+      writer_->Write(
+          ParseTextProtoOrDie<GenerateManifestStoreRequest>(R"pb(
+            actions { created { action_metadata { description: "test" } } }
+          )pb"),
+          &source, &destination),
+      StatusIs(absl::StatusCode::kDataLoss,
+               AllOf(HasSubstr("truncated BMFF box"),
+                     HasSubstr("locating manifest insertion point"))));
 }
 
 TEST_F(BmffWriterTest,

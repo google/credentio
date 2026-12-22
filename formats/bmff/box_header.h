@@ -19,6 +19,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <string>
 
 #include "absl/base/no_destructor.h"
@@ -28,6 +29,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/string_view.h"
+#include "absl/strings/strip.h"
 #include "formats/byte_range.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
@@ -52,7 +54,16 @@ struct BmffBoxHeader {
 
   // Returns true if the box is at the root level (has no parent).
   bool IsRootBox() const {
-    return xpath.empty() || !absl::StrContains(xpath.substr(1), "/");
+    if (xpath.empty()) {
+      return true;
+    }
+    absl::string_view suffix = xpath;
+    if (absl::ConsumePrefix(&suffix, "/") && !suffix.empty() && !type.empty()) {
+      if (!absl::ConsumePrefix(&suffix, type)) {
+        return false;
+      }
+    }
+    return !absl::StrContains(suffix, '/');
   }
 
   // Returns true if the box is a Full Box (contains version and flags).
@@ -148,6 +159,29 @@ absl::StatusOr<std::vector<BmffBoxHeader>> ReadBmffBoxHeaders(
 
 // Locates the insertion point for the C2PA manifest in the given reader.
 absl::StatusOr<ByteRange> LocateManifestInsertionPoint(riegeli::Reader& reader);
+
+// Tracks top-level BMFF boxes during box-tree iteration to compute the target
+// byte range where a C2PA manifest store should be inserted or overwritten
+// (before the first top-level `mdat` or `moov` box).
+class BmffManifestInsertionTracker {
+ public:
+  // Updates insertion-point state for `box`. Non-root boxes and boxes after
+  // the first top-level `mdat` or `moov` box are ignored.
+  absl::Status ObserveBox(const BmffBoxHeader& box);
+
+  // Returns true once a top-level `mdat` or `moov` box has been observed.
+  bool found_mdat_or_moov() const { return found_mdat_or_moov_; }
+
+  // Returns the target insertion range if a top-level `mdat` or `moov` box has
+  // been observed, or `std::nullopt` otherwise.
+  std::optional<ByteRange> insertion_point() const;
+
+ private:
+  std::optional<ByteRange> insertion_point_;
+  std::optional<ByteRange> range_;
+  int64_t c2pa_offset_ = -1;
+  bool found_mdat_or_moov_ = false;
+};
 
 namespace credentio_internal {
 

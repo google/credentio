@@ -20,8 +20,11 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "absl/base/nullability.h"
+#include "absl/log/die_if_null.h"
 #include "absl/strings/string_view.h"
 #include "formats/bmff/box_header.h"
 #include "formats/bmff/xpath.h"
@@ -111,13 +114,24 @@ bool MatchFlags(const BmffRange& bmff_range, const BmffBoxHeader& header) {
 
 }  // namespace
 
-bool BMFFBoxMatcher::Matches(BmffBoxHeader header) const {
+BMFFBoxMatcher::BMFFBoxMatcher(BmffRange bmff_range,
+                               riegeli::Reader* absl_nonnull input)
+    : bmff_range_(std::move(bmff_range)),
+      sorted_data_(bmff_range_.data().begin(), bmff_range_.data().end()),
+      input_(*ABSL_DIE_IF_NULL(input)) {
+  std::stable_sort(sorted_data_.begin(), sorted_data_.end(),
+                   [](const BmffData& a, const BmffData& b) {
+                     return a.offset() < b.offset();
+                   });
+}
+
+bool BMFFBoxMatcher::MatchesHeader(const BmffBoxHeader& header) const {
   if (!(XPathMatcher(bmff_range_.xpath()).Matches(header.xpath)) ||
       !MatchLength(bmff_range_, header) || !MatchVersion(bmff_range_, header) ||
       !MatchFlags(bmff_range_, header)) {
     return false;
   }
-  for (const auto& data : bmff_range_.data()) {
+  for (const auto& data : sorted_data_) {
     if (data.offset() < 0) {
       return false;
     }
@@ -130,6 +144,17 @@ bool BMFFBoxMatcher::Matches(BmffBoxHeader header) const {
     if (header.start > std::numeric_limits<uint64_t>::max() - match_start) {
       return false;
     }
+  }
+  return true;
+}
+
+bool BMFFBoxMatcher::Matches(BmffBoxHeader header) const {
+  if (!MatchesHeader(header)) {
+    return false;
+  }
+  for (const auto& data : sorted_data_) {
+    const uint64_t match_start = static_cast<uint64_t>(data.offset());
+    const uint64_t match_len = data.value().size();
     const uint64_t target_offset = header.start + match_start;
     if (input_.pos() <= target_offset) {
       const uint64_t rel_offset = target_offset - input_.pos();
